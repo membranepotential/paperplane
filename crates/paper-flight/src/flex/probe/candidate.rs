@@ -34,7 +34,7 @@ use std::time::Instant;
 use super::coupled::{Coupled, bending_part, displacement_of, linear_sizes, with_shapes, work_on};
 use super::exact_coin::{BOOKS, CoinCase};
 use super::held::{HeldSheet, Hold, SHARES, bend_of};
-use super::release_load::{ReleasedDart, SPEEDS};
+use super::release_load::{Released, SPEEDS};
 use super::*;
 use crate::flex::energy::balance::Balance;
 use crate::flex::energy::exact::ExactSprings;
@@ -220,7 +220,7 @@ fn coin() -> Vec<Row> {
 /// The shapes of the candidate for the owner's dart in the air, and the
 /// rows of the dart under the air's load at release: the largest turn of a
 /// part, degrees.
-fn dart_at_release(dart: &ReleasedDart) -> (Sets, Vec<Row>) {
+fn dart_at_release(dart: &Released) -> (Sets, Vec<Row>) {
     let mut loads: Vec<Vec<DVec3>> = SPEEDS.iter().map(|&speed| dart.load_at_release(speed)).collect();
     let exact: Vec<_> = dart.reference(&loads).into_iter().map(|b| b.expect("a balance").moved).collect();
     loads.push(dart.load_in_the_glide());
@@ -257,8 +257,8 @@ const BENDING_ON_A_QUIET_MACHINE: f64 = 0.083;
 /// Seconds of computing per second of flight of the owner's throw at
 /// `speed`, three times in turn: the stiff model, the program's bending
 /// shapes, and the candidate's shapes with their coupling.
-fn costs(dart: &ReleasedDart, candidate: Coupled, speed: f64) -> [[f64; 3]; 3] {
-    let throw = ReleasedDart::throw(speed);
+fn costs(dart: &Released, candidate: Coupled, speed: f64) -> [[f64; 3]; 3] {
+    let throw = dart.throw(speed);
     let flown = |mut flight: Simulation| {
         let clock = Instant::now();
         while flight.advance().is_none() && flight.time() < 12.0 {}
@@ -313,7 +313,7 @@ fn costs(dart: &ReleasedDart, candidate: Coupled, speed: f64) -> [[f64; 3]; 3] {
 #[test]
 #[ignore = "fails: 1 of 17 rows outside 15 % (sheet held at a corner at 30° of slope: +16 %, too soft)"]
 fn candidate_1_of_d106_passes_the_test_set_for_a_method() {
-    let dart = ReleasedDart::owners();
+    let dart = Released::owners();
     let (sets, at_release) = dart_at_release(&dart);
     let mut rows: Vec<Row> = Hold::BOTH.into_iter().flat_map(held_sheet).collect();
     rows.extend(coin());

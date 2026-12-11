@@ -101,7 +101,7 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
    - The computation: a section of the sheet in the vertical plane. The chord as about 12 segments with exact angles, the air on the bent chord from thin-aerofoil theory below the stall and the plate law with the force of D103 above it. It needs one assumption with a source: where the load sits on a stalled bent chord.
 2. **Does a tumbling plate descend as measured?** A filmed drop of a small stiff card (D103).
 3. **Can the coupled modes pass with exact shapes in their set?** Nearly. Answered by [experiment E2](#e2-the-coupled-modes-with-two-exact-shapes) on 2026-12-11: candidate 1 of D106 is within 15 % on the coin, on the dart at release, in cost, and on the held sheet up to 21° of slope. At 30° it is 13 % (edge) and 16 % (corner) too soft, so one row fails.
-4. **How does the dart bend at release?** Answered by [experiment E3](#e3-the-dart-under-the-airs-load-at-release) on 2026-12-11: under the same load the coupled modes are within 7 % of the exact mesh, and the program's linear shapes are 5 % to 67 % too soft.
+4. **How does the dart bend at release?** Answered for the method by [experiment E3](#e3-the-dart-under-the-airs-load-at-release) on 2026-12-11: under the same load the coupled modes are within 7 % of the exact mesh on the owner's dart, and the program's linear shapes are 5 % to 67 % too soft. On the presets (2026-12-12) the coupled shapes are within 15 % in 83 of 107 rows and in 14 of the 25 rows beyond 25° of turn; they miss on `front_four` and `the_basic`. How far the dart really turns stays open: the two loads differ by 1.5 to 1.7 times, so its turn at 25 m/s is 14.8° or 22.5°, and nothing here says which load is nearer to the air.
 
 ### E3: the dart under the air's load at release
 
@@ -136,9 +136,74 @@ Run 2026-12-11 with the reference of [D105](flexible-plane.md#d105-the-mesh-solv
 
 The mesh with small angles and all its unknowns gives 3.7, 8.3, 14.7 and 23.0° under load 1: the 8 shapes are within 3 % of it, so the error of the linear shapes is the small angles, not the number of shapes. More coupled shapes do not come nearer (16 and 24 are 0 to 4 % above 8). The exact balances took 11 to 34 Newton steps, and the holds that keep the dart from drifting carry at most 0.5 % of the load.
 
-**Which is nearer.** The coupled modes: under the same frozen load they are within 7 % of the exact mesh at every speed, and the program's linear shapes are 5 % to 67 % too soft, more with every step of speed.
+**Which is nearer.** On the owner's dart the coupled modes: under the same frozen load they are within 7 % of the exact mesh at every speed, and the program's linear shapes are 5 % to 67 % too soft, more with every step of speed.
 
-What that means for the question's two ranges: the program's balance on `main` gives 19.7° at 20 m/s and 26.7° at 25 m/s, with the relief. The exact mesh gives 16.6° and 22.5° under the program's own load without the relief, so with it the dart would bend less than that. `main` bends the dart at release too far, by at least 19 % at 20 and 25 m/s.
+What that means for the question's two ranges: the program's balance on `main` gives 19.7° at 20 m/s and 26.7° at 25 m/s, with the relief. The exact mesh gives 16.6° and 22.5° under the program's own load without the relief, so with it the dart would bend less than that. `main` bends the dart at release too far, by about 19 % at 20 and 25 m/s. That number is no lower bound. A frozen load keeps its direction, while the air's pressure follows the surface and so bends a wing that has turned by 20° about 6 % further (review R23's estimate, not computed here). The relief is larger than that, so the sign holds.
+
+**On every preset.** Run on 2026-12-12 for review R23, which asked: do the coupled shapes stay within 15 % of the exact mesh beyond about 25° of turn? The probe is `the_presets_under_the_air_at_release` in the same file. It asserts nothing.
+
+- Each of the 8 presets under both loads, at 10, 15, 20 and 25 m/s, or up to the speed from which the program's flight of the preset folds up. Only `the_basic` folds up below 25 m/s, from 15 m/s.
+- Each preset is thrown in two ways: as the owner threw his dart, which is the throw of the table above, and as the presets' tables and the hard throws of the tests throw (10° up, the nose 5° above the path), which bends every plane further.
+- A cell gives the turn of the exact mesh, then the error of the program's 8 shapes (linear), then the error of the same shapes coupled, in bold where it is beyond 15 %.
+- "In parts": the solver found no balance with the load of this speed put on from the speed before, and found one with the difference put on in 50 equal parts, where a part that fails is put on with the next ones. Such a balance lies beyond a jump of the mesh, and which balance that is depends on the size of the parts.
+- "No balance": the solver found none in either way. The speeds after it were not run. The brackets give the turns of the linear and of the coupled shapes.
+
+Thrown as the owner threw his dart (16.8° up, the nose 2° above the path):
+
+| Preset | Load | 10 m/s | 15 m/s | 20 m/s | 25 m/s |
+|---|---|---|---|---|---|
+| `classic_dart` | 1 | 1.9°: −2 %, −3 % | 4.1°: 0 %, −3 % | 7.1°: +4 %, −5 % | 10.6°: +8 %, −8 % |
+| `classic_dart` | 2 | 1.0°: −1 %, −1 % | 2.2°: +1 %, 0 % | 3.8°: +5 %, +1 % | 5.7°: +9 %, +1 % |
+| `front_four` | 1 | 2.3°: −11 %, −14 % | 6.0°: −24 %, **−29 %** | 14.0°: −42 %, **−48 %** | 31.5°: −60 %, **−65 %** |
+| `front_four` | 2 | 2.4°: +9 %, −8 % | 5.1°: +15 %, −10 % | 8.6°: +21 %, −10 % | 12.6°: +29 %, −9 % |
+| `heavy_nosed` | 1 | 1.3°: +20 %, **−21 %** | 2.6°: +39 %, **−30 %** | 4.3°: +51 %, **−38 %** | 6.3°: +60 %, **−40 %** |
+| `heavy_nosed` | 2 | 3.4°: +14 %, −1 % | 7.3°: +23 %, −1 % | 12.1°: +33 %, +2 % | 17.2°: +47 %, +8 % |
+| `nakamura_lock` | 1 | 4.8°: +1 %, 0 % | 10.5°: +4 %, −2 % | 17.7° in parts: +9 %, −5 % | 25.4°: +19 %, −7 % |
+| `nakamura_lock` | 2 | 2.9°: +3 %, 0 % | 6.4°: +6 %, −1 % | 11.1°: +9 %, −4 % | 16.8°: +13 %, −6 % |
+| `suzanne` | 1 | 2.6°: 0 %, 0 % | 5.9°: −1 %, −2 % | 10.5°: −1 %, −3 % | 16.2°: −1 %, −3 % |
+| `suzanne` | 2 | 2.2°: 0 %, 0 % | 4.9°: −1 %, −1 % | 8.8°: −2 %, −2 % | 13.7°: −2 %, −3 % |
+| `the_basic` | 1 | 13.6°: +12 %, **−20 %** | 26.4°: +29 %, **−34 %** | beyond its fold-up speed |  |
+| `the_basic` | 2 | 13.5°: +13 %, −14 % | 26.3°: +30 %, **−26 %** | beyond its fold-up speed |  |
+| `the_champ` | 1 | 6.0°: −5 %, −5 % | 13.6°: −6 %, −6 % | 23.2°: −2 %, −6 % | no balance (35.5°, 32.2°) |
+| `the_champ` | 2 | 1.9°: +3 %, −1 % | 4.5°: −1 %, +2 % | 8.4°: −6 %, −1 % | 13.8°: −10 %, −4 % |
+| `the_stable` | 1 | 1.3°: +2 %, −7 % | 2.6°: +17 %, **−19 %** | 4.2°: +30 %, **−30 %** | 6.0°: +40 %, **−30 %** |
+| `the_stable` | 2 | 2.4°: −1 %, −3 % | 5.5°: +1 %, −3 % | 9.4°: +5 %, −1 % | 14.1°: +10 %, +2 % |
+
+Thrown as in the presets' tables (10° up, the nose 5° above the path):
+
+| Preset | Load | 10 m/s | 15 m/s | 20 m/s | 25 m/s |
+|---|---|---|---|---|---|
+| `classic_dart` | 1 | 9.0°: +13 %, −3 % | 17.6°: +29 %, −9 % | no balance (40.5°, 23.2°) | not run (63.2°, 30.2°) |
+| `classic_dart` | 2 | 7.7°: +16 %, 0 % | 14.9°: +34 %, −3 % | 22.8°: +56 %, −7 % | 30.3°: +84 %, −8 % |
+| `front_four` | 1 | 7.5°: −27 %, **−34 %** | 27.8°: −55 %, **−62 %** | 53.5°: −59 %, **−67 %** | 58.5°: −41 %, **−55 %** |
+| `front_four` | 2 | 5.7°: +23 %, −7 % | 11.0°: +43 %, −1 % | 16.4°: +71 %, +9 % | 21.0°: +109 %, **+24 %** |
+| `heavy_nosed` | 1 | 12.4°: +8 %, +7 % | 25.1°: +20 %, +13 % | no balance (53.6°, 46.3°) | not run (83.8°, 64.7°) |
+| `heavy_nosed` | 2 | 8.0°: +11 %, +4 % | 17.1°: +17 %, +5 % | 27.4°: +28 %, +8 % | 36.6°: +50 %, **+16 %** |
+| `nakamura_lock` | 1 | 15.1°: +8 %, −4 % | 29.2° in parts: +25 %, −8 % | 40.3°: +62 %, −6 % | 47.2°: +116 %, +2 % |
+| `nakamura_lock` | 2 | 11.3° in parts: +9 %, −3 % | 23.0°: +20 %, −7 % | 33.7° in parts: +46 %, −6 % | 41.4°: +86 %, −1 % |
+| `suzanne` | 1 | 7.7°: −1 %, −2 % | 17.2°: −1 %, −2 % | 28.1°: +8 %, +4 % | 36.9°: +28 %, **+18 %** |
+| `suzanne` | 2 | 6.8°: −2 %, −1 % | 15.3°: −2 %, −2 % | 25.3°: +6 %, +2 % | 34.0°: +23 %, +14 % |
+| `the_basic` | 1 | 25.9° in parts: +26 %, **−34 %** | 41.7°: +75 %, **−40 %** | beyond its fold-up speed |  |
+| `the_basic` | 2 | 24.6°: +27 %, **−25 %** | 40.6°: +74 %, **−31 %** | beyond its fold-up speed |  |
+| `the_champ` | 1 | 19.3°: −6 %, −7 % | no balance (40.6°, 36.8°) | not run (72.1°, 57.3°) | not run (112.6°, 77.6°) |
+| `the_champ` | 2 | 10.4°: −17 %, −7 % | 23.4°: −17 %, −7 % | no balance (34.3°, 36.8°) | not run (53.6°, 52.6°) |
+| `the_stable` | 1 | 14.4°: +3 %, +1 % | no balance (33.3°, 30.5°) | not run (59.1°, 47.7°) | not run (92.4°, 64.1°) |
+| `the_stable` | 2 | 8.7°: +3 %, 0 % | 18.7°: +8 %, 0 % | 29.0°: +23 %, +6 % | 37.9°: +46 %, +15 % |
+
+
+**What the presets say.** Of the 120 rows, 107 have a reference, 5 of them found in parts.
+
+- Over all 107 rows the coupled shapes are within 15 % in 83 and the linear shapes in 56. The coupled shapes are the nearer of the two in 68.
+- Beyond 25° of turn there are 25 rows. The coupled shapes are within 15 % in 14 of them, the linear shapes in 2.
+  - Not within: `front_four` under load 1 at 28° to 59° (−55 % to −67 %), `the_basic` at 26° to 42° (−26 % to −40 %), `heavy_nosed` at 37° (+16 %) and `suzanne` at 37° (+18 %).
+  - Within: `nakamura_lock` at 25° to 47° (−8 % to +2 %), `classic_dart` at 30° (−8 %), `heavy_nosed` at 25° and 27°, `suzanne` at 25° to 34°, `the_stable` at 29° and 38° (+6 % and +15 %).
+  - `the_champ` has no reference beyond 25°.
+- Below 25° the coupled shapes leave 15 % on four presets: `front_four` under load 1 from 6° of turn, `the_basic` from 14°, and `heavy_nosed` and `the_stable` under load 1 with the owner's throw, where the parts turn by only 1° to 6° (−19 % to −40 %). In these last rows the mesh with small angles and all its unknowns is off as well, by up to +65 %. A likely reason is that the paper bends more inside its parts than the parts turn; this was not examined.
+- `the_basic` is the one preset whose flight folds up. At its 15 m/s the exact mesh turns a part by 26° under both loads with the owner's throw, the linear shapes by 34°, the coupled shapes by 17° and 20°.
+- `front_four` under load 1 gives way far more than any small-angle model says: the mesh with small angles and all its unknowns is as far off as the 8 shapes (−59 % and −60 % at 25 m/s). Its turn grows as 2.3°, 6.0°, 14.0° and 31.5° while the load grows as 1, 2.3, 4 and 6.3. Which part gives way was not examined.
+- 13 rows have no reference, because at 6 loads the solver found no balance in either way. Whether the plane has no balance there, which would mean that it folds up, or the solver cannot reach it is not known. The linear shapes turn by 33° to 54° at these loads.
+
+So the answer to the review's question is: on five presets yes, on two no, on one unknown. Beyond 25° of turn the coupled shapes stay within 15 % on `nakamura_lock` up to 47° and on four more presets up to about 35°, two of which pass 15 % at 37°. They miss by 26 % to 67 % on `front_four` and on `the_basic`, the only preset whose flight folds up. They are nearer than the linear shapes in 19 of the 25 rows.
 
 ### E2: the coupled modes with two exact shapes
 

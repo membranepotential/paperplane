@@ -10,7 +10,12 @@
 //! energy (the bending experiments of 2026-12-11).
 //!
 //! The method has no arc-length control: it follows a load that grows, and
-//! cannot follow a mesh that snaps through to another shape.
+//! cannot follow a mesh that snaps through to another shape. Where the mesh
+//! jumps to another balance at some load, the halving walks up to that
+//! load from below, where the tangent loses its factor, and stops there
+//! with [`NoBalance::Stuck`]. [`HeldMesh::balance_in_parts`] puts the load
+//! on in parts of a fixed size and can step over such a jump (review R23,
+//! finding 6).
 
 use paper_geom::DVec3;
 
@@ -33,6 +38,10 @@ const NEWTON_STEPS: usize = 25;
 /// A part of the load below this share is not halved again: the mesh has no
 /// balance on the way that Newton's method can follow.
 const SMALLEST_PART: f64 = 1e-4;
+
+/// The most parts of [`HeldMesh::balance_in_parts`] that are put on at once
+/// where one part finds no balance.
+const AT_ONCE: usize = 8;
 
 /// A mesh with some of its unknowns held where the stiff shape has them.
 pub(crate) struct HeldMesh<'a> {
@@ -119,6 +128,50 @@ impl<'a> HeldMesh<'a> {
             Ok(_) => Ok(Balance { shape, load: load.to_vec(), factors: factors + 1 }),
             Err(_) => Err(NoBalance::Unstable),
         }
+    }
+
+    /// As [`HeldMesh::balance`], with the difference of the two loads put on
+    /// in `parts` equal parts, each from the balance before. A part that
+    /// finds no balance is put on together with the next ones, up to
+    /// [`AT_ONCE`]: a larger part can step over a load at which the mesh
+    /// jumps to another balance. `each` is told every balance on the way
+    /// and the share of the difference it carries.
+    ///
+    /// Which balance lies beyond a jump depends on the size of the parts:
+    /// a mesh that jumps has more than one stable balance at a load.
+    pub fn balance_in_parts(
+        &self,
+        from: &Balance,
+        load: &[DVec3],
+        parts: usize,
+        mut each: impl FnMut(f64, &Balance),
+    ) -> Result<Balance, NoBalance> {
+        let share = |part: usize| part as f64 / parts as f64;
+        let up_to = |part: usize| -> Vec<DVec3> {
+            load.iter().zip(&from.load).map(|(to, from)| *from + (*to - *from) * share(part)).collect()
+        };
+        let mut last = from.clone();
+        let (mut done, mut factors) = (0, 0);
+        while done < parts {
+            let mut next = None;
+            for part in done + 1..=(done + AT_ONCE).min(parts) {
+                match self.balance(&last, &up_to(part)) {
+                    Ok(balance) => {
+                        next = Some((part, balance));
+                        break;
+                    }
+                    Err(NoBalance::Stuck { factors: made, .. }) => factors += made,
+                    Err(NoBalance::Unstable) => {}
+                }
+            }
+            let Some((part, balance)) = next else {
+                return Err(NoBalance::Stuck { reached: share(done), factors });
+            };
+            factors += balance.factors;
+            each(share(part), &balance);
+            (done, last) = (part, balance);
+        }
+        Ok(Balance { factors, ..last })
     }
 
     /// The forces on the points that the holds must supply to keep the
@@ -235,6 +288,27 @@ mod tests {
         let weight: f64 = load.iter().map(|f| f.length()).sum();
         assert!(force.length() < 1e-5 * weight, "{force} N left of {weight} N");
         assert!(moment.length() < 1e-5 * weight * 0.1485, "{moment} N·m left");
+    }
+
+    /// Where the mesh does not jump, the load put on in parts ends in the
+    /// balance of the load put on at once: half an A4 sheet hanging from a
+    /// table's edge, in one load and in 7 parts.
+    #[test]
+    fn a_load_put_on_in_parts_ends_in_the_same_balance() {
+        let mesh = flat_sheet(0.03, 0.1485, 0.048, 1.9e-4, 0.012);
+        let held = holding(&mesh, |x| x.x <= 1e-9);
+        let load = weight(&mesh);
+        let springs = ExactSprings::new(&mesh.springs).unwrap();
+        let held_mesh = HeldMesh::new(&springs, held);
+        let at_once = held_mesh.balance(&held_mesh.unloaded(), &load).expect("a balance");
+        let mut shares = Vec::new();
+        let in_parts = held_mesh
+            .balance_in_parts(&held_mesh.unloaded(), &load, 7, |share, _| shares.push(share))
+            .expect("a balance");
+        assert_eq!(shares.len(), 7);
+        assert_eq!(shares.last(), Some(&1.0));
+        let apart = at_once.shape().iter().zip(in_parts.shape()).map(|(a, b)| a.distance(*b)).fold(0.0, f64::max);
+        assert!(apart < 1e-8, "{apart} m apart");
     }
 
     /// A load that the mesh cannot balance is reported, not returned as a
