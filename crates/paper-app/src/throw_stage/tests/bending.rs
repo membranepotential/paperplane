@@ -408,3 +408,37 @@ fn the_cost_of_drawing_a_bent_plane() {
         );
     }
 }
+
+/// "Bent up to" stands in the flight panel for every flight of bending
+/// paper (D92): in the air, on the result, and at every moment of the
+/// replay, its start too. So the list of events under it stays where it
+/// is. A flight of stiff paper has no such row.
+#[test]
+fn bent_up_to_shows_for_every_flight_of_bending_paper() {
+    let mut player = Player::desktop();
+    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.throw_exact();
+    assert_eq!(player.flying().flight.paper(), Paper::Bending);
+    assert!(player.app.shows_text(text::BENT), "in the air");
+    player.land();
+    assert!(player.app.shows_text(text::BENT), "on the result");
+    player.settle();
+    player.app.click("replay").expect("the card offers it");
+    for part in [0.0, 0.5, 1.0] {
+        let Phase::Replay(replay) = &mut player.session().phase else { panic!("the replay runs") };
+        replay.playing = false;
+        replay.time = part * replay.landed.flown.duration();
+        player.app.advance(FRAME);
+        assert!(player.app.shows_text(text::BENT), "in the replay, {part} of the way");
+    }
+
+    player.settle();
+    player.app.click("replay-close").expect("the replay can be closed");
+    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.settle();
+    player.app.click("throw").expect("the exact values have their button");
+    assert_eq!(player.flying().flight.paper(), Paper::Stiff);
+    assert!(!player.app.shows_text(text::BENT), "stiff paper in the air");
+    player.land();
+    assert!(!player.app.shows_text(text::BENT), "and on its result");
+}
