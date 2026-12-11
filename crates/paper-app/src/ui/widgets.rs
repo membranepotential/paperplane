@@ -6,7 +6,7 @@
 //! |---|---|
 //! | Surfaces | [`panel`], [`panel_body`], [`bar`], [`row`], [`tool_row`], [`overlay`], [`overlay_of_width`] |
 //! | Text | [`panel_title`], [`paragraph`], [`note`], [`verdict`], [`hint_line`], [`number_readout`], [`live_readout`], [`result_card`] |
-//! | Buttons | [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
+//! | Buttons | [`main_button`], [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
 //! | Values | [`labelled_slider`], [`number_slider`], [`gauge`], [`scale_gauge`], [`time_slider`]; a [`Scale`] gives the last two a band and named marks, which stand as [`Names`] says |
 //! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`choice_list_with`], [`segmented`], [`tabs`], [`tabs_with`], [`step_control`], [`plane_card`], [`plane_card_with`] |
 //! | Pictures | [`picture`], and the picture of a [`plane_card`] |
@@ -33,9 +33,10 @@ mod surfaces;
 mod values;
 
 pub use base::{metrics, set_metrics};
-pub use buttons::{Icon, icon_button, menu_button, primary_button, secondary_button, toggle, tool_button};
+pub use buttons::{Icon, icon_button, main_button, menu_button, primary_button, secondary_button, toggle, tool_button};
 pub use dialogs::{
-    Answer, NameQuestion, NoticeAnswer, NoticeText, confirm_dialog, info_dialog, name_dialog, notice, notice_height,
+    Answer, NameQuestion, NoticeAnswer, NoticeText, Replies, Reply, confirm_dialog, info_dialog, name_dialog, notice,
+    notice_height, question_dialog,
 };
 pub use drawings::{Canvas, axis_labels, graph_paper, paint_ghost, paint_mark};
 pub use lists::{Tab, list_row, segmented, step_control, tabs, tabs_with};

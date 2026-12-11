@@ -50,7 +50,7 @@ fn storage() -> egui::Id {
 }
 
 /// Notes the answer to the dialog of test name `dialog`.
-pub fn answered(ctx: &egui::Context, dialog: &'static str, answer: crate::ui::widgets::Answer) {
+pub fn answered(ctx: &egui::Context, dialog: &'static str, answer: impl Into<Answer>) {
     note(ctx, Noted::Answered { dialog, answer: answer.into() });
 }
 

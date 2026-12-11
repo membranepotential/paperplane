@@ -22,24 +22,48 @@ pub const DISMISS: &str = "Dismiss";
 /// Shown while the Throw step opens: the program works out how the plane flies.
 pub const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
 pub const CREDITS: &str = "Credits";
-/// Asked when the gallery would replace a plane the player has changed,
-/// such as "Replace the plane you changed? Your changes to its folds and
-/// its shape will be lost."
-pub fn replace_plane(changes: Changes) -> String {
+/// A plane's main action on its page (D86).
+pub const OPEN_PLANE: &str = "Open this plane";
+
+/// Asked before the plane `chosen` replaces the plane in work, `mine`,
+/// which has unsaved changes (D87), such as "“Blank A4 sheet” has changes
+/// to its folds and its shape that are not saved. If you open “Classic
+/// dart” now, they are lost."
+pub fn replace_plane(mine: &str, chosen: &str, changes: Changes) -> String {
     let parts: Vec<&str> = [(changes.paper, "its paper"), (changes.folds, "its folds"), (changes.shape, "its shape")]
         .into_iter()
         .filter_map(|(changed, part)| changed.then_some(part))
         .collect();
-    match parts.as_slice() {
-        [] => "Replace the plane you changed?".to_owned(),
-        [one] => format!("Replace the plane you changed? Your changes to {one} will be lost."),
-        [first @ .., last] => {
-            format!("Replace the plane you changed? Your changes to {} and {last} will be lost.", first.join(", "))
-        }
+    let changes = match parts.as_slice() {
+        [] => "changes".to_owned(),
+        [one] => format!("changes to {one}"),
+        [first @ .., last] => format!("changes to {} and {last}", first.join(", ")),
+    };
+    format!("“{mine}” has {changes} that are not saved. If you open “{chosen}” now, they are lost.")
+}
+/// The buttons of that question: the same "Open" as the page's action.
+pub const OPEN: &str = "Open";
+pub const SAVE_MINE_FIRST: &str = "Save mine first";
+pub const KEEP_MINE: &str = "Keep mine";
+
+/// The menu's entry that ends the program, natively.
+pub const QUIT: &str = "Quit Paperplane";
+/// Asked before the program quits with unsaved changes to the plane in
+/// work `name`. `kept`: the plane in work is kept by itself (D52), so the
+/// next start opens it again.
+pub fn quit_question(name: &str, kept: bool) -> String {
+    if kept {
+        format!(
+            "Your changes to “{name}” are not saved in My planes. Paperplane keeps them and opens the plane \
+             again at the next start; to put them in My planes, choose Save first."
+        )
+    } else {
+        format!(
+            "Your changes to “{name}” are not saved. If you quit now, they are lost; to keep them, choose Save first."
+        )
     }
 }
-pub const REPLACE: &str = "Replace";
-pub const KEEP_MINE: &str = "Keep mine";
+pub const QUIT_CONFIRM: &str = "Quit";
 
 /// The program's name and version, such as "Paperplane 0.1.0".
 pub fn name_and_version() -> String {
@@ -204,11 +228,17 @@ pub fn origin_description(origin: Origin) -> &'static str {
 /// The name of the plane being built, as the top bar shows it. A plane the
 /// player has changed says so: it is no longer the plane of that name.
 pub fn source_name(source: Source<'_>) -> String {
-    let name = match source.start {
+    let name = start_name(source.start);
+    if source.changed { format!("{name}, changed") } else { name.to_owned() }
+}
+
+/// The name of what a plane started as: a gallery plane's name or the
+/// name of its file.
+pub fn start_name(start: &Start) -> &str {
+    match start {
         Start::Gallery(origin) => origin_name(*origin),
         Start::File { name } | Start::Unreadable { name, .. } => name,
-    };
-    if source.changed { format!("{name}, changed") } else { name.to_owned() }
+    }
 }
 
 /// Why a fold program file shows as a blank sheet.
@@ -305,13 +335,17 @@ mod tests {
     }
 
     #[test]
-    fn the_replace_question_names_what_is_lost() {
+    fn the_replace_question_names_both_planes_and_what_is_lost() {
         let shape = Changes { shape: true, ..Changes::default() };
-        assert_eq!(replace_plane(shape), "Replace the plane you changed? Your changes to its shape will be lost.");
+        assert_eq!(
+            replace_plane("Classic dart", "Long glider", shape),
+            "“Classic dart” has changes to its shape that are not saved. If you open “Long glider” now, they are lost."
+        );
         let all = Changes { paper: true, folds: true, shape: true };
         assert_eq!(
-            replace_plane(all),
-            "Replace the plane you changed? Your changes to its paper, its folds and its shape will be lost."
+            replace_plane("My plane", "Classic dart", all),
+            "“My plane” has changes to its paper, its folds and its shape that are not saved. \
+             If you open “Classic dart” now, they are lost."
         );
     }
 

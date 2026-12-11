@@ -21,6 +21,7 @@ pub(super) enum Action {
     /// Opened the page of a plane.
     Page(Item),
     OpenFile,
+    Quit,
 }
 
 /// The groups of the grid, in order: the blank sheet, the saved planes,
@@ -79,7 +80,8 @@ pub(super) fn rows<'a>(
 }
 
 /// Draws the grid. The saved planes among `planes` have a group of their
-/// own, and "Open a file" adds one from a file.
+/// own, and "Open a file" adds one from a file. "Quit Paperplane" stands
+/// beside it where the program can end itself.
 pub(super) fn show(
     ui: &mut Ui,
     frame: &GalleryFrame<'_>,
@@ -98,6 +100,9 @@ pub(super) fn show(
             let open_file = TestId::new("gallery-open-file");
             if widgets::tool_button(ui, open_file, text::OPEN_FILE, false, true).clicked() {
                 action = Action::OpenFile;
+            }
+            if frame.quit && widgets::tool_button(ui, TestId::new("gallery-quit"), text::QUIT, false, true).clicked() {
+                action = Action::Quit;
             }
             if !planes.iter().any(|entry| matches!(entry.item, Item::Shelf(_))) {
                 widgets::note(ui, text::SHELF_EMPTY);

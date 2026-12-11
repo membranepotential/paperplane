@@ -30,8 +30,11 @@
 //! - **The page of one plane** (`detail`), for checking a preset by eye: a
 //!   large picture the player turns, fixed views from above, the side, the
 //!   front and behind, the flat packet, the fold steps one by one with the
-//!   crease pattern, the facts, and what is known about the design. Its two
-//!   actions ask the shell to open the Fold or the Throw step with the plane.
+//!   crease pattern, the facts, and what is known about the design. Its
+//!   main action, "Open this plane", asks the shell to take the plane into
+//!   work in the Fold step; two smaller ones open it at the bare sheet or
+//!   in the Throw step (D86). The step control in the top bar acts on the
+//!   plane of the open page too ([`GalleryState::on_the_page`]).
 //!   The fixed views stand in a row right below the large picture at every
 //!   window size, and each place has one owner of a gesture: on the picture
 //!   a drag turns and the wheel zooms, beside it both scroll.
@@ -48,9 +51,10 @@
 //! is a group of the grid after the blank sheet, its cards and pages drawn
 //! like the presets'. The shell hands the saved planes to [`show`] each
 //! frame; the gallery folds a saved plane once and again only when its
-//! program changes. A saved plane's page opens it, renames it after asking
-//! for the name, duplicates it, writes it to a file, and deletes it after a
-//! question; the gallery chooses, the shell does it ([`Choice`]).
+//! program changes. A saved plane's page opens it, renames it, duplicates
+//! it, writes it to a file, and deletes it after a question; the gallery
+//! chooses, the shell does it ([`Choice`]). The shell asks for the new
+//! name, with the dialog that also names a plane saved from its steps.
 
 mod detail;
 mod grid;
@@ -71,11 +75,9 @@ use paper_render::{Pose, Setting};
 use crate::pictures::{PictureScene, PictureState, Slot};
 use crate::plane::{FlightReady, Origin, Plane};
 use crate::screen::{GalleryFrame, OpenPlane, Placed};
-use crate::state::Step;
-use crate::storage::format::MAX_NAME_CHARS;
-use crate::storage::{PlaneId, PlaneName, Saved};
+use crate::storage::{PlaneId, Saved};
 use crate::ui::registry::TestId;
-use crate::ui::widgets::{self, Answer, NameQuestion, Tab};
+use crate::ui::widgets::{self, Answer, Tab};
 use crate::view::{Bounds, FIELD_OF_VIEW, Framing, Orbit, ViewOffset};
 
 /// A plane the gallery shows: an entry of the gallery, or a saved plane.
@@ -99,25 +101,19 @@ impl Item {
 /// What the player chose in the gallery in a frame, for the shell to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {
-    /// A gallery plane, to open as it says.
+    /// A plane to take into work, at a step (D86).
     Open(OpenPlane),
-    /// A saved plane, to open in the Fold step with every step folded or
-    /// in the Throw step.
-    OpenSaved {
-        id: PlaneId,
-        to: Step,
-    },
-    /// After the player gave the name.
-    Rename {
-        id: PlaneId,
-        name: PlaneName,
-    },
+    /// Rename the saved plane: the shell asks for the name, as for the
+    /// plane in work (D87).
+    Rename(PlaneId),
     Duplicate(PlaneId),
     /// After the player said yes to the question.
     Delete(PlaneId),
     SaveToFile(PlaneId),
     /// "Open a file".
     OpenFile,
+    /// "Quit Paperplane": the shell quits, or asks first (D87).
+    Quit,
 }
 
 /// What [`show`] returns.
@@ -129,31 +125,14 @@ pub struct Shown {
 }
 
 /// What the gallery keeps between visits: the open page, the planes,
-/// folded once, and a question about a saved plane while it asks.
+/// folded once, and the saved plane it asks about deleting, while it asks.
 #[derive(Debug, Clone, Default)]
 pub struct GalleryState {
     page: Page,
     planes: OnceLock<Arc<[Entry]>>,
     /// The saved planes as last handed to the gallery, folded.
     shelf: Arc<[Entry]>,
-    asking: Option<Asking>,
-}
-
-/// A question the gallery asks about a saved plane before the shell acts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Asking {
-    /// Whether to delete it.
-    Delete(PlaneId),
-    /// Its new name, as the player types it.
-    Rename { id: PlaneId, name: String },
-}
-
-impl Asking {
-    fn about(&self) -> PlaneId {
-        match self {
-            Asking::Delete(id) | Asking::Rename { id, .. } => *id,
-        }
-    }
+    deleting: Option<PlaneId>,
 }
 
 impl GalleryState {
@@ -191,13 +170,19 @@ impl GalleryState {
         }
     }
 
-    /// The plane of the open page as it would be thrown, if a page is open
-    /// and its plane flies.
-    pub fn plane_on_the_page(&self) -> Option<&FlightReady> {
+    /// The plane whose page is open, if one is: what the step control acts
+    /// on in the gallery (D86).
+    pub fn on_the_page(&self) -> Option<(Item, &Plane)> {
         let Page::Detail(detail) = &self.page else { return None };
         let gallery = self.planes.get().into_iter().flat_map(|planes| planes.iter());
         let entry = gallery.chain(self.shelf.iter()).find(|entry| entry.item == detail.item)?;
-        entry.plane.flight_ready().ok()
+        Some((entry.item, &entry.plane))
+    }
+
+    /// The plane of the open page as it would be thrown, if a page is open
+    /// and its plane flies.
+    pub fn plane_on_the_page(&self) -> Option<&FlightReady> {
+        self.on_the_page()?.1.flight_ready().ok()
     }
 
     /// A gallery of other planes than the presets', for tests: such as a
@@ -570,7 +555,7 @@ pub fn show(
     // the state keeps, and its pictures stay the same scene.
     let (planes, saved) = (state.planes(), Arc::clone(&state.shelf));
     let entries: Vec<&Entry> = planes.iter().chain(saved.iter()).collect();
-    let before = (state.page.clone(), state.asking.clone());
+    let before = (state.page.clone(), state.deleting);
     // A saved plane deleted elsewhere, as in another tab, has no page.
     if let Page::Detail(detail) = &state.page
         && !entries.iter().any(|entry| entry.item == detail.item)
@@ -579,14 +564,15 @@ pub fn show(
     }
     // The question comes first: it owns Enter and Escape, and the page
     // behind it takes nothing in a frame it asks.
-    let asking = state.asking.is_some();
-    let mut choice = ask(ui, state);
+    let asking = state.deleting.is_some();
+    let mut choice = ask_to_delete(ui, state);
     let (page, chosen) = match &mut state.page {
         Page::Grid { focus } => match grid::show(ui, frame, &entries, focus, current) {
             _ if asking => (None, None),
             grid::Action::Stay => (None, None),
             grid::Action::Page(item) => (Some(Page::Detail(Detail::new(item))), None),
             grid::Action::OpenFile => (None, Some(Choice::OpenFile)),
+            grid::Action::Quit => (None, Some(Choice::Quit)),
         },
         Page::Detail(detail) => {
             let entry = *entries.iter().find(|entry| entry.item == detail.item).expect("a page shows a listed plane");
@@ -595,11 +581,7 @@ pub fn show(
                 detail::Action::Stay => (None, None),
                 detail::Action::Back => (Some(Page::Grid { focus: Focus::MoveTo(detail.item) }), None),
                 detail::Action::AskToDelete(id) => {
-                    state.asking = Some(Asking::Delete(id));
-                    (None, None)
-                }
-                detail::Action::AskToRename(id) => {
-                    state.asking = Some(Asking::Rename { id, name: entry.name.clone() });
+                    state.deleting = Some(id);
                     (None, None)
                 }
                 detail::Action::Choose(chosen) => (None, Some(chosen)),
@@ -613,56 +595,26 @@ pub fn show(
     // What the player changed in this frame, such as the step shown or the
     // turn of the large picture, is drawn in the next one: the pictures
     // asked for in this frame showed the state before the change.
-    Shown { choice, animating: (state.page.clone(), state.asking.clone()) != before }
+    Shown { choice, animating: (state.page.clone(), state.deleting) != before }
 }
 
-/// The question about a saved plane, while it asks.
-///
-/// - Delete: "Delete" chooses the deletion and goes back to the grid;
-///   "Keep it" changes nothing.
-/// - Rename: "Rename" chooses the name in the field, unless it is empty,
-///   which the dialog then says; "Cancel" changes nothing.
-fn ask(ui: &mut Ui, state: &mut GalleryState) -> Option<Choice> {
-    let id = state.asking.as_ref()?.about();
+/// The question before a saved plane is deleted, while it asks: "Delete"
+/// chooses the deletion and goes back to the grid; "Keep it" changes
+/// nothing.
+fn ask_to_delete(ui: &mut Ui, state: &mut GalleryState) -> Option<Choice> {
+    let id = state.deleting?;
     let Some(name) = state.shelf.iter().find(|entry| entry.item == Item::Shelf(id)).map(|entry| entry.name.clone())
     else {
         // Gone already.
-        state.asking = None;
+        state.deleting = None;
         return None;
     };
-    match state.asking.as_mut()? {
-        Asking::Delete(_) => {
-            let question = text::delete_question(&name);
-            let answer = widgets::confirm_dialog(ui, "delete-plane", &question, text::DELETE, text::KEEP_IT)?;
-            crate::journal::note::answered(ui.ctx(), "delete-plane", answer);
-            state.asking = None;
-            (answer == Answer::Confirm).then(|| {
-                state.page = Page::default();
-                Choice::Delete(id)
-            })
-        }
-        Asking::Rename { name: typed, .. } => {
-            let question = NameQuestion {
-                title: text::RENAME_TITLE,
-                problem: PlaneName::new(typed).is_err().then_some(text::NAME_NEEDED),
-                max_chars: MAX_NAME_CHARS,
-                confirm: text::RENAME,
-                cancel: text::CANCEL,
-            };
-            let answer = widgets::name_dialog(ui, "rename-plane", typed, question)?;
-            crate::journal::note::answered(ui.ctx(), "rename-plane", answer);
-            match answer {
-                Answer::Cancel => {
-                    state.asking = None;
-                    None
-                }
-                // An empty name stays in the dialog, which says so.
-                Answer::Confirm => {
-                    let name = PlaneName::new(typed).ok()?;
-                    state.asking = None;
-                    Some(Choice::Rename { id, name })
-                }
-            }
-        }
-    }
+    let question = text::delete_question(&name);
+    let answer = widgets::confirm_dialog(ui, "delete-plane", &question, text::DELETE, text::KEEP_IT)?;
+    crate::journal::note::answered(ui.ctx(), "delete-plane", answer);
+    state.deleting = None;
+    (answer == Answer::Confirm).then(|| {
+        state.page = Page::default();
+        Choice::Delete(id)
+    })
 }

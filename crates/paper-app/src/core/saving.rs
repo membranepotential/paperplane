@@ -11,11 +11,13 @@
 use egui::Ui;
 
 use super::Core;
-use crate::gallery::Choice;
+use super::asking::Naming;
+use crate::gallery::{Choice, Item};
 use crate::journal::Noted;
 use crate::journal::event::{SavedPlane, ShelfAction};
 use crate::journal::note;
-use crate::state::{KeepWork, Offer, Replacement, StartProblem, Step};
+use crate::screen::{Destination, OpenPlane};
+use crate::state::{Belongs, KeepWork, Offer, StartProblem, Step};
 use crate::storage::text::{self as words, Change, Failure, Place, Tried};
 use crate::storage::{
     FetchError, Files, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked, PlaneId, PlaneName, SaveError,
@@ -69,6 +71,8 @@ pub(super) enum Saving {
     Save,
     Copy,
     ToFile,
+    /// "Rename" of the saved plane the plane in work is (D87).
+    Rename(PlaneId),
 }
 
 impl Core {
@@ -112,7 +116,7 @@ impl Core {
             Ok(text) => match self.app.add_file(&text, &file_name) {
                 Ok((id, name)) => {
                     self.tell_done(words::added(&name), false);
-                    self.replace_or_ask(Replacement::Saved { id, to: Step::Fold });
+                    self.replace_or_ask(OpenPlane { item: Item::Shelf(id), at: Destination::Step(Step::Fold) });
                 }
                 Err(OpenError::Read(why)) => self.tell_problem(words::refusal(&file_name, &why)),
                 Err(OpenError::Store(error)) => self.store_failed(&error),
@@ -162,15 +166,21 @@ impl Core {
         }
     }
 
-    /// The plane's menu entries about saving, as `App::save_offer` says.
-    /// Returns the entry chosen.
+    /// The plane's menu entries about saving, as `App::save_offer` says,
+    /// and "Rename" for a saved plane. Returns the entry chosen.
     pub(super) fn saving_items(&self, ui: &mut Ui) -> Option<Saving> {
         let offer = self.app.save_offer();
+        let rename = match self.app.belongs() {
+            Belongs::Shelf(id) => Some((Offer::On, "menu-rename", words::RENAME, Saving::Rename(id))),
+            Belongs::Preset(_) | Belongs::Own => None,
+        };
         let entries = [
             (offer.save, "menu-save", words::SAVE, Saving::Save),
             (offer.copy, "menu-save-copy", words::SAVE_AS_COPY, Saving::Copy),
             (Offer::On, "menu-save-file", words::SAVE_TO_FILE, Saving::ToFile),
-        ];
+        ]
+        .into_iter()
+        .chain(rename);
         let mut chosen = None;
         for (shown, name, label, saving) in entries {
             if shown == Offer::Hidden {
@@ -187,32 +197,88 @@ impl Core {
     /// with the name the plane was saved as, or, where that failed, the
     /// name the top bar showed.
     pub(super) fn save(&mut self, saving: Saving) {
-        let shown = self.app.plane_name();
-        let named = |name: Option<String>| Some(name.unwrap_or(shown));
         match saving {
             Saving::Save => {
-                let saved = self.app.save();
-                let plane_name = named(saved.as_ref().ok().map(ToString::to_string));
-                note::note(&self.ctx, Noted::Shelf(ShelfAction::Save { plane_name }));
-                match saved {
-                    Ok(name) => self.tell_done(words::saved(&name), false),
-                    Err(SaveError::Store(error)) => self.store_failed(&error),
-                    Err(SaveError::Unreadable(why)) => self.tell_problem(words::save_refused(&why).to_owned()),
+                if !self.save_again() {
+                    self.ask_for_name(Naming::Save { then: None });
                 }
             }
-            Saving::Copy => {
-                let saved = self.app.save_as_copy();
-                let plane_name = named(saved.as_ref().ok().map(ToString::to_string));
-                note::note(&self.ctx, Noted::Shelf(ShelfAction::SaveAsCopy { plane_name }));
-                match saved {
-                    Ok(name) => self.tell_done(words::added(&name), false),
+            Saving::Copy => self.ask_for_name(Naming::Copy),
+            Saving::Rename(id) => self.ask_for_name(Naming::Rename(id)),
+            Saving::ToFile => {
+                let plane_name = Some(self.app.plane_name());
+                note::note(&self.ctx, Noted::Shelf(ShelfAction::SaveToFile { plane_name }));
+                let file = self.app.file_of_plane();
+                self.give(&file);
+            }
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// "Save" of a plane on the shelf, which asks for no name. Returns
+    /// `false`, and does nothing, for a plane that is not on the shelf yet.
+    fn save_again(&mut self) -> bool {
+        let shown = self.app.plane_name();
+        let Some(saved) = self.app.save_again() else { return false };
+        let plane_name = Some(saved.as_ref().map_or(shown, ToString::to_string));
+        note::note(&self.ctx, Noted::Shelf(ShelfAction::Save { plane_name }));
+        match saved {
+            Ok(name) => self.tell_done(words::saved(&name), false),
+            Err(SaveError::Store(error)) => self.store_failed(&error),
+            Err(SaveError::Unreadable(why)) => self.tell_problem(words::save_refused(&why).to_owned()),
+        }
+        true
+    }
+
+    /// "Save mine first" in the question before `open` replaces the plane
+    /// in work: saves it, asking for its name if it is not on the shelf
+    /// yet, and opens `open` once it is saved. A save that fails opens
+    /// nothing, and the player reads why.
+    pub(super) fn save_then_open(&mut self, open: OpenPlane) {
+        if !self.save_again() {
+            self.ask_for_name(Naming::Save { then: Some(open) });
+        } else if !self.app.unsaved() {
+            self.replace(open);
+        }
+    }
+
+    /// Does what the name dialog was for, with the name the player gave.
+    pub(super) fn named(&mut self, naming: Naming, name: PlaneName) {
+        match naming {
+            Naming::Save { then } => {
+                let added = self.app.add_to_shelf(name.clone());
+                let plane_name = Some(name.to_string());
+                note::note(&self.ctx, Noted::Shelf(ShelfAction::Save { plane_name }));
+                match added {
+                    Ok(()) => {
+                        self.tell_done(words::saved(&name), false);
+                        if let Some(open) = then {
+                            self.replace(open);
+                        }
+                    }
                     Err(error) => self.store_failed(&error),
                 }
             }
-            Saving::ToFile => {
-                note::note(&self.ctx, Noted::Shelf(ShelfAction::SaveToFile { plane_name: named(None) }));
-                let file = self.app.file_of_plane();
-                self.give(&file);
+            Naming::Copy => {
+                let added = self.app.add_to_shelf(name.clone());
+                let plane_name = Some(name.to_string());
+                note::note(&self.ctx, Noted::Shelf(ShelfAction::SaveAsCopy { plane_name }));
+                match added {
+                    Ok(()) => self.tell_done(words::added(&name), false),
+                    Err(error) => self.store_failed(&error),
+                }
+            }
+            Naming::Rename(id) => {
+                let shown = self.shelf_name(id);
+                let action = ShelfAction::Rename {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    old_name: Some(shown.to_string()),
+                };
+                note::note(&self.ctx, Noted::Shelf(action));
+                if let Err(error) = self.app.rename(id, name) {
+                    self.not_done(&shown, error, Change::Rename);
+                }
             }
         }
         self.ctx.request_repaint();
@@ -223,20 +289,9 @@ impl Core {
     pub(super) fn gallery_choice(&mut self, choice: Choice) {
         let shelf = |core: &Core, action: ShelfAction| note::note(&core.ctx, Noted::Shelf(action));
         match choice {
-            Choice::Open(open) => self.replace_or_ask(Replacement::Gallery(open)),
-            Choice::OpenSaved { id, to } => self.replace_or_ask(Replacement::Saved { id, to }),
-            Choice::Rename { id, name } => {
-                let shown = self.shelf_name(id);
-                let action = ShelfAction::Rename {
-                    id: id.to_string(),
-                    name: name.to_string(),
-                    old_name: Some(shown.to_string()),
-                };
-                shelf(self, action);
-                if let Err(error) = self.app.rename(id, name) {
-                    self.not_done(&shown, error, Change::Rename);
-                }
-            }
+            Choice::Open(open) => self.replace_or_ask(open),
+            Choice::Rename(id) => self.ask_for_name(Naming::Rename(id)),
+            Choice::Quit => self.quit_or_ask(),
             Choice::Duplicate(id) => {
                 let shown = self.shelf_name(id);
                 let duplicated = self.app.duplicate(id);
@@ -284,7 +339,7 @@ impl Core {
 
     /// The name the shelf shows for the saved plane `id`: the plane the
     /// player chose, as they know it.
-    fn shelf_name(&self, id: PlaneId) -> PlaneName {
+    pub(super) fn shelf_name(&self, id: PlaneId) -> PlaneName {
         self.app.library().get(id).map_or_else(PlaneName::untitled, |saved| saved.plane.name.clone())
     }
 
@@ -297,28 +352,6 @@ impl Core {
             FetchError::Store(why) => {
                 let tried = if change == Change::SaveToFile { Tried::ReadShelf } else { Tried::WritePlane };
                 self.failed(tried, &why);
-            }
-        }
-    }
-
-    /// Replaces the plane in work, or asks first if it has unsaved changes.
-    pub(super) fn replace_or_ask(&mut self, replacement: Replacement) {
-        if self.app.unsaved() {
-            self.app.ask_to_replace(replacement);
-        } else {
-            self.replace(replacement);
-        }
-    }
-
-    /// Replaces the plane in work and opens the step it was chosen for.
-    pub(super) fn replace(&mut self, replacement: Replacement) {
-        match replacement {
-            Replacement::Gallery(open) => self.open_from_gallery(open),
-            Replacement::Saved { id, to } => {
-                if self.app.open_saved(id) && to == Step::Throw {
-                    // Throw opens only for a plane that flies; otherwise Fold stays.
-                    self.open_step(Step::Throw);
-                }
             }
         }
     }

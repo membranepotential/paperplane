@@ -79,6 +79,10 @@ pub struct Opening {
     /// strip says so once.
     #[serde(default)]
     pub tell_log: bool,
+    /// The menu offers "Quit Paperplane": the native window. A record
+    /// written before the entry existed has none, as its program had.
+    #[serde(default)]
+    pub quit: bool,
 }
 
 /// The screen and the plane of the start.
@@ -120,6 +124,7 @@ impl Opening {
             sheet_open: false,
             log: super::SessionLog::Off,
             tell_log: false,
+            quit: false,
         }
     }
 
@@ -148,6 +153,9 @@ impl Opening {
         let mut core = crate::core::Core::new(self.app()?);
         core.set_sheet_open(self.sheet_open);
         core.set_session_log(self.log.clone(), self.tell_log);
+        if self.quit {
+            core.offer_quit();
+        }
         Ok(core)
     }
 }

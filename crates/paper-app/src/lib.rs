@@ -45,6 +45,8 @@ pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std:
     report_panics(journal.clone());
     journal::logger::install(journal.clone());
     (opening.log, opening.tell_log) = (log, tell);
+    // A native window can end the program; a page in the browser cannot.
+    opening.quit = cfg!(not(target_arch = "wasm32"));
     let started = Started::new(opening);
     if let Some(problem) = &started.problem {
         report(problem);

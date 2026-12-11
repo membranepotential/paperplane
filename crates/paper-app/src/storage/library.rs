@@ -69,6 +69,19 @@ pub enum FetchError {
     Store(#[from] StoreError),
 }
 
+/// Why a typed name cannot be a saved plane's name (D87).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameProblem {
+    /// Nothing that shows ([`PlaneName::new`]).
+    Empty,
+    /// Another saved plane has this name.
+    Taken,
+}
+
+impl NameProblem {
+    pub const ALL: [NameProblem; 2] = [NameProblem::Empty, NameProblem::Taken];
+}
+
 /// What the store held of the plane in work at the start (D52).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Restored {
@@ -215,8 +228,22 @@ impl Library {
         self.free_name(base.as_str(), |n| if n == 1 { String::new() } else { format!(" {n}") })
     }
 
+    /// The name the player typed for a plane, if it can be one on the shelf
+    /// (D87): one that shows something ([`PlaneName::new`]) and that no
+    /// other saved plane has. `renaming` is the plane being renamed, which
+    /// may keep its own name.
+    pub fn check_name(&self, typed: &str, renaming: Option<PlaneId>) -> Result<PlaneName, NameProblem> {
+        let name = PlaneName::new(typed).map_err(|_| NameProblem::Empty)?;
+        if self.taken(&name, renaming) { Err(NameProblem::Taken) } else { Ok(name) }
+    }
+
+    /// Whether a saved plane other than `except` is called `name`.
+    fn taken(&self, name: &PlaneName, except: Option<PlaneId>) -> bool {
+        self.shelf.iter().any(|saved| saved.plane.name == *name && Some(saved.id) != except)
+    }
+
     fn free_name(&self, base: &str, suffix: impl Fn(usize) -> String) -> PlaneName {
-        let taken = |name: &PlaneName| self.shelf.iter().any(|saved| saved.plane.name == *name);
+        let taken = |name: &PlaneName| self.taken(name, None);
         let named = |n: usize| {
             let suffix = suffix(n);
             let room = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
@@ -336,4 +363,35 @@ fn copy_of(name: &str) -> &str {
 fn order(a: &Saved, b: &Saved) -> std::cmp::Ordering {
     let name = |saved: &Saved| saved.plane.name.as_str().to_lowercase();
     name(a).cmp(&name(b)).then(a.id.cmp(&b.id))
+}
+
+#[cfg(test)]
+mod tests {
+    use paper_fold::Preset;
+
+    use super::*;
+
+    fn shelf(names: &[&str]) -> (Library, Vec<PlaneId>) {
+        let mut library = Library::in_memory();
+        let ids = names
+            .iter()
+            .map(|name| {
+                let plane = PlaneFile { name: PlaneName::new(name).unwrap(), program: Preset::TheBasic.program() };
+                library.add(plane).unwrap()
+            })
+            .collect();
+        (library, ids)
+    }
+
+    /// D87: the one check of a typed name, for saving and renaming alike.
+    #[test]
+    fn a_typed_name_is_cleaned_refused_when_empty_or_taken_and_kept_by_its_own_plane() {
+        let (library, ids) = shelf(&["Arrow", "Long glider"]);
+        assert_eq!(library.check_name("  Zephyr\t2 ", None).unwrap().as_str(), "Zephyr 2", "cleaned as a name");
+        assert_eq!(library.check_name(" \u{200b} ", None), Err(NameProblem::Empty));
+        assert_eq!(library.check_name("Long  glider", None), Err(NameProblem::Taken), "compared as cleaned");
+        assert_eq!(library.check_name("Arrow", Some(ids[1])), Err(NameProblem::Taken), "another plane's name");
+        assert_eq!(library.check_name("Arrow", Some(ids[0])).unwrap().as_str(), "Arrow", "its own name");
+        assert_eq!(library.check_name("arrow", None).unwrap().as_str(), "arrow", "case makes another name");
+    }
 }

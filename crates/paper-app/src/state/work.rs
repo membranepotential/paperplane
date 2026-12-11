@@ -138,6 +138,13 @@ impl App {
         Kept { wake_after: keeper.wake_after(&work), failure }
     }
 
+    /// Whether the plane in work is kept by itself (D52), so that the next
+    /// start opens it: not after a start that named a plane, nor when the
+    /// record could not be read.
+    pub fn keeps_work(&self) -> bool {
+        self.keeper.is_some()
+    }
+
     /// Writes the plane in work at once if it changed and is kept: before
     /// the program closes and when the page hides (D52).
     pub fn keep_now(&mut self) -> Option<StoreError> {
