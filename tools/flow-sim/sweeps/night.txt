@@ -1,0 +1,17 @@
+# The stiff A4 sheet with ends (span 297 mm, chord 210 mm), coarse: 32 cells per chord, 4 cells thick, Re 1000.
+a4-210-drop L=32 beta=1/8 Re=1000 box=5 kind=rect theta0=5 tend=40 aspect=1.414 threads=8 name=span-drop5
+a4-210-drop L=32 beta=1/8 Re=1000 box=5 kind=rect theta0=20 drop=Inf tend=30 aspect=1.414 threads=8 name=span-long20
+a4-210-throw L=32 beta=1/8 Re=1000 box=5 kind=rect tend=40 aspect=1.414 threads=8 name=span-throw
+# The same three as a section without ends, same grid and settings.
+a4-210-drop L=32 beta=1/8 Re=1000 box=5 kind=rect theta0=5 tend=40 threads=1 name=sec-drop5
+a4-210-drop L=32 beta=1/8 Re=1000 box=5 kind=rect theta0=20 drop=Inf tend=30 threads=1 name=sec-long20
+a4-210-throw L=32 beta=1/8 Re=1000 box=5 kind=rect tend=40 threads=1 name=sec-throw
+# The section with 128 cells per chord: what the local queue had not reached.
+a4-210-throw L=128 tend=70 name=a4-210-throw-full
+a4-297-drop L=128 theta0=5 drop=Inf tend=80 name=a4-297-long
+a4-297-throw L=128 tend=70 name=a4-297-throw
+a4-210-throw L=128 speed0=2.65 tend=40 every=1 stiffness=0.017 name=a4-210-gentle-bends
+a4-210-drop L=128 theta0=20 stiffness=0.017 name=a4-210-drop20-bends
+a4-210-drop L=128 theta0=0 stiffness=0.017 name=a4-210-drop0-bends
+a4-297-drop L=128 theta0=5 drop=Inf tend=50 stiffness=0.006 name=a4-297-long-bends
+a4-297-throw L=128 tend=5 stiffness=0.006 threads=1 name=a4-297-throw-bends

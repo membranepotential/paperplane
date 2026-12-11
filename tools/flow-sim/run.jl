@@ -1,6 +1,7 @@
 # Runs one case: julia -t 3 --project=tools/flow-sim tools/flow-sim/run.jl <preset> [key=value ...]
 # Presets: see `PRESETS` below. Every field of `FlowSim.Case` can be overridden, e.g. L=128 gpu=true.
 # With stiffness=<D / (rho ut^2 L^3)> the chord bends (a chain of links=<n> links, default 24).
+# With aspect=<span / chord> the stiff sheet has ends and the flow has three dimensions.
 const GPU = any(==("gpu=true"), ARGS)
 if GPU
     using CUDA
@@ -43,13 +44,15 @@ function main(args)
     isempty(args) && (println("presets: ", join(sort(collect(keys(PRESETS))), ", ")); return)
     preset = PRESETS[args[1]]
     kw = Dict{Symbol,Any}()
-    stiffness = nothing; links = 24
+    stiffness = nothing; links = 24; aspect = nothing
     for arg in args[2:end]
         k, v = split(arg, "="; limit=2)
         if k == "stiffness"
             stiffness = parse_value(Float64, v)
         elseif k == "links"
             links = parse(Int, v)
+        elseif k == "aspect"
+            aspect = parse_value(Float64, v)
         else
             kw[Symbol(k)] = parse_value(fieldtype(FlowSim.Case, Symbol(k)), v)
         end
@@ -58,6 +61,7 @@ function main(args)
     c = preset(; kw...)
     println(c); println("I* = ", FlowSim.istar(c))
     mem = GPU ? CuArray : Array
+    aspect === nothing || return FlowSim.run_plate3(c; aspect, mem)
     stiffness === nothing ? FlowSim.run_case(c; mem) : FlowSim.run_chain(c; stiffness, links, mem)
 end
 

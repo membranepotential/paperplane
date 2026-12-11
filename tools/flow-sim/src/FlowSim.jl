@@ -22,7 +22,7 @@ using WaterLily: conv_diff!, BDIM!, CFL, perBC!, project_source, mult, L₁, L�
 using BiotSavartBCs: BiotSavartPoisson, fill_ω!, body_ω!, biotBC!, pflowBC!, inside_u
 using Base: front
 
-export Case, run_case, run_chain, paper_case, plate_case
+export Case, run_case, run_chain, run_plate3, paper_case, plate_case
 
 # ------------------------------------------------------------------ shapes
 # Signed distance in body axes: x along the chord, y along the normal. `a` is half the
@@ -113,6 +113,8 @@ Base.@kwdef struct Case
     out::String = "out"
     added::Float64 = 1.0        # factor on the added mass used to stabilise the coupling
     tol::Float64 = 2e-3         # the pressure solver's bound on the residual (WaterLily's default)
+    checkpoint::Float64 = 2.0   # write a checkpoint every this many L/ut
+    wall::Float64 = Inf         # stop with a checkpoint after this many seconds (the run is then not complete)
 end
 
 "A rectangle or ellipse of uniform density `rho` times the fluid's (Andersen's plates)."
@@ -135,8 +137,9 @@ istar(c::Case) = 32 * c.mstar * c.istar_m / π
 # WaterLily's `mom_step!` with a far-field velocity `U` and a frame acceleration `acc`
 # that change from step to step (WaterLily wants them as functions of time known beforehand).
 function add_uniform!(f, acc)
-    for i in 1:2
-        selectdim(f, 3, i) .+= eltype(f)(acc[i])
+    D = ndims(f) - 1
+    for i in 1:D
+        selectdim(f, D + 1, i) .+= eltype(f)(acc[i])
     end
 end
 
@@ -234,34 +237,45 @@ function run_case(c::Case; mem=Array, log=stdout)
     Ma_body = c.added .* (π * (c.beta * L / 2)^2, π * (L / 2)^2)
     Ia = c.added * π / 8 * ((L / 2)^2 - (c.beta * L / 2)^2)^2
     θ0, γ0 = deg2rad(c.theta0), deg2rad(c.path0)
-    s = BodyState(SA[0.0, 0.0], θ0, c.speed0 * SA[cos(γ0), sin(γ0)], c.spin0 / L, SA[0.0, 0.0], 0.0)
+    mkpath(c.out)
+    path = joinpath(c.out, c.name * ".csv")
+    isfile(done_path(c)) && (println(log, c.name, " is complete already"); return path, nothing)
+    key = run_key(c)
+    k = load_checkpoint(c, key)
+    s = k === nothing ? BodyState(SA[0.0, 0.0], θ0, c.speed0 * SA[cos(γ0), sin(γ0)], c.spin0 / L, SA[0.0, 0.0], 0.0) : k.s
 
     body = AutoBody(shape(c.kind, a, b), RigidMap(centre, T(s.θ); ω=T(s.ω)))
     U0 = Tuple(T.(-s.V))
     sim = BiotSimulation((N, N), U0, L; U=1, ν, body, T, mem, Δt=min(0.25, c.dtmax))
     flow, pois = sim.flow, sim.pois
 
-    mkpath(c.out)
-    path = joinpath(c.out, c.name * ".csv")
-    io = open(path, "w")
-    println(io, "# ", c)
-    println(io, "# istar=", istar(c), " N=", N, " m=", m, " I=", I, " g=", g, " area=", A)
-    println(io, "t,x,y,theta,vx,vy,omega,fx,fy,mom,ax,ay,alpha,dt,iters")
     fields = joinpath(c.out, c.name * "-fields")
     frames = nothing
-    if c.every > 0
-        mkpath(fields)
-        frames = open(joinpath(fields, "frames.csv"), "w")
-        println(frames, "# N=", N, " L=", L, " centre=", centre[1], ",", centre[2])
-        println(frames, "frame,t,x,y,theta")
-    end
-
     t = 0.0; step = 0; nframe = 0; next_frame = 0.0; t0 = time()
+    if k === nothing
+        io = open(path, "w")
+        println(io, "# ", c)
+        println(io, "# istar=", istar(c), " N=", N, " m=", m, " I=", I, " g=", g, " area=", A)
+        println(io, "t,x,y,theta,vx,vy,omega,fx,fy,mom,ax,ay,alpha,dt,iters")
+        if c.every > 0
+            mkpath(fields)
+            frames = open(joinpath(fields, "frames.csv"), "w")
+            println(frames, "# N=", N, " L=", L, " centre=", centre[1], ",", centre[2])
+            println(frames, "frame,t,x,y,theta")
+        end
+    else
+        restore_flow!(flow, k)
+        t, step, nframe, next_frame = k.t, k.step, k.nframe, k.next_frame
+        io = reopen(path, k.pos)
+        c.every > 0 && (frames = reopen(joinpath(fields, "frames.csv"), k.fpos))
+        @printf(log, "%s continues at t=%.3f (step %d)\n", c.name, t / L, step)
+    end
+    step0 = step; next_ckpt = t + c.checkpoint * L; complete = true
     F = SA[0.0, 0.0]; M = 0.0; iters = 0
     record() = @printf(io, "%.5f,%.5f,%.5f,%.6f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.4f,%d\n",
         t / L, s.x[1] / L, s.x[2] / L, s.θ, s.V[1], s.V[2], s.ω * L, F[1] / weight, F[2] / weight, M / (weight * L),
         s.a[1] / g, s.a[2] / g, s.α * L * L, flow.Δt[end], iters)
-    record()
+    k === nothing && record()
     while t < c.tend * L && -s.x[2] < c.drop * L
         dt = Float64(flow.Δt[end])
         if step > 0
@@ -286,13 +300,24 @@ function run_case(c::Case; mem=Array, log=stdout)
                 c.name, step, t / L, s.x[1] / L, s.x[2] / L, rad2deg(s.θ), s.V[1], s.V[2], s.ω * L, dt, iters, time() - t0)
             flush(log); flush(io)
         end
+        if t >= next_ckpt || out_of_time(c, t0)
+            flush(io); frames === nothing || flush(frames)
+            save_checkpoint(c, key, flow, (; s=deepcopy(s), t, step, nframe, next_frame, pos=position(io),
+                fpos=frames === nothing ? 0 : position(frames)))
+            next_ckpt = t + c.checkpoint * L
+            out_of_time(c, t0) && (complete = false; break)
+        end
     end
     close(io); frames === nothing || close(frames)
     wall = time() - t0
-    @printf(log, "%s done: %d steps, %.0f s, %.1f ns per cell and step\n", c.name, step, wall, 1e9 * wall / (step * N^2))
+    complete && touch(done_path(c))
+    @printf(log, "%s %s: %d steps, %.0f s, %.1f ns per cell and step\n", c.name, complete ? "done" : "stopped at t=$(round(t / L; digits=3)), to be continued",
+        step, wall, 1e9 * wall / (max(step - step0, 1) * N^2))
     path, (; steps=step, wall, cells=N^2)
 end
 
+include("Checkpoint.jl")
 include("Chain.jl")
+include("Span.jl")
 
 end # module

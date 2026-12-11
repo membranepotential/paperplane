@@ -223,32 +223,51 @@ function run_chain(c::Case; stiffness, links=24, mem=Array, log=stdout)
     g = weight / m
     ν = L / c.Re
     θ0, γ0 = deg2rad(c.theta0), deg2rad(c.path0)
-    bm = Beam(links, Float64(L), m / L, stiffness * L^3, Float64(b), SA[0.0, 0.0], θ0; added=c.added)
+    mkpath(c.out)
+    path = joinpath(c.out, c.name * ".csv")
+    isfile(done_path(c)) && (println(log, c.name, " is complete already"); return path)
+    key = run_key(c, "stiffness=$stiffness links=$links")
+    k = load_checkpoint(c, key)
     V0 = c.speed0 * SA[cos(γ0), sin(γ0)]
-    bm.qd[1:2] .= V0
+    if k === nothing
+        bm = Beam(links, Float64(L), m / L, stiffness * L^3, Float64(b), SA[0.0, 0.0], θ0; added=c.added)
+        bm.qd[1:2] .= V0
+    else
+        bm = k.bm
+    end
     chain = chain_of(bm, centre, b, L)
     sim = BiotSimulation((N, N), Tuple(T.(-V0)), L; U=1, ν, body=chain, T, mem, Δt=min(0.25, c.dtmax))
     flow, pois = sim.flow, sim.pois
 
-    mkpath(c.out)
-    path = joinpath(c.out, c.name * ".csv")
-    io = open(path, "w")
-    println(io, "# ", c, " stiffness=", stiffness, " links=", links)
-    println(io, "# istar=", istar(c), " N=", N, " m=", m, " g=", g)
-    println(io, "t,x,y,theta,vx,vy,omega,fx,fy,mom,bend,length,dt,iters")
     fields = joinpath(c.out, c.name * "-fields")
     frames = shapes = nothing
-    if c.every > 0
-        mkpath(fields)
-        frames = open(joinpath(fields, "frames.csv"), "w")
-        println(frames, "# N=", N, " L=", L, " centre=", centre[1], ",", centre[2])
-        println(frames, "frame,t,x,y,theta")
-        shapes = open(joinpath(fields, "shapes.csv"), "w")
-    end
-
     t = 0.0; step = 0; nframe = 0; next_frame = 0.0; t0 = time(); iters = 0
-    f = [SA[0.0, 0.0] for _ in 1:links+1]
     θprev = θ0; θ = θ0; ω = 0.0
+    if k === nothing
+        io = open(path, "w")
+        println(io, "# ", c, " stiffness=", stiffness, " links=", links)
+        println(io, "# istar=", istar(c), " N=", N, " m=", m, " g=", g)
+        println(io, "t,x,y,theta,vx,vy,omega,fx,fy,mom,bend,length,dt,iters")
+        if c.every > 0
+            mkpath(fields)
+            frames = open(joinpath(fields, "frames.csv"), "w")
+            println(frames, "# N=", N, " L=", L, " centre=", centre[1], ",", centre[2])
+            println(frames, "frame,t,x,y,theta")
+            shapes = open(joinpath(fields, "shapes.csv"), "w")
+        end
+    else
+        restore_flow!(flow, k)
+        t, step, nframe, next_frame, θprev = k.t, k.step, k.nframe, k.next_frame, k.θprev
+        θ = θprev
+        io = reopen(path, k.pos)
+        if c.every > 0
+            frames = reopen(joinpath(fields, "frames.csv"), k.fpos)
+            shapes = reopen(joinpath(fields, "shapes.csv"), k.spos)
+        end
+        @printf(log, "%s continues at t=%.3f (step %d)\n", c.name, t / L, step)
+    end
+    step0 = step; next_ckpt = t + c.checkpoint * L; complete = true
+    f = [SA[0.0, 0.0] for _ in 1:links+1]
     while t < c.tend * L
         dt = Float64(flow.Δt[end])
         if step > 0
@@ -288,10 +307,19 @@ function run_chain(c::Case; stiffness, links=24, mem=Array, log=stdout)
             @printf(log, "%s folded at t=%.3f (end to end %.2f chords)\n", c.name, t / L, len / L)
             break
         end
+        if t >= next_ckpt || out_of_time(c, t0)
+            flush(io); frames === nothing || (flush(frames); flush(shapes))
+            save_checkpoint(c, key, flow, (; bm=deepcopy(bm), θprev, t, step, nframe, next_frame, pos=position(io),
+                fpos=frames === nothing ? 0 : position(frames), spos=shapes === nothing ? 0 : position(shapes)))
+            next_ckpt = t + c.checkpoint * L
+            out_of_time(c, t0) && (complete = false; break)
+        end
     end
     close(io); frames === nothing || (close(frames); close(shapes))
     wall = time() - t0
-    @printf(log, "%s done: %d steps, %.0f s, %.1f ns per cell and step\n", c.name, step, wall, 1e9 * wall / (step * N^2))
+    complete && touch(done_path(c))
+    @printf(log, "%s %s: %d steps, %.0f s, %.1f ns per cell and step\n", c.name, complete ? "done" : "stopped at t=$(round(t / L; digits=3)), to be continued",
+        step, wall, 1e9 * wall / (max(step - step0, 1) * N^2))
     path
 end
 
