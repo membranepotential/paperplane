@@ -1,8 +1,8 @@
 # paper-flight
 
-Flies a folded plane. The crate takes a `PlaneGeometry` from `paper-fold` and a throw, and computes the flight as one rigid body in the air of a hall: the state every half millisecond, the air load on every surface, and where the plane lands. It also says, as typed data, how the plane handles before it is thrown, what happened in a flight with one tip, and whether the air folds the plane up. `paper-cli` and `paper-app` use it; it depends on `paper-geom` and `paper-fold` only.
+Flies a folded plane. The crate takes a `PlaneGeometry` from `paper-fold` and a throw, and computes the flight in the air of a hall, as one rigid body or as a rigid body whose paper bends: the state every half millisecond, the air load on every surface, and where the plane lands. It also says, as typed data, how the plane handles before it is thrown, what happened in a flight with one tip, and whether the air folds the plane up. `paper-cli` and `paper-app` use it; it depends on `paper-geom` and `paper-fold` only.
 
-The crate is pure: no I/O, no clock, no randomness. The same input gives the same flight. Why the model is built this way, with sources and known limits, is explained in [docs/flight/README.md](../../docs/flight/README.md) (decisions D10 to D13, D17, D20 and D21). This page does not repeat it.
+The crate is pure: no I/O, no clock, no randomness. The same input gives the same flight. Why the model is built this way, with sources and known limits, is explained in [docs/flight/README.md](../../docs/flight/README.md) (decisions D10 to D13, D17, D20 to D26, D28 to D30, D36 and D55) and [docs/flight/flexible-plane.md](../../docs/flight/flexible-plane.md) (D46 to D49, D60 to D62, D68 to D70). This page does not repeat it.
 
 ## Architecture
 
@@ -47,8 +47,9 @@ simulate(...) runs the same steps until the landing and records them ──▶ T
 FlightModel ── handling() ──▶ Handling          once per plane: balance, trim, glide, stall, yaw
 FlightModel ── Structure::new ──▶ Structure     once per plane: the members that can bend
 
-Structure + the same inputs ── CheckedFlight::new ──▶ step() ──▶ the Ending: Landed or FoldedUp
-simulate_with_structure(...) runs these steps and records them ──▶ Trajectory with its strains
+Structure + FlightModel ── FlexModel::new ──▶ FlexModel   once per plane: the bending patterns
+Plane (Bendable or Unbendable) + PaperMode + the same inputs ── PaperFlight::new ──▶ Simulation
+    (stiff_watched, flexible or new; ends Landed or FoldedUp)
 
 Trajectory + Handling ── FlightReport::new ──▶ class, events, numbers, tip
 ```
@@ -60,7 +61,7 @@ Main types:
 - **`RigidState`** is position, velocity, orientation and angular velocity at one moment.
 - **`Simulation`** is a flight in progress. `step` advances it by `PHYSICS_DT`.
 - **`PaperFlight::new`** is the one place that chooses how a throw of stiff or bending paper (`PaperMode`) flies, for the app's throw screen and for `paper-cli` (decisions D68 and D73). See [Stiff or bending paper](#stiff-or-bending-paper).
-- **`CheckedFlight`** is a `Simulation` with the stiffness check of a `Structure`: it ends at the landing, or earlier when a member of the plane folds up for `FOLD_TIME` (decision D21). A plane that holds flies exactly as in a `Simulation`.
+- **`CheckedFlight`** is a `Simulation` with the stiffness check of a `Structure`: it ends at the landing, or earlier when a member of the plane folds up for `FOLD_TIME` (decision D21). Since D68 only tests fly it; `simulate_with_structure` records one.
 - **`Trajectory`** is a recorded flight: the state at release and after every step, the `Ending` if there was one (`Landed` or `FoldedUp`), and the `Strain`s: the moments from which a load would have folded the plane up, had it lasted for `FOLD_TIME`.
 - **`Handling`** holds what the force model says about a plane in steady, straight air: where it balances (`Balance`, the value behind the balance drawing of the interface), how it glides, when it stalls, which release speeds it takes, whether a sideslip grows, and whether its two sides differ.
 - **`FlightReport`** is what happened in a flight: one `FlightClass`, the `FlightEvent`s with their times, the `FlightNumbers`, and one `Tip` or none. It carries no words; the interface words it.
@@ -283,7 +284,7 @@ The numbers of the force model that have a measured range. Their sources are in 
 | `pressure_centre_shift` | How fast the attached force moves back along the chord as the angle of attack grows | chords per rad² | 3.5 | not negative |
 | `rotational_lift` | Circulation a stalled plate in plane flow gains from turning about its span axis, `Γ = ½ · rotational_lift · c² · ω`. A surface of finite span keeps the share `AR / (2 + √(AR² + 4))` of it | none | 1.1 | not negative |
 
-The layout of the lattice (12 strips across the widest sheet, 4 panels along each strip; a sheet is a group of surfaces that meet at 30° or less, decision D22) and the drag coefficient of a plate across the flow are not parameters. The first follows from a convergence study, the second from the shape of each surface.
+The layout of the lattice (12 strips across the widest sheet, 4 panels along each strip; a sheet is a group of surfaces that meet at less than the parting angle, a band from 20° to 40° (`PARTING`), decisions D22 and D55) and the drag coefficient of a plate across the flow are not parameters. The first follows from a convergence study, the second from the shape of each surface.
 
 ### Constants
 
@@ -293,7 +294,7 @@ The layout of the lattice (12 strips across the widest sheet, 4 panels along eac
 | `MAX_FLIGHT_TIME` | 600 s | Largest `max_time` that `simulate` accepts. A trajectory holds 2000 samples per second |
 | `MAX_THROW_SPEED` | 60 m/s | Fastest throw |
 | `MAX_THROW_SPIN` | 100 rad/s | Fastest spin at release |
-| `FOLD_TIME` | 0.04 s | How long a member must fold up without a break before a `CheckedFlight` ends (decision D21) |
+| `FOLD_TIME` | 0.04 s | How long a part must stay beyond its fold limit without a break before the flight ends as folded up (decisions D21 and D68) |
 
 ### Results
 
@@ -311,7 +312,7 @@ The layout of the lattice (12 strips across the widest sheet, 4 panels along eac
 | `SurfaceLoad` | `force` in newtons and `torque` about the centre of mass in N·m, both in the body frame, and `centre_of_pressure`: the mean point at which the normal forces of the surface act |
 | `FlightModel` | `mass()` in kg, `center_of_mass()` in the plane frame of the geometry, `inertia()` about the centre of mass in kg·m², `added_mass()` per unit of air density, `strips_per_load()` (what one evaluation of the air force costs), `polar()` (lift, drag and centre of pressure over the angle of attack, with the share of each cause) |
 
-The flight ends when a corner of the plane touches the floor, a wall or the ceiling. Sliding and bouncing are not simulated. After the landing, `step` changes nothing. A `CheckedFlight` also ends when the plane folds up; what the folded paper does after that is not simulated.
+The flight ends when a corner of the plane touches the floor, a wall or the ceiling. Sliding and bouncing are not simulated. After the landing, `step` changes nothing. A flight also ends when the plane folds up (D68); what the folded paper does after that is not simulated.
 
 `ThrowParams`, `Landing`, `Ending`, `FoldUp`, `Strain`, `Handling` and `FlightReport` implement `serde::Serialize`; `paper-cli --report` writes the throw, the handling values and the report as JSON.
 
@@ -334,7 +335,7 @@ Do not loosen a test or tune a parameter to pass a row without recording it in D
 ## Tests
 
 ```sh
-cargo test -p paper-flight              # everything, about half a minute
+cargo test -p paper-flight              # everything; the grids of reports alone take about two minutes (2026-12-10, not rerun)
 cargo test -p paper-flight --release    # the same, and the speed target is checked
 cargo test -p paper-flight --test corpus_flights -- --nocapture   # prints the table of all corpus flights
 cargo test -p paper-flight --test report -- --nocapture --test-threads 1   # prints the class and tip of every corpus flight
@@ -471,7 +472,7 @@ let simulation = Simulation::new(model, ThrowParams::default(), environment, aer
 assert_eq!(structure.check_flight(&simulation).unwrap(), Verdict::Holds);
 ```
 
-`check_flight` answers for one moment. To end a flight when the plane folds up, use `CheckedFlight` (see [Usage](#usage)): it checks every tenth step and ends the flight only after a member has folded up for `FOLD_TIME`.
+`check_flight` answers for one moment. A flight that can fold up is chosen by `PaperFlight::new` and watches the bending mesh (D68, see [Stiff or bending paper](#stiff-or-bending-paper)). The older `CheckedFlight` (see [Usage](#usage)) checks every tenth step and ends the flight after a member has folded up for `FOLD_TIME`; only tests fly it.
 
 ### Tests
 
@@ -485,7 +486,7 @@ A strip of one layer of 80 g/m² paper that sticks out 8 cm, held level at its f
 
 ## The flexible plane: structure
 
-Step 2 of D17, decisions D46 to D49 and D60 to D62 in `docs/flight/flexible-plane.md`. The module `flex` cuts the paper into a mesh, finds its lowest modes once per plane, and says how each panel and each part moves in them. `Simulation::flexible` flies a plane with these modes; see [The flexible plane: flight](#the-flexible-plane-flight).
+Step 2 of D17, decisions D46 to D49, D60 to D62 and D68 to D70 in `docs/flight/flexible-plane.md`. The module `flex` cuts the paper into a mesh, finds its lowest modes once per plane, and says how each panel and each part moves in them. `Simulation::flexible` flies a plane with these modes; see [The flexible plane: flight](#the-flexible-plane-flight).
 
 ### What it computes
 
@@ -520,7 +521,7 @@ assert!(flex.part_turns(&rest).iter().all(|turn| turn.length() == 0.0));
 
 ### Results
 
-The lowest frequency of each preset, loose and glued layers, in still air: `classic_dart` 12.5 and 12.9 Hz, `front_four` 5.1 and 5.1, `heavy_nosed` 10.9 and 11.0, `nakamura_lock` 12.0 and 12.2, `suzanne` 16.7 and 17.1, `the_basic` 7.5 and 8.6, `the_champ` 6.7 and 7.1, `the_stable` 11.8 and 11.9. Every plane of the corpus gets a mesh. `FlexModel::new` takes 0.4 s for the dart in a native release build.
+The lowest frequency of each preset, loose and glued layers, is in the table of [flexible-plane.md, "Time scales"](../../docs/flight/flexible-plane.md#time-scales) (the classic dart: 12.9 and 13.2 Hz in still air). Every plane of the corpus gets a mesh. What `FlexModel::new` costs is in [its "Checks"](../../docs/flight/flexible-plane.md#checks).
 
 Glued layers make the planes only a little stiffer. A tie of 1000 N/m every 12 mm couples the stretching of two layers only over about 22 cm (`√(E·t / (k / area per point))`), longer than the stacks of a plane, so a glued stack bends almost as its layers bend alone. The stiffness check of step 1 treats a glued stack as one thick sheet, 27 times stiffer for three layers.
 
@@ -542,7 +543,7 @@ cargo test -p paper-flight --release --lib flex::checks::the_wings -- --ignored 
 | Item | Meaning |
 | --- | --- |
 | `Simulation::shape()` | The bending now: a `Shape` with `sizes()` (metres per mode) and `rates()`. `None` for a stiff flight |
-| `Simulation::advance()` | One step of `PHYSICS_DT`; returns the `Ending` once the flight is over: `Landed` or, for a flexible flight only, `FoldedUp`. `step()` returns a `Landing` only and stops silently at a fold-up |
+| `Simulation::advance()` | One step of `PHYSICS_DT`; returns the `Ending` once the flight is over: `Landed` or, for a flexible or watched flight, `FoldedUp`. `step()` returns a `Landing` only and stops silently at a fold-up |
 | `Simulation::ending()` | The `Ending`, `None` while the plane is in the air |
 | `FlexModel::bent(shape)` | The bent `PlaneGeometry` for the display; `part_turns(shape)` the turn of each part against its fold line |
 | `flex::FOLD_LIMIT`, `FOLD_TIME` | A part turned beyond 45° (`FOLD_LIMIT`) for 0.04 s (`FOLD_TIME`, the constant of D21) ends the flight as folded up (D49) |
@@ -588,7 +589,7 @@ assert!(matches!(ending, Ending::Landed(_)));
 
 `simulate_paper(plane, paper, throw, environment, params, max_time)` flies a `PaperFlight` to its end as `simulate` flies a stiff plane, and returns the `Trajectory` with its strains and, for bending paper, the largest turn of a part against its fold line. `paper-cli` flies its papers with it.
 
-`CheckedFlight`, the older stiffness check of D21, is not flown by the app or `paper-cli` any more. It stays with its tests and the validation tables of D21.
+`CheckedFlight`, the older stiffness check of D21, is not flown by the app or `paper-cli` any more. It stays with its tests; its rule and its table of the presets are in the [archive](../../docs/archive/flight-model-rounds-2026-12-10.md#d21-the-rule-of-checkedflight).
 
 `tests/flex_flight.rs` and `src/flex/run.rs` hold the flight rows of the design's "Checks": a plane without modes flies bit for bit, paper 25 times stiffer flies as far as the stiff plane, a plucked mode loses energy, the air damps every mode, bending relieves the load of the held dart, one mode turns the wings as all modes do, the wings start bent and do not swing past it, `the_basic` folds up at 15 m/s, the energy guard and the cost. `src/flex/probe/` holds the ignored investigations of FX3 and FX4, one file per topic (the turn by the number of modes, the first moments of a throw, three couplings of the air, the tab's hinge moment, `κ`, and the owner's coin measurement):
 
