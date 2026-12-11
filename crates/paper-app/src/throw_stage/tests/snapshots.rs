@@ -11,7 +11,7 @@ use paper_geom::Angle;
 use super::{FRAME, Player};
 use crate::golden;
 use crate::throw_stage::flight::Readiness;
-use crate::throw_stage::phase::{Landed, Phase, Replay, SeriesDone, SeriesThrow, ThrowOrigin};
+use crate::throw_stage::phase::{Landed, Phase, Replay, SeriesDone, SeriesThrow, SetThrow, ThrowOrigin};
 use crate::throw_stage::settings::{Paper, ThrowMode};
 use crate::throw_stage::{SERIES_LINE_POINTS, SERIES_THROWS};
 
@@ -79,7 +79,7 @@ fn landed(mut player: Player) -> Player {
 fn aiming_on_a_desktop() {
     let mut player = desktop();
     let aim = player.in_view(0.6, 0.6);
-    player.app.mouse_move(aim);
+    player.aim_at(aim);
     player.app.advance(0.2);
     golden::check(FOLDER, "aim-desktop", &mut player.app);
 }
@@ -145,7 +145,8 @@ fn the_replay_on_a_desktop() {
     let mut player = desktop();
     let flown = player.glide(3.0);
     let session = player.session();
-    let landed = Landed::new(flown, ThrowOrigin::Exact, &session.airframe);
+    let origin = ThrowOrigin::Player(SetThrow::Exact(flown.thrown));
+    let landed = Landed::new(flown, origin, &session.airframe);
     session.phase = Phase::Replay(Replay { landed, time: 1.4, playing: false, slow: true, ended_for: 0.0 });
     session.cut = true;
     player.app.advance(2.5);
@@ -164,7 +165,7 @@ fn bending(mut player: Player) -> Player {
 fn paper_that_bends_on_a_desktop() {
     let mut player = bending(desktop());
     let aim = player.in_view(0.6, 0.6);
-    player.app.mouse_move(aim);
+    player.aim_at(aim);
     player.app.advance(0.2);
     golden::check(FOLDER, "bending-desktop", &mut player.app);
 }
@@ -206,9 +207,8 @@ fn twenty_throws_on_a_desktop() {
     for throw in &throws {
         player.state().log.add(throw.path.clone());
     }
-    let base = player.state().settings();
-    player.session().phase =
-        Phase::SeriesDone(SeriesDone { origin: ThrowOrigin::Exact, base, seed: 0, paper: Paper::Stiff, throws });
+    let set = SetThrow::Exact(player.state().settings());
+    player.session().phase = Phase::SeriesDone(SeriesDone { set, seed: 0, paper: Paper::Stiff, throws });
     player.app.advance(2.5);
     golden::check(FOLDER, "series-desktop", &mut player.app);
 }

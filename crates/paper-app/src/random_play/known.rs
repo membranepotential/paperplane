@@ -346,6 +346,7 @@ fn known_twenty_throws_under_the_random_player_take_no_second_a_frame() {
         Action::Wait(0.5),
         Action::Key { key: Key::Space, held: Held::Alt, repeats: 0 },
         Action::Key { key: Key::Enter, held: Held::Nothing, repeats: 1 },
+        Action::Wait(0.5),
         Action::Point(control("throw-series", [0.6, 0.8]), Gesture::Click(Device::Finger)),
         Action::Point(Place::Window([420.4, 89.8]), drag(Device::Finger, [355.80002, 145.09999], 6)),
     ];

@@ -121,6 +121,9 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D87](interface/saving.md#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept) | Saving asks for a name, and quitting says what is kept | [interface/](interface/saving.md) |
 | [D88](interface/README.md#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view) | The fold tools are free buttons at the top of the view | [interface/](interface/README.md) |
 | [D89](interface/README.md#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there) | Tucks and reverse folds are reached from a button that is always there | [interface/](interface/README.md) |
+| [D90](interface/README.md#d90-throw-again-puts-the-plane-back-into-the-hand-repeat-the-throw-throws-it-once-more-and-the-timeline-stays) | "Throw again" puts the plane back into the hand, "Repeat the throw" throws it once more, and the timeline stays | [interface/](interface/README.md) |
+| [D91](interface/README.md#d91-the-throw-screen-turns-and-zooms-its-own-view-the-right-button-in-every-phase) | The throw screen turns and zooms its own view, the right button in every phase | [interface/](interface/README.md) |
+| [D92](interface/README.md#d92-nothing-moves-under-the-pointer) | Nothing moves under the pointer | [interface/](interface/README.md) |
 | [D93](flight/README.md#d93-one-hall-for-the-flight-and-the-picture) | One hall for the flight and the picture | [flight/](flight/README.md) |
 | [D94](rendering/README.md#d94-a-panel-rests-on-the-paper-under-it) | A panel rests on the paper under it | [rendering/](rendering/README.md) |
 | [D102](rendering/README.md#d102-stacks-hang-on-each-other-at-their-creases) | Stacks hang on each other at their creases | [rendering/](rendering/README.md) |
@@ -138,7 +141,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93, D103 to D107 (design) | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76, D82, D83, D94, D102 | `paper-render`, `paper-app` |
-| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86, D87, D88, D89 | `paper-app` |
+| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86 to D92 | `paper-app` |
 
 ## Research
 

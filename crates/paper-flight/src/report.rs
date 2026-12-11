@@ -625,13 +625,13 @@ fn numbers(trajectory: &Trajectory, first: &RigidState, last: &RigidState) -> Fl
 /// read off the path alone ([`FlightClass::Dive`]); `carried` is the share
 /// of the weight the air carried ([`carried`]).
 fn class(ending: Option<Ending>, motion: &Motion, numbers: &FlightNumbers, carried: Option<f64>) -> FlightClass {
-    let obstacle = match ending {
+    let surface = match ending {
         Some(Ending::FoldedUp(fold_up)) => return FlightClass::FoldedUp { member: fold_up.member },
-        Some(Ending::Landed(landing)) => Some(landing.obstacle),
+        Some(Ending::Landed(landing)) => Some(Surface::of(landing.obstacle)),
         None => None,
     };
     // The roof stops a climb before it becomes anything else.
-    if matches!(obstacle, Some(Obstacle::Roof | Obstacle::RoofBeam)) {
+    if surface == Some(Surface::Roof) {
         return FlightClass::HitCeiling;
     }
     if motion.tumbles > 0 && motion.tumbles >= motion.loops {
@@ -653,12 +653,30 @@ fn class(ending: Option<Ending>, motion: &Motion, numbers: &FlightNumbers, carri
         },
         None => match drifted(numbers) {
             Some(direction) => FlightClass::TurnedAway { direction, turn },
-            None if matches!(obstacle, Some(Obstacle::BackWall | Obstacle::FarWall | Obstacle::SideWall)) => {
-                FlightClass::HitWall
-            }
+            None if surface == Some(Surface::Wall) => FlightClass::HitWall,
             None if dived => FlightClass::Dive,
             None => FlightClass::Glide,
         },
+    }
+}
+
+/// What a flight ended on, as far as its class tells it apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Surface {
+    Floor,
+    Wall,
+    Roof,
+}
+
+impl Surface {
+    /// The surface `obstacle` belongs to. The match names every obstacle,
+    /// so a new one does not compile until it has its class (review R16).
+    fn of(obstacle: Obstacle) -> Surface {
+        match obstacle {
+            Obstacle::Floor => Surface::Floor,
+            Obstacle::BackWall | Obstacle::FarWall | Obstacle::SideWall => Surface::Wall,
+            Obstacle::Roof | Obstacle::RoofBeam => Surface::Roof,
+        }
     }
 }
 

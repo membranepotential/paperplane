@@ -9,18 +9,18 @@ use paper_flight::{Ending, Environment, PHYSICS_DT};
 use paper_geom::DVec3;
 use paper_render::{Camera, Pose};
 
-use super::camera::{Follow, OwnView};
+use super::camera::{Follow, OwnView, Steered};
 use super::controls::Controls;
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME};
 use super::panels::Command;
 use super::phase::{
-    Aiming, Card, Charging, Flying, Hand, Landed, Phase, Replay, Series, SeriesDone, SeriesThrow, ThrowOrigin, Trigger,
-    Waiting,
+    Aiming, Card, Charging, Face, Flying, Hand, Landed, Phase, Replay, Series, SeriesDone, SeriesThrow, SetThrow,
+    ThrowOrigin, Trigger, Waiting,
 };
 use super::settings::{Charge, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
 use super::{
-    LANDED_GUARD, SERIES_LINE_POINTS, SERIES_THROWS, SETTLE, SKIP_GUARD, SLOW_MOTION, ThrowState, ThrowTab, aspect,
-    hud, mark_angles, panels, record, release_point, series_budget,
+    SERIES_LINE_POINTS, SERIES_THROWS, SETTLE, SLOW_MOTION, SWAP_GUARD, ThrowState, ThrowTab, aspect, hud, mark_angles,
+    panels, record, release_point, series_budget,
 };
 use crate::plane::FlightReady;
 use crate::screen::{Pointer, Request, ScreenFrame, ScreenOutput};
@@ -51,6 +51,11 @@ pub(super) struct Session {
     pub(super) series_steps: usize,
     /// A frame of this visit has been shown.
     pub(super) shown: bool,
+    /// Seconds since the screen became another ([`Face`]).
+    pub(super) changed_for: f64,
+    /// A button of the pointer is down that was down, or went down, while
+    /// the screen took no press.
+    pub(super) held: bool,
 }
 
 /// Who places the camera.
@@ -62,12 +67,7 @@ pub(super) enum Look {
     /// The player, since they turned, zoomed or moved the view. It lasts
     /// until the plane is back in the hand, a new flight starts, or the
     /// player asks for the screen's camera again.
-    Own {
-        view: OwnView,
-        /// The player took the view over in this frame: the shell's orbit
-        /// camera starts anew with it.
-        anew: bool,
-    },
+    Own { view: OwnView },
 }
 
 impl Session {
@@ -82,19 +82,23 @@ impl Session {
         self.airframe.can_fold_from(angles, paper)
     }
 
-    /// The mark "can fold up" of the throw `origin` made with `paper`: the
+    /// The release angles of the mark "can fold up" for the throw `set`
+    /// (D77): those it was meant to leave the hand at.
+    fn mark_angles_of(&self, set: SetThrow) -> ReleaseAngles {
+        mark_angles(set.mode(), set.intended(self.gauge()).angles)
+    }
+
+    /// The mark "can fold up" of the throw `set` made with `paper`: the
     /// mark of its intended angles (D77). A card cites it.
-    pub(super) fn mark_of(&self, state: &ThrowState, origin: ThrowOrigin, paper: Paper) -> Option<f64> {
-        self.can_fold_from(mark_angles(origin.mode(), self.intended(state, origin).angles), paper)
+    pub(super) fn mark_of(&self, set: SetThrow, paper: Paper) -> Option<f64> {
+        self.can_fold_from(self.mark_angles_of(set), paper)
     }
 
     /// Lowers the mark "can fold up" to a throw of the player's that folded
-    /// the plane up (D77): a throw made as `origin` says, meant to leave the
-    /// hand at `intended`.
-    fn note_fold(&mut self, flown: &Flown, origin: ThrowOrigin, intended: ThrowSettings) {
+    /// the plane up (D77): a flight made from the throw `set`.
+    fn note_fold(&mut self, flown: &Flown, set: SetThrow) {
         if matches!(flown.ending(), Some(Ending::FoldedUp(_))) {
-            let angles = mark_angles(origin.mode(), intended.angles);
-            self.airframe.folded(angles, flown.paper(), flown.thrown.speed);
+            self.airframe.folded(self.mark_angles_of(set), flown.paper(), flown.thrown.speed);
         }
     }
 
@@ -112,6 +116,28 @@ impl Session {
             settle: 0.0,
             series_steps: FAST_STEPS_PER_FRAME,
             shown: false,
+            // Nothing stood on the screen before its first frame.
+            changed_for: f64::INFINITY,
+            held: false,
+        }
+    }
+
+    /// Whether the view and the controls of the phase take a press now
+    /// (D92, review R21). They do not for [`SWAP_GUARD`] seconds after the
+    /// screen became another, and not before a button of the pointer that
+    /// was down in that time is up: such a press was meant for what stood
+    /// under the pointer before. A double click on "Skip to the end" started
+    /// a series, one on "Back to the result" left the Throw step, and one on
+    /// "Throw again" threw.
+    pub(super) fn takes_presses(&self) -> bool {
+        self.changed_for >= SWAP_GUARD && !self.held
+    }
+
+    /// Starts the moment without presses if the screen is no longer
+    /// `before`.
+    fn note_change(&mut self, before: Face) {
+        if self.phase.face() != before {
+            self.changed_for = 0.0;
         }
     }
 
@@ -125,10 +151,19 @@ impl Session {
         let metrics = widgets::metrics(ui);
         let controls = Controls::read(ui, frame);
         let on_screen = frame.view.projection.camera;
-        self.advance(state, &controls, frame.dt, &on_screen, metrics);
+        self.changed_for += frame.dt;
+        let before = self.phase.face();
+        let on_view = if self.takes_presses() { controls } else { controls.without_presses() };
+        self.advance(state, &on_view, frame.dt, &on_screen, metrics);
+        self.note_change(before);
+        let before = self.phase.face();
         let shown = panels::show(ui, frame, self, state, metrics.touch);
         self.card = shown.card;
         let request = shown.command.and_then(|command| self.obey(command, state, &on_screen));
+        self.note_change(before);
+        // Set after the frame, so the frame of the release is still without
+        // presses: a release is no click on what the press did not see.
+        self.held = controls.down && !self.takes_presses();
 
         if let Phase::Aiming(Aiming { hand: Hand::Charging(charging), .. }) = &self.phase {
             let hand = frame.view.to_screen(release_point()).unwrap_or(frame.view.rect.center());
@@ -152,7 +187,8 @@ impl Session {
 
         let scene = self.scene(plane, state);
         let camera = self.film(frame.dt, frame.view.rect, &on_screen);
-        let pointer = self.pointer(state.mode);
+        // The screen turns and zooms the player's view itself (`steer`).
+        let pointer = Pointer::Screen;
 
         // How stiff the plane is takes the longest to work out, so the
         // first frame of a visit is drawn without it and asks for a second.
@@ -186,7 +222,7 @@ impl Session {
         metrics: Metrics,
     ) {
         self.settle = (self.settle - dt).max(0.0);
-        self.take_over(controls, state.mode, on_screen);
+        self.steer(controls, state.mode, on_screen);
         self.phase = match std::mem::take(&mut self.phase) {
             Phase::Aiming(aiming) => {
                 let cancel_field = hud::cancel_rect(controls.view, metrics);
@@ -195,15 +231,14 @@ impl Session {
             Phase::Flying(flying) => self.flying(flying, state, controls, dt),
             Phase::Landed(mut landed) => {
                 landed.shown_for += dt;
-                let rested = landed.shown_for >= LANDED_GUARD;
-                match self.next_throw(state, controls, rested, on_screen) {
+                match self.next_throw(state, controls, landed.origin.set(), on_screen) {
                     Some(next) => next,
                     None => Phase::Landed(landed),
                 }
             }
             Phase::Replay(replay) => self.replay(replay, controls, dt),
             Phase::Series(series) => self.series(series, state, dt),
-            Phase::SeriesDone(done) => match self.next_throw(state, controls, true, on_screen) {
+            Phase::SeriesDone(done) => match self.next_throw(state, controls, done.set, on_screen) {
                 Some(next) => next,
                 None => Phase::SeriesDone(done),
             },
@@ -221,8 +256,7 @@ impl Session {
             (Command::Follow, phase) => {
                 self.look = Look::Staged;
                 // It flies back to the plane from the player's view.
-                let follows = matches!(phase, Phase::Flying(_) | Phase::Landed(_) | Phase::Replay(_));
-                self.chase = follows.then(|| Follow::from(on_screen));
+                self.chase = phase.follows_a_plane().then(|| Follow::from(on_screen));
                 phase
             }
             // "Throw" while a plane flies does what the space key does then:
@@ -233,31 +267,34 @@ impl Session {
             }
             // The button is off then (`panels::can_throw`).
             (Command::Throw, phase @ (Phase::Series(_) | Phase::Replay(_))) => phase,
-            (Command::Throw, _) => self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen),
-            // "Throw again" on the card of a series throws the series again
-            // (R13): the card is of twenty throws, and the button keeps to
-            // them. After a flip of the switch that is the same twenty the
-            // other way, as "Throw it 20 times" throws them.
-            (Command::ThrowAgain, phase) if !matches!(phase, Phase::SeriesDone(_)) => {
-                self.again(state, &phase, on_screen)
+            (Command::Throw, phase) => self.throw_exact(state, phase.last_throw(), on_screen),
+            // "Throw again" on a card puts the plane back into the hand, set
+            // up as the last throw was (D90): the player throws it from
+            // there, as it is or changed.
+            (Command::ThrowAgain, phase @ (Phase::Landed(_) | Phase::Replay(_) | Phase::SeriesDone(_))) => {
+                self.back_to_hand();
+                Phase::in_hand(phase.last_throw())
             }
-            (Command::Series | Command::ThrowAgain, phase) => {
-                let (origin, base, seed) = match phase {
+            (Command::ThrowAgain, phase) => phase,
+            (Command::Repeat, phase) => match phase.to_repeat() {
+                Some(set) => self.repeat_throw(state, &phase, set, on_screen),
+                // The button is off then.
+                None => phase,
+            },
+            (Command::Series, phase) => {
+                let last = phase.last_throw();
+                let (set, seed) = match phase {
                     // The switch "Paper bends" was flipped since this
                     // series: the same twenty throws the other way (D73).
                     // A series flew, so whether the plane bends is known.
-                    Phase::SeriesDone(done) if done.paper != self.airframe.flies(state.paper) => {
-                        (done.origin, done.base, done.seed)
-                    }
-                    phase => {
-                        let origin = self.repeat(state, phase.origin());
-                        (origin, self.intended(state, origin), state.throws)
-                    }
+                    Phase::SeriesDone(done) if done.paper != self.airframe.flies(state.paper) => (done.set, done.seed),
+                    _ => (self.set_up(state, last), state.throws),
                 };
-                self.begin_series(state, origin, base, seed)
+                self.begin_series(state, set, seed, last)
             }
-            (Command::StopSeries, Phase::Series(_)) => Phase::default(),
-            (Command::Replay, Phase::Landed(landed)) => {
+            (Command::StopSeries, Phase::Series(series)) => Phase::in_hand(Some(series.set)),
+            // The timeline's play button on a result starts the replay.
+            (Command::Replay | Command::TogglePlay, Phase::Landed(landed)) => {
                 self.cut = true;
                 Phase::Replay(Replay { landed, time: 0.0, playing: true, slow: true, ended_for: 0.0 })
             }
@@ -321,114 +358,133 @@ impl Session {
         !(matches!(self.phase, Phase::Aiming(_)) && mode == ThrowMode::AimAndHold)
     }
 
-    /// Hands the view to the player when they start to turn, zoom or move
-    /// it: they go on from the picture they see. From the next frame on the
-    /// shell's orbit camera turns it; the frame of the hand-over shows the
-    /// picture as it was.
-    pub(super) fn take_over(&mut self, controls: &Controls, mode: ThrowMode, on_screen: &Camera) {
-        if self.look == Look::Staged && controls.steers && self.may_turn(mode) {
-            let view = OwnView::from(on_screen, self.subject(), aspect(controls.view));
-            self.look = Look::Own { view, anew: true };
+    /// Turns, zooms or moves the view as the player does (request 86). The
+    /// first change hands the view to the player: they go on from the
+    /// picture they see. The right button turns the view in every phase,
+    /// the main button where it does not aim ([`Session::may_turn`]); the
+    /// wheel and two fingers zoom in every phase.
+    pub(super) fn steer(&mut self, controls: &Controls, mode: ThrowMode, on_screen: &Camera) {
+        let primary_turns = self.may_turn(mode);
+        let steer = controls.steer;
+        if !steer.changes(primary_turns) {
+            return;
+        }
+        let (subject, aspect) = (self.subject(), aspect(controls.view));
+        if self.look == Look::Staged {
+            self.look = Look::Own { view: OwnView::from(on_screen, subject, aspect) };
             self.chase = None;
+        }
+        if let Look::Own { view } = &mut self.look {
+            let turn = steer.turn(primary_turns);
+            let steered = Steered {
+                turn: [f64::from(turn.x), f64::from(turn.y)],
+                scroll: f64::from(steer.scroll),
+                zoom: f64::from(steer.zoom),
+                pan: [f64::from(steer.pan.x), f64::from(steer.pan.y)],
+            };
+            view.steer(subject, aspect, f64::from(controls.view.height()), steered);
         }
     }
 
-    /// Starts the flight of `thrown`, or says why it cannot start. Before
-    /// the plane's bending model is there, the throw waits in the hand
-    /// ([`Hand::Waiting`], D77).
+    /// Starts the flight of `thrown`, made as `origin` says, or says why
+    /// it cannot start. Before the plane's bending model is there, the
+    /// throw waits in the hand ([`Hand::Waiting`], D77). A throw that does
+    /// not start leaves `last`, the last throw before it, the one to repeat.
     pub(super) fn launch(
         &mut self,
         state: &mut ThrowState,
         thrown: ThrowSettings,
         origin: ThrowOrigin,
+        last: Option<SetThrow>,
         on_screen: &Camera,
     ) -> Phase {
         match Flight::start(&self.airframe, thrown, self.environment, state.paper) {
-            None => Phase::Aiming(Aiming { hand: Hand::Waiting(Waiting::Throw { thrown, origin }), refused: None }),
+            None => {
+                let hand = Hand::Waiting(Waiting::Throw { thrown, origin });
+                Phase::Aiming(Aiming { hand, refused: None, last })
+            }
             Some(Ok(flight)) => {
-                state.hold(thrown);
+                // After a throw by aim and hold the exact fields show what
+                // the hand threw. Exact values stay as the player set them:
+                // a repeat of them changes the flight, not the fields.
+                if origin.set().mode() == ThrowMode::AimAndHold {
+                    state.hold(thrown);
+                }
                 state.throws += 1;
                 self.look = Look::Staged;
                 self.chase = Some(Follow::from(on_screen));
                 self.cut = false;
-                Phase::Flying(Flying { flight, origin, pace: Pace::RealTime, shown_for: 0.0 })
+                Phase::Flying(Flying { flight, origin, pace: Pace::RealTime })
             }
             Some(Err(error)) => {
                 self.back_to_hand();
-                Phase::Aiming(Aiming { hand: Hand::Open, refused: Some(error) })
+                Phase::Aiming(Aiming { hand: Hand::Open, refused: Some(error), last })
             }
         }
     }
 
-    /// Starts "Throw it 20 times" of `base`, made as `origin`, with the
-    /// scatter of `seed`. Before the plane's bending model is there, it
-    /// waits in the hand as a throw does (D77): only then is it known
-    /// whether the plane can bend, which decides the series' paper.
-    pub(super) fn begin_series(
-        &mut self,
-        state: &mut ThrowState,
-        origin: ThrowOrigin,
-        base: ThrowSettings,
-        seed: u64,
-    ) -> Phase {
+    /// Throws the exact fields as they stand.
+    fn throw_exact(&mut self, state: &mut ThrowState, last: Option<SetThrow>, on_screen: &Camera) -> Phase {
+        let thrown = state.settings();
+        self.launch(state, thrown, ThrowOrigin::Player(SetThrow::Exact(thrown)), last, on_screen)
+    }
+
+    /// Throws the player's aim with `charge`, with the error of a real arm.
+    fn release(&mut self, state: &mut ThrowState, charge: Charge, last: Option<SetThrow>, on_screen: &Camera) -> Phase {
+        let thrown = released(state.aim, charge, self.gauge(), state.throws);
+        let set = SetThrow::Aimed { aim: state.aim, charge };
+        self.launch(state, thrown, ThrowOrigin::Player(set), last, on_screen)
+    }
+
+    /// "Repeat the throw" (D90): the last throw, `set`, once more as a hand
+    /// repeats it, changed a little as each throw of "Throw it 20 times" is
+    /// ([`scattered`]). It reads the last throw only, never the fields, the
+    /// aim or the values that flew, so repeats do not add up their changes
+    /// and nothing the player did since moves it.
+    ///
+    /// If the switch "Paper bends" was flipped since the flight that `from`
+    /// shows, it throws exactly the values of that flight, the error of the
+    /// arm included: the player compares the same throw flown stiff and
+    /// flown bending (D73).
+    fn repeat_throw(&mut self, state: &mut ThrowState, from: &Phase, set: SetThrow, on_screen: &Camera) -> Phase {
+        if let (Some(flown), Some(origin)) = (from.flown(), from.origin())
+            && flown.paper() != self.airframe.flies(state.paper)
+        {
+            return self.launch(state, flown.thrown, origin, Some(set), on_screen);
+        }
+        let thrown = scattered(set.intended(self.gauge()), state.throws, 0);
+        self.launch(state, thrown, ThrowOrigin::Repeat(set), Some(set), on_screen)
+    }
+
+    /// The throw that is set up in the hand now, which "Throw it 20 times"
+    /// repeats: the exact fields, or the player's aim at the charge of the
+    /// last throw `last`. After an exact throw, or with none, that is the
+    /// charge of the speed in the fields, cut to the gauge.
+    fn set_up(&self, state: &ThrowState, last: Option<SetThrow>) -> SetThrow {
+        match (state.mode, last) {
+            (ThrowMode::Exact, _) => SetThrow::Exact(state.settings()),
+            (ThrowMode::AimAndHold, Some(SetThrow::Aimed { charge, .. })) => SetThrow::Aimed { aim: state.aim, charge },
+            (ThrowMode::AimAndHold, Some(SetThrow::Exact(_)) | None) => {
+                SetThrow::Aimed { aim: state.aim, charge: self.gauge().charge(state.speed) }
+            }
+        }
+    }
+
+    /// Starts "Throw it 20 times" of the throw `set`, with the scatter of
+    /// `seed`. Before the plane's bending model is there, it waits in the
+    /// hand as a throw does (D77): only then is it known whether the plane
+    /// can bend, which decides the series' paper. Until it starts, `last`
+    /// stays the throw to repeat.
+    fn begin_series(&mut self, state: &mut ThrowState, set: SetThrow, seed: u64, last: Option<SetThrow>) -> Phase {
         if self.airframe.plane().is_none() {
-            let waiting = Waiting::Series { origin, base, seed };
-            return Phase::Aiming(Aiming { hand: Hand::Waiting(waiting), refused: None });
+            let hand = Hand::Waiting(Waiting::Series { set, seed });
+            return Phase::Aiming(Aiming { hand, refused: None, last });
         }
         let paper = self.airframe.flies(state.paper);
         state.throws += SERIES_THROWS as u64;
         self.series_steps = FAST_STEPS_PER_FRAME;
         self.back_to_hand();
-        Phase::Series(Series { origin, base, seed, paper, done: Vec::new(), current: None })
-    }
-
-    /// Throws the player's aim with `charge`, with the error of a real arm.
-    pub(super) fn release(&mut self, state: &mut ThrowState, charge: Charge, on_screen: &Camera) -> Phase {
-        let thrown = released(state.aim, charge, self.gauge(), state.throws);
-        self.launch(state, thrown, ThrowOrigin::Aimed(charge), on_screen)
-    }
-
-    /// How a repeat of the throw made as `last` is made in the way to throw
-    /// that is on now. With exact values it throws the fields as they
-    /// stand. By aim and hold it throws the player's aim with the charge of
-    /// that throw; after an exact throw, or with none, with the charge of
-    /// the speed in the fields, cut to the gauge.
-    pub(super) fn repeat(&self, state: &ThrowState, last: Option<ThrowOrigin>) -> ThrowOrigin {
-        match (state.mode, last) {
-            (ThrowMode::Exact, _) => ThrowOrigin::Exact,
-            (ThrowMode::AimAndHold, Some(ThrowOrigin::Aimed(charge))) => ThrowOrigin::Aimed(charge),
-            (ThrowMode::AimAndHold, Some(ThrowOrigin::Exact) | None) => {
-                ThrowOrigin::Aimed(self.gauge().charge(state.speed))
-            }
-        }
-    }
-
-    /// The throw `origin` makes, before any error of the arm.
-    pub(super) fn intended(&self, state: &ThrowState, origin: ThrowOrigin) -> ThrowSettings {
-        match origin {
-            ThrowOrigin::Exact => state.settings(),
-            ThrowOrigin::Aimed(charge) => state.aim.with(self.gauge().speed(charge)),
-        }
-    }
-
-    /// "Throw again": the same throw at once, made as [`Session::repeat`]
-    /// says. By aim and hold that is the same aim and strength with a new
-    /// error of the arm.
-    ///
-    /// If the switch "Paper bends" was flipped since the flight on the card,
-    /// it throws exactly the values of that flight, the error of the arm
-    /// included: the player compares the same throw flown stiff and flown
-    /// bending (D73).
-    pub(super) fn again(&mut self, state: &mut ThrowState, last: &Phase, on_screen: &Camera) -> Phase {
-        if let (Some(flown), Some(origin)) = (last.flown(), last.origin())
-            && flown.paper() != self.airframe.flies(state.paper)
-        {
-            return self.launch(state, flown.thrown, origin, on_screen);
-        }
-        match self.repeat(state, last.origin()) {
-            ThrowOrigin::Exact => self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen),
-            ThrowOrigin::Aimed(charge) => self.release(state, charge, on_screen),
-        }
+        Phase::Series(Series { set, seed, paper, done: Vec::new(), current: None })
     }
 
     pub(super) fn aiming(
@@ -440,32 +496,33 @@ impl Session {
         on_screen: &Camera,
         cancel_field: Rect,
     ) -> Phase {
+        let last = aiming.last;
         let charging = |held: f64, by: Trigger| {
-            Phase::Aiming(Aiming { hand: Hand::Charging(Charging { held, by }), refused: None })
+            Phase::Aiming(Aiming { hand: Hand::Charging(Charging { held, by }), refused: None, last })
         };
         match (state.mode, aiming.hand) {
             // A throw that waits for the bending model goes once it is
             // there. Escape, or the right button, calls it off.
             (_, Hand::Waiting(waiting)) => match (controls.cancelled, waiting) {
-                (true, _) => Phase::default(),
-                (false, Waiting::Throw { thrown, origin }) => self.launch(state, thrown, origin, on_screen),
-                (false, Waiting::Series { origin, base, seed }) => self.begin_series(state, origin, base, seed),
+                (true, _) => Phase::in_hand(last),
+                (false, Waiting::Throw { thrown, origin }) => self.launch(state, thrown, origin, last, on_screen),
+                (false, Waiting::Series { set, seed }) => self.begin_series(state, set, seed, last),
             },
-            (ThrowMode::Exact, _) if controls.space.pressed => {
-                self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen)
-            }
+            (ThrowMode::Exact, _) if controls.space.pressed => self.throw_exact(state, last, on_screen),
             (ThrowMode::Exact, _) => Phase::Aiming(Aiming { hand: Hand::Open, ..aiming }),
             (ThrowMode::AimAndHold, Hand::Open) => {
                 if controls.nudge != (0, 0) {
                     state.aim = aim::nudged(state.aim, controls.nudge.0, controls.nudge.1);
                 }
-                if let Some(at) = controls.hover.or(controls.pressed) {
+                // The aim moves from a press on the hall, never from a
+                // pointer that only passes over it on its way to a button.
+                if let Some(at) = controls.pressed {
                     state.aim = aim::at(at, controls.view);
                 }
                 match (controls.pressed, controls.space.pressed) {
                     // Down and up within one frame, as a tap is on a device
                     // that draws slowly: the gentlest toss.
-                    (Some(_), _) if controls.released => self.release(state, Charge::EMPTY, on_screen),
+                    (Some(_), _) if controls.released => self.release(state, Charge::EMPTY, last, on_screen),
                     (Some(_), _) => charging(0.0, Trigger::Pointer),
                     (None, true) => charging(0.0, Trigger::Key),
                     (None, false) => Phase::Aiming(aiming),
@@ -473,7 +530,7 @@ impl Session {
             }
             (ThrowMode::AimAndHold, Hand::Charging(Charging { held, by })) => {
                 if controls.cancelled {
-                    return Phase::default();
+                    return Phase::in_hand(last);
                 }
                 if controls.nudge != (0, 0) {
                     state.aim = aim::nudged(state.aim, controls.nudge.0, controls.nudge.1);
@@ -501,20 +558,15 @@ impl Session {
                             (false, _) => None,
                         }
                     }
-                    Trigger::Key => {
-                        if let Some(at) = controls.hover {
-                            state.aim = aim::at(at, controls.view);
-                        }
-                        match controls.space.released {
-                            true => Some(true),
-                            false if controls.unfocused || !controls.space.down => Some(false),
-                            false => None,
-                        }
-                    }
+                    Trigger::Key => match controls.space.released {
+                        true => Some(true),
+                        false if controls.unfocused || !controls.space.down => Some(false),
+                        false => None,
+                    },
                 };
                 match let_go {
-                    Some(true) => self.release(state, charge, on_screen),
-                    Some(false) => Phase::default(),
+                    Some(true) => self.release(state, charge, last, on_screen),
+                    Some(false) => Phase::in_hand(last),
                     None => charging(held + dt, by),
                 }
             }
@@ -522,8 +574,7 @@ impl Session {
     }
 
     pub(super) fn flying(&mut self, mut flying: Flying, state: &mut ThrowState, controls: &Controls, dt: f64) -> Phase {
-        flying.shown_for += dt;
-        if (controls.clicked && flying.shown_for >= SKIP_GUARD) || controls.space.pressed {
+        if controls.clicked || controls.space.pressed {
             flying.pace = Pace::Fast;
         }
         // A skipped flight jumps a fifth of a second per frame: the camera
@@ -533,7 +584,7 @@ impl Session {
             None => Phase::Flying(flying),
             Some(end) => {
                 let flown = flying.flight.flown(end);
-                self.note_fold(&flown, flying.origin, self.intended(state, flying.origin));
+                self.note_fold(&flown, flying.origin.set());
                 state.log.add(flown.path(record::LINE_POINTS));
                 let landed = Landed::new(flown, flying.origin, &self.airframe);
                 self.settle = SETTLE + landed.comes_to_rest_in();
@@ -553,30 +604,30 @@ impl Session {
     /// - the space key throws: at once with exact values, and by aim and
     ///   hold it starts to charge.
     ///
-    /// `rested` is false just after a landing, when a click is still the
-    /// player's last click on the flight.
+    /// Just after a landing a click is still the player's last click on the
+    /// flight: the view takes none then ([`Session::takes_presses`]). `last`
+    /// is the throw of the result.
     pub(super) fn next_throw(
         &mut self,
         state: &mut ThrowState,
         controls: &Controls,
-        rested: bool,
+        last: SetThrow,
         on_screen: &Camera,
     ) -> Option<Phase> {
+        let last = Some(last);
         if controls.space.pressed {
             return Some(match state.mode {
-                ThrowMode::Exact => self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen),
+                ThrowMode::Exact => self.throw_exact(state, last, on_screen),
                 ThrowMode::AimAndHold => {
                     self.back_to_hand();
-                    Phase::Aiming(Aiming {
-                        hand: Hand::Charging(Charging { held: 0.0, by: Trigger::Key }),
-                        refused: None,
-                    })
+                    let hand = Hand::Charging(Charging { held: 0.0, by: Trigger::Key });
+                    Phase::Aiming(Aiming { hand, refused: None, last })
                 }
             });
         }
-        (controls.clicked && rested).then(|| {
+        controls.clicked.then(|| {
             self.back_to_hand();
-            Phase::default()
+            Phase::in_hand(last)
         })
     }
 
@@ -610,10 +661,14 @@ impl Session {
             let mut flight = match series.current.take() {
                 Some(flight) => flight,
                 None => {
-                    let thrown = scattered(series.base, series.seed, series.done.len());
+                    let base = series.set.intended(self.gauge());
+                    let thrown = scattered(base, series.seed, series.done.len());
                     match Flight::start(&self.airframe, thrown, self.environment, series.paper) {
                         Some(Ok(flight)) => flight,
-                        Some(Err(error)) => return Phase::Aiming(Aiming { hand: Hand::Open, refused: Some(error) }),
+                        Some(Err(error)) => {
+                            let last = Some(series.set);
+                            return Phase::Aiming(Aiming { hand: Hand::Open, refused: Some(error), last });
+                        }
                         // A series begins once the bending model is there
                         // (`begin_series`), so this does not happen.
                         None => return Phase::Series(series),
@@ -627,7 +682,7 @@ impl Session {
                 None => series.current = Some(flight),
                 Some(end) => {
                     let flown = flight.flown(end);
-                    self.note_fold(&flown, series.origin, series.base);
+                    self.note_fold(&flown, series.set);
                     let path = flown.path(SERIES_LINE_POINTS);
                     state.log.add(path.clone());
                     series.done.push(SeriesThrow::of(&flown, path));
@@ -636,18 +691,11 @@ impl Session {
         }
         if series.done.len() == SERIES_THROWS {
             self.settle = SETTLE;
-            let Series { origin, base, seed, paper, done, .. } = series;
-            Phase::SeriesDone(SeriesDone { origin, base, seed, paper, throws: done })
+            let Series { set, seed, paper, done, .. } = series;
+            Phase::SeriesDone(SeriesDone { set, seed, paper, throws: done })
         } else {
             Phase::Series(series)
         }
-    }
-
-    /// While the plane is in the hand and the pointer aims and charges, the
-    /// pointer on the view belongs to the throw. Otherwise it is the
-    /// camera's: the shell turns the player's own view with it.
-    pub(super) fn pointer(&self, mode: ThrowMode) -> Pointer {
-        if self.may_turn(mode) { Pointer::Camera } else { Pointer::Screen }
     }
 
     pub(super) fn animating(&self) -> bool {
@@ -657,7 +705,8 @@ impl Session {
             Phase::Replay(replay) => replay.playing,
             Phase::Landed(_) | Phase::SeriesDone(_) => false,
         };
-        moving || self.settle > 0.0
+        // The controls of the phase turn on again without any input.
+        moving || self.settle > 0.0 || self.changed_for < SWAP_GUARD
     }
 }
 
@@ -666,7 +715,7 @@ impl Session {
 pub(super) fn pending(state: &ThrowState, hand: &Hand, gauge: Gauge) -> ThrowSettings {
     match (state.mode, hand) {
         (_, Hand::Waiting(Waiting::Throw { thrown, .. })) => *thrown,
-        (_, Hand::Waiting(Waiting::Series { base, .. })) => *base,
+        (_, Hand::Waiting(Waiting::Series { set, .. })) => set.intended(gauge),
         (ThrowMode::Exact, _) => state.settings(),
         (ThrowMode::AimAndHold, Hand::Charging(charging)) => state.aim.with(gauge.speed(Charge::after(charging.held))),
         (ThrowMode::AimAndHold, Hand::Open) => state.aim.with(gauge.speed(Charge::EMPTY)),

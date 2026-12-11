@@ -51,9 +51,9 @@ Paperplane keeps a log of each session on your machine: what you did and what th
    9. New on 2026-12-11, the crease pattern large: click the small "Crease pattern". It opens over the view; the wheel or two fingers zoom it, a drag moves it, "Close" or Escape goes back. It shows the pattern and changes nothing; undo and redo still work behind it.
 4. **Shape.** Press "2 Shape". Move the sliders to open the wings and the keel. Bend a corner of the trailing edge up with "Bend a corner". New on 2026-12-11: point at a slider, drag it or reach it with Tab, and the plane shows the fold it moves in yellow (the sliders of bent corners show nothing yet).
 5. **Throw.** Press "3 Throw".
-   1. Aim and hold: move the pointer in the view to aim, press and hold to charge, let go to throw. Escape or the right mouse button cancels. A throw by hand is never exact: the card states what was really thrown.
-   2. "Exact values" in the throw panel: set speed and angles, press "Throw".
-   3. After the landing, read the result card and try "Throw again", "Slow-motion replay" and "Throw it 20 times".
+   1. Aim and hold: press on the hall where the throw should go and hold to charge; move to correct the aim, let go to throw. A pointer that only moves over the hall aims nothing. Escape or the right mouse button cancels. A drag with the right button turns the view, the wheel zooms. A throw by hand is never exact: the card states what was really thrown.
+   2. "Set the throw by numbers" in the throw panel: set speed and angles, press "Throw".
+   3. After the landing, read the result card. "Throw again" puts the plane back into the hand and throws nothing. "Repeat the throw" in the tool row ("Repeat" on a phone) throws the last throw once more, a little different each time, as a hand repeats a throw. Try "Slow-motion replay" and "Throw it 20 times" too.
    4. New on 2026-12-11: a red mark "can fold up" on the speed slider. It is the slowest speed at which a test throw at the set angle folded the plane up. The program finds it by test throws in the background; meanwhile a line of the throw panel says "Looking for the speed it can fold up at." Nothing in the panel moves when the line goes or the mark comes. Only The Basic and The Stable have such a mark. A throw in the first second after a plane enters the Throw step waits with "One moment" and then flies.
 6. **Save your plane.** New on 2026-12-10; naming new on 2026-12-11.
    1. With a plane open, choose "Save as a copy" in the menu (≡ at the top right); the first "Save" of a plane that is not saved yet does the same. A dialog asks for the name, with one filled in and selected: type a name and press Enter, or Escape to cancel. An empty name, or one that a saved plane has already, is refused with a sentence under the field. A line under the top bar says "Added … to My planes.", and the top bar shows the plane's name.
@@ -75,7 +75,7 @@ Paperplane keeps a log of each session on your machine: what you did and what th
 
 ## Compare stiff and bending paper
 
-In the Throw step, switch on "Paper bends" (top right of the throw panel; on a phone in the Throw tab, beside "Exact values"). After a moment the wings give way under the air. A throw can fold the plane up with either paper; the mark "can fold up" on the speed slider says from which speed on. Throw, then flip the switch and press "Throw again": the same throw flies with the other paper. The card says how far the paper bent. The switch is off at every start.
+In the Throw step, switch on "Paper bends" (top right of the throw panel; on a phone in the Throw tab, beside "Set the throw by numbers"). After a moment the wings give way under the air. A throw can fold the plane up with either paper; the mark "can fold up" on the speed slider says from which speed on. Throw, then, with the result still on screen, flip the switch and press "Repeat the throw" in the tool row: the same throw flies with the other paper. The card says how far the paper bent. The switch is off at every start.
 
 Both papers fold up by the same rule: a part turns more than 45° at its fold for longer than 0.04 s. So where the two differ, the paper is the reason, not the rule.
 

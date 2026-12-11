@@ -7,7 +7,7 @@ use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, PHYSICS_DT,
 use paper_geom::{Angle, DQuat, DVec3};
 
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME, interval};
-use super::phase::{Flying, Landed, Phase, ThrowOrigin};
+use super::phase::{Flying, Landed, Phase, SetThrow, ThrowOrigin};
 use super::session::Session;
 use super::settings::{Aim, Paper, ReleaseAngles, Strength, ThrowMode, ThrowSettings};
 use super::{ThrowState, panels, record, text};
@@ -23,6 +23,8 @@ mod input;
 mod landing;
 mod layout;
 mod pictures;
+mod presses;
+mod repeating;
 mod report;
 mod snapshots;
 mod throwing;
@@ -201,8 +203,11 @@ impl Player {
         }
     }
 
-    /// Throws what the exact fields say.
+    /// Throws what the exact fields say, once the screen takes presses.
     fn throw_exact(&mut self) {
+        if !self.session().takes_presses() {
+            self.settle();
+        }
         if self.state().mode != ThrowMode::Exact {
             self.app.click("throw-exact").expect("the throw panel has the switch");
         }
@@ -216,6 +221,27 @@ impl Player {
             flying.pace = Pace::Fast;
         }
         self.until_done(20.0);
+    }
+
+    /// Aims at `at` with the mouse and throws nothing: a press on the hall,
+    /// called off with Escape. The plane is in the open hand again.
+    fn aim_at(&mut self, at: Pos2) {
+        self.press(at);
+        self.key_down(Key::Escape);
+        self.key_up(Key::Escape);
+        self.release(at);
+    }
+
+    /// Lets the screen settle after it changed: a moment longer than a
+    /// double click lasts.
+    fn settle(&mut self) {
+        self.app.advance(0.5);
+    }
+
+    /// Whether the way back to the screen's camera is on: the view is the
+    /// player's own, and the screen takes presses.
+    fn offers_the_way_back(&self) -> bool {
+        self.app.control("camera-follow").is_some_and(|control| control.enabled)
     }
 
     /// How the plane in the hand handles.
@@ -232,12 +258,19 @@ impl Player {
     /// without flying it: what the screen shows of a landing then does not
     /// change with the flight model.
     fn show_landed(&mut self, flown: Flown) {
-        self.state().log.add(flown.path(record::LINE_POINTS));
-        let session = self.session();
-        let landed = Landed { shown_for: 1.0, ..Landed::new(flown, ThrowOrigin::Exact, &session.airframe) };
-        session.phase = Phase::Landed(landed);
+        self.put_landed(flown);
         // The camera goes to the plane.
         self.app.advance(2.5);
+    }
+
+    /// Makes `flown` the flight that landed a second ago. No frame shows
+    /// it yet.
+    fn put_landed(&mut self, flown: Flown) {
+        self.state().log.add(flown.path(record::LINE_POINTS));
+        let session = self.session();
+        let origin = ThrowOrigin::Player(SetThrow::Exact(flown.thrown));
+        let landed = Landed { shown_for: 1.0, ..Landed::new(flown, origin, &session.airframe) };
+        session.phase = Phase::Landed(landed);
     }
 
     /// True if a piece of text on the screen has `words` in it.
@@ -292,15 +325,16 @@ impl Player {
     }
 
     /// Lets time pass until the stage is no longer in a flight or a
-    /// series, for at most `seconds`, and the screen shows the end.
+    /// series, for at most `seconds`, and the screen shows the end and
+    /// takes presses again.
     fn until_done(&mut self, seconds: f64) {
         let frames = (seconds / FRAME).ceil() as usize;
         for _ in 0..frames {
             if !matches!(self.phase(), Phase::Flying(_) | Phase::Series(_)) {
-                // The panels draw the stage as the frame found it, and egui
-                // measures a new card for one frame before it shows it.
-                self.app.advance(0.0);
-                self.app.advance(0.0);
+                // The panels draw the stage as the frame found it, egui
+                // measures a new card for one frame before it shows it, and
+                // the screen takes no press for a moment after it changed.
+                self.settle();
                 return;
             }
             self.app.advance(0.0);

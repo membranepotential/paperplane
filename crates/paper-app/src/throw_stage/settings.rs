@@ -104,14 +104,29 @@ impl ThrowSettings {
     }
 }
 
+/// The fastest throw the screen offers, in m/s: the top of the speed slider
+/// and of the charge gauge ([`Strength::Hard`]).
+///
+/// A temporary limit (request 80, round "hall", 2026-12-11). Bending paper's
+/// model does not converge from 27 m/s on: thrown at 30.5 m/s the Classic
+/// dart bent 85°, 75° and 71° at the full, half and quarter step and flew a
+/// different chaotic path at each. Up to 25 m/s its flight is the same at
+/// every step size. Research note 08 proposed 35 m/s and names Blackburn's
+/// record throw, about 26.8 m/s, as the fastest release it has a source
+/// for, so 25 m/s takes from a player only the throws of a record holder.
+/// Stiff paper flies faster throws well, but one top for both papers keeps
+/// the switch "Paper bends" a comparison of the paper alone (D73).
+pub const FASTEST: f64 = 25.0;
+
 /// The ranges of the exact fields. Speed and angle are the proposal of
 /// research note 08 ("Throw parameter ranges and defaults": 2 to 35 m/s,
-/// -10° to 90°); the note has no range for the other three, so they are wide
-/// enough to cover a sloppy release and no wider.
+/// -10° to 90°), with the speed cut to [`FASTEST`]; the note has no range
+/// for the other three, so they are wide enough to cover a sloppy release
+/// and no wider.
 pub mod range {
     use std::ops::RangeInclusive;
 
-    pub const SPEED: RangeInclusive<f64> = 2.0..=35.0;
+    pub const SPEED: RangeInclusive<f64> = 2.0..=super::FASTEST;
     pub const ELEVATION: RangeInclusive<f64> = -10.0..=90.0;
     pub const HEADING: RangeInclusive<f64> = -30.0..=30.0;
     pub const TILT: RangeInclusive<f64> = -10.0..=20.0;
@@ -134,13 +149,14 @@ impl Strength {
     ///   to 6.0 m/s on average;
     /// - firm throw: a Basic Dart thrown in a gym flew at 8.4 to 9.5 m/s
     ///   (video analysis);
-    /// - hard throw: Blackburn's record throw, about 26.8 m/s, the fastest
-    ///   release the note has a source for.
+    /// - hard throw: the fastest throw the screen offers, [`FASTEST`]; the
+    ///   note's fastest release, Blackburn's record throw of about 26.8 m/s,
+    ///   lies above that temporary limit.
     pub fn speed(self) -> f64 {
         match self {
             Strength::Toss => 5.0,
             Strength::Firm => 9.0,
-            Strength::Hard => 27.0,
+            Strength::Hard => FASTEST,
         }
     }
 }
@@ -186,8 +202,8 @@ impl Charge {
 ///
 /// The speed grows by the same factor for every tenth of the gauge, not by
 /// the same amount: the speeds a plane flies well at lie between 4 and 10
-/// m/s, and on an even scale from 3 to 27 m/s they would pass in the first
-/// third of a second. This way a firm throw is the middle of the gauge
+/// m/s, and on an even scale from 3 to 25 m/s they would pass in the first
+/// third of a second. This way a firm throw is about the middle of the gauge
 /// that starts at 3 m/s.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gauge {
@@ -490,7 +506,7 @@ mod tests {
             assert!((gauge.speed(Charge::FULL) - Strength::Hard.speed()).abs() < 1e-9);
             let marks = Strength::ALL.map(|mark| gauge.mark(mark));
             assert!(marks.windows(2).all(|pair| pair[0] < pair[1]) && marks[0] > Charge::EMPTY, "{marks:?}");
-            for speed in [2.0, 3.0, 5.0, 12.0, 27.0] {
+            for speed in [2.0, 3.0, 5.0, 12.0, 25.0] {
                 let back = gauge.speed(gauge.charge(speed));
                 assert!((back - speed.max(gauge.gentlest())).abs() < 1e-9, "{speed} m/s on the gauge from {slowest}");
             }
@@ -498,16 +514,16 @@ mod tests {
     }
 
     #[test]
-    fn the_three_marks_stand_in_order_and_a_firm_throw_is_the_middle() {
+    fn the_three_marks_stand_in_order_and_a_firm_throw_is_about_the_middle() {
         let gauge = Gauge::default();
         let [toss, firm, hard] = Strength::ALL.map(|mark| gauge.mark(mark).fraction());
         assert!(0.0 < toss && toss < firm && firm < hard, "{toss} {firm} {hard}");
-        assert!((firm - 0.5).abs() < 1e-9 && hard == 1.0);
+        assert!((firm - 0.5).abs() < 0.03 && hard == 1.0, "a firm throw is about the middle: {firm}");
         for mark in Strength::ALL {
             assert!((gauge.speed(gauge.mark(mark)) - mark.speed()).abs() < 1e-9, "a mark stands at its own speed");
         }
         assert_eq!(gauge.reached(Charge::EMPTY), None);
-        assert_eq!(gauge.reached(Charge::after(0.5 * CHARGE_TIME)), Some(Strength::Firm));
+        assert_eq!(gauge.reached(Charge::after(0.55 * CHARGE_TIME)), Some(Strength::Firm));
         assert_eq!(gauge.reached(Charge::FULL), Some(Strength::Hard));
         assert_eq!(gauge.charge(f64::NAN), Charge::EMPTY);
         assert_eq!(gauge.charge(1000.0), Charge::FULL);

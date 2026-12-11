@@ -212,7 +212,7 @@ Two moments take long enough to notice. Measured on 2026-12-10 with a release bu
 |---|---|---|---|
 | The gallery's first frame, which folds and shapes every plane | 17 to 53 ms for the first two frames | Firefox 64 to 196 ms, Chromium 120 to 590 ms, Chromium in software 310 to 860 ms. In Chromium 94 to 193 ms of it are the program's frame; the rest is the renderer's first draw. | In the browser the page's "Loading Paperplane…" stays until this frame is on screen. |
 | Working a plane out for flight: the flight model with the handling values (`flight::Airframe::new`), then the stiffness (`Airframe::stiffen`) | The model 5 to 18 ms, the stiffness 29 to 254 ms (the blank sheet the least, the Classic dart the most) | 210 to 380 ms for the frame that does both for the Classic dart, on the four graphics card profiles in two runs | Nothing, if the player looked at the plane first: see below. Otherwise the frame of the click says "One moment: getting the plane ready to fly." (`widgets::busy_note`), the next frame enters the step with the model, and the frame after it works out the stiffness with the hall already on screen. |
-| How the plane bends (`Airframe::prepare_bending`, D73), which every throw needs since its rule of folding up is the bending model's (D68) | 0.1 to 1.5 s on a thread of its own (load average about 20) | One frame of 600 to 970 ms for the Classic dart, with the switch "Paper bends" off or on | With the switch on, the line "One moment: working out how this paper bends." for 1.0 s of frames natively; with it off, nothing natively. Natively the first frame after 1.0 s of frames takes the model, and waits for the thread only if its work still runs (D77). In the browser a line ("… how this paper bends." or "… from which speed this plane folds up."), then one frame that blocks. A throw made before then waits in the hand, and the hint line says "One moment: working out how this plane bends. Then it flies."; it flies when the model is taken, or Escape calls it off. |
+| How the plane bends (`Airframe::prepare_bending`, D73), which every throw needs since its rule of folding up is the bending model's (D68) | 0.1 to 1.5 s on a thread of its own (load average about 20) | One frame of 600 to 970 ms for the Classic dart, with the switch "Paper bends" off or on | With the switch on, the line "Working out how this paper bends." for 1.0 s of frames natively; with it off, nothing natively. Natively the first frame after 1.0 s of frames takes the model, and waits for the thread only if its work still runs (D77). In the browser a line ("… how this paper bends." or "… from which speed this plane folds up."), then one frame that blocks. A throw made before then waits in the hand, and the hint line says "One moment: working out how this plane bends. Then it flies."; it flies when the model is taken, or Escape calls it off. |
 | Entering the Throw step for a plane that is worked out | 0.3 to 3.5 ms for the frame of the click, 1 to 3 ms for the first frame of the step | 5 to 24 ms for the longest frame while the step opens (230 to 510 ms before the plane was worked out ahead) | The step opens in the frame of the click. |
 
 Each of the two pieces is one call into `paper-flight`, which the shell cannot split, and the browser build has no second thread. So the shell does the work when nobody waits for it:
@@ -408,11 +408,12 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 | `Aiming`, charging | let go on "Cancel" or beside the hall; the pointer leaves; the window loses the focus | `Aiming`, hand open |
 | `Flying` | the flight ends | `Landed` |
 | `Flying` | a click, Space, "Throw" or "Skip to the end" | `Flying`, at full speed to the end |
-| `Landed` | "Slow-motion replay", or a press on an event | `Replay` |
+| `Landed` | "Slow-motion replay", the timeline's play button or slider, or a press on an event | `Replay` |
 | `Replay` | "Back to the result" | `Landed` |
 | `Landed`, `SeriesDone` | a still press / Space | `Aiming`, hand open / the next throw |
-| any but `SeriesDone` | "Throw again" | `Flying` |
-| any | "Throw it 20 times"; on the card of a series also "Throw again" | `Series` |
+| `Landed`, `Replay`, `SeriesDone` | "Throw again" | `Aiming`, hand open, set up as the last throw ([D90](../../docs/interface/README.md#d90-throw-again-puts-the-plane-back-into-the-hand-repeat-the-throw-throws-it-once-more-and-the-timeline-stays)) |
+| `Aiming`, hand open, `Landed`, `Replay`, `SeriesDone`, once a throw was made | "Repeat the throw" | `Flying`, the throw set up with the scatter of a series throw |
+| any | "Throw it 20 times" | `Series` |
 | `Series` | the last throw lands / "Stop" | `SeriesDone` / `Aiming` |
 | any that starts a flight | the flight model refuses the throw | `Aiming` with the reason |
 
@@ -431,7 +432,7 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 | `throw_stage/flight/` | `Airframe` and `Airframes`, the bending model's work, the scan for the mark "can fold up" (`fold_search.rs`), `Flight` in progress, `Flown`. |
 | `throw_stage/settings.rs` | The throw settings, the aim, the charge, the error of the arm, the scatter of a series. |
 | `throw_stage/panels.rs`, `hud.rs`, `balance.rs`, `record.rs` | The panels and cards, the charge gauge and the cancel field, the balance drawing, the flight record. |
-| `throw_stage/camera.rs`, `rest.rs` | The camera that follows; how a landed plane comes to rest. |
+| `throw_stage/camera.rs`, `rest.rs` | The camera that follows, and the player's own view, which the screen turns and zooms itself ([D91](../../docs/interface/README.md#d91-the-throw-screen-turns-and-zooms-its-own-view-the-right-button-in-every-phase)); how a landed plane comes to rest. |
 | `throw_stage/text.rs` | Every word of the Throw step, and the words for the flight report. |
 
 **Tests.** `throw_stage/tests/` holds the two ways to throw, input, flying, landing, the report, bending paper, the mark "can fold up" against the plane's own throws (`fold_mark.rs`, with the sweep of the gallery to run by hand), layout, errors and edges, snapshots and pictures; `throw_stage/flight/tests.rs` tests the flights themselves. `throw_stage/snapshots/` holds the main states on a desktop and a phone.
@@ -683,12 +684,12 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `tool-<name>`, `direction-valley`, `direction-mountain`, `direction-crease` | The fold tools and kinds in the top row (`fold_stage/tools.rs`). |
 | `hinge-<step>` | The slider that opens the fold of a step (counted from 0). |
 | `throw-panel`, `flight-panel`, `throw-sheet`, `throw-tools` | The throw screen's two panels, its sheet body on a phone, and its tool row. |
-| `throw-exact`, `throw-bends` | The switches "Exact values" and "Paper bends" (D73). |
+| `throw-exact`, `throw-bends` | The switches "Set the throw by numbers" and "Paper bends" (D73). |
 | `throw-speed`, `throw-angle`, `throw-direction`, `throw-tilt`, `throw-bank`, `throw` | The exact values (see `<name>-number` above) and the button that throws them. |
 | `charge-gauge`, `charge-fill`, `charge-range`, `throw-cancel` | While a throw by aim and hold charges: the gauge beside the pointer, its filled part, the band of speeds the plane glides at, and the field that calls the throw off. |
-| `throw-skip`, `throw-series`, `throw-series-stop`, `card-show` | The tool row: skip to the end of a flight, "Throw it 20 times", stop the series, show the card again. |
+| `throw-skip`, `throw-series`, `throw-series-stop`, `throw-repeat`, `card-show` | The tool row: skip to the end of a flight, "Throw it 20 times", stop the series (these three share one place), "Repeat the throw", show the card again. |
 | `throw-result`, `throw-again`, `replay`, `change-plane`, `card-hide` | The result card of a flight or a series, and its buttons. |
-| `throw-replay`, `replay-time`, `replay-event-<n>`, `replay-slow`, `replay-close`, `camera-follow` | The replay: its card, the time slider with the events of the flight on it, counted from 1, slow motion, close, and the camera that follows the plane again. |
+| `throw-replay`, `replay-time`, `replay-event-<n>`, `replay-slow`, `replay-close`, `camera-follow` | The replay's card; the timeline with the events of the flight on it, counted from 1, which on a desktop stands in the tool row's right half once a flight landed and on a phone in the replay; slow motion; close; and the way back from the player's own view ("Follow the plane", "Reset the view"). |
 | `flight-record`, `flight-event-<n>`, `balance`, `balance-mass` | The flight panel's record of throws and its list of events, counted from 1; the balance drawing and the centre of mass on it. |
 
 ### Browser test interface

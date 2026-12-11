@@ -875,6 +875,8 @@ fn a_phone_on_its_side_shows_every_control_whole_and_large_enough_for_a_finger()
         app.advance(0.5);
         check_with_the_sheet(&mut app, "the replay", Scrolls::Nothing, &mut found);
         app.tap("replay-close").expect("the replay can be closed");
+        // The tools take a press a moment after the screen became another (D92).
+        app.advance(0.5);
         app.tap("throw-series").expect("the tool row offers twenty throws");
         check_with_the_sheet(&mut app, "twenty throws under way", Scrolls::Nothing, &mut found);
         wait_for(&mut app, "throw-again");

@@ -7,7 +7,10 @@ control app-menu at 788.0 8.0 44.0x44.0
 control sheet-grip at 536.0 104.0 296.0x44.0
 control tab-throw at 536.0 60.0 148.0x44.0
 control tab-flight at 684.0 60.0 148.0x44.0
-control throw-series at 12.0 340.0 143.8x44.0
+control throw-series at 12.0 340.0 95.1x44.0
+control throw-repeat at 115.1 340.0 74.6x44.0
+control card-show at 197.6 340.0 71.0x44.0 disabled
+control camera-follow at 276.6 340.0 72.3x44.0 disabled
 control throw-again at 102.0 234.0 108.1x44.0
 control replay at 218.1 234.0 73.3x44.0
 control card-hide at 299.3 234.0 59.9x44.0
@@ -17,8 +20,11 @@ text "2  Shape" at 368.9 22.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 624.0 22.0 size 13 B612 Bold colour #edf1e7ff
 text "Throw" at 590.8 74.0 size 13 B612 Bold colour #1f2a2eff
 text "Flight" at 739.8 74.0 size 13 Proportional colour #5e6a6bff
-text "Throw it 20 times" at 28.0 354.0 size 13 Proportional colour #1f2a2eff
-text "Tap for the next throw. Drag to look." at 12.0 314.0 size 13 Proportional colour #1f2a2eff
+text "20 throws" at 28.0 354.0 size 13 Proportional colour #1f2a2eff
+text "Repeat" at 131.1 354.0 size 13 Proportional colour #1f2a2eff
+text "Result" at 213.6 354.0 size 13 Proportional colour #5e6a6bff
+text "Follow" at 292.6 354.0 size 13 Proportional colour #5e6a6bff
+text "Tap for the next throw. Drag to turn." at 12.0 314.0 size 13 Proportional colour #1f2a2eff
 text "18.0 m in 3.0 s" at 102.0 186.0 size 13 B612 Bold colour #1f2a2eff
 text "Glided to the floor." at 102.0 210.0 size 13 Proportional colour #1f2a2eff
 text "Throw again" at 118.0 248.0 size 13 Proportional colour #edf1e7ff

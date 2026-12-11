@@ -2,7 +2,6 @@
 //! working screen, never in a panic.
 
 use paper_flight::structure::{Half, Member};
-use std::collections::BTreeSet;
 
 use paper_flight::{
     AeroParams, Ending, Environment, FlightClass, FlightModel, FoldUp, Landing, ModelError, Obstacle, Quantity,
@@ -17,6 +16,7 @@ use crate::plane::{Origin, Plane};
 use crate::state::{App, ScreenMut, Step};
 use crate::throw_stage::flight::{CUT_OFF, Flown};
 use crate::throw_stage::phase::{Aiming, Phase};
+use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{ThrowStage, text};
 use crate::ui::widgets::Unit;
 
@@ -66,11 +66,19 @@ fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
     // The sliders keep every value of a throw in its range, so the hall
     // stands in for a throw the flight model refuses.
     player.session().environment.air_density = -1.0;
+    player.state().mode = ThrowMode::Exact;
+    player.app.advance(FRAME);
+    let controls = |player: &Player| {
+        let controls = player.app.core().controls().iter();
+        controls.map(|(id, control)| (id.as_str().to_owned(), control.rect)).collect::<Vec<_>>()
+    };
+    let before = controls(&player);
     player.throw_exact();
     assert!(matches!(refused(&player), Some(SimulationError::OutOfRange { quantity: Quantity::AirDensity, .. })));
     player.app.advance(FRAME);
     let sentence = text::cannot_start(refused(&player).expect("just refused"));
-    assert!(player.app.shows_text(&sentence), "the throw panel says why: {sentence}");
+    assert!(player.app.shows_text(&sentence), "the hint line says why: {sentence}");
+    assert_eq!(controls(&player), before, "and nothing moves under the pointer on Throw (D92)");
     assert!(player.app.scene().is_some_and(|scene| scene.paper.is_some()), "the plane is still drawn");
     assert_eq!(player.state().throws, 0);
 
@@ -87,6 +95,7 @@ fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
     assert!(matches!(refused(&player), Some(SimulationError::StartsOutsideHall { obstacle: Obstacle::Roof, .. })));
     player.app.advance(FRAME);
     assert!(player.app.scene().is_some_and(|scene| scene.paper.is_some()), "the plane is drawn level");
+    player.settle();
     player.app.click("throw-series").expect("the tool row offers it");
     assert!(refused(&player).is_some(), "a series that cannot start says why too");
     player.app.click("throw-exact").expect("the switch is there");
@@ -114,7 +123,10 @@ fn a_flight_into_a_wall_or_the_roof_ends_there_and_says_so() {
             panic!("the flight ends at the {obstacle:?}, not as {:?}", landed.flown.ending())
         };
         assert_eq!((landing.obstacle, &landed.flown.report().class), (obstacle, &class));
-        assert!(player.app.shows_text(&text::sentence(&class)), "the card names the {obstacle:?}");
+        // Ahead of the throw line too, the card names the surface (R16).
+        let sentence = text::what_happened(&class, Some(obstacle), false);
+        assert!(!sentence.contains("ceiling"), "{sentence}");
+        assert!(player.app.shows_text(&sentence), "the card names the {obstacle:?}: {sentence}");
         // It drops to the floor from there, and the camera shows it lying.
         player.app.advance(3.0);
         let lies = player.paper().translation;
@@ -127,12 +139,34 @@ fn a_flight_into_a_wall_or_the_roof_ends_there_and_says_so() {
     }
 }
 
+/// Every kind of obstacle the hall has. The match below names each, so a
+/// new kind does not compile until it is listed here, and then
+/// [`the_flight_ends_on_the_hall_that_is_drawn`] asks for a throw that
+/// meets it (review R16: a set of Debug names let a new kind pass unmet).
+const EVERY_OBSTACLE: [Obstacle; 6] =
+    [Obstacle::Floor, Obstacle::BackWall, Obstacle::FarWall, Obstacle::SideWall, Obstacle::Roof, Obstacle::RoofBeam];
+const _: fn(Obstacle) = |obstacle| match obstacle {
+    Obstacle::Floor
+    | Obstacle::BackWall
+    | Obstacle::FarWall
+    | Obstacle::SideWall
+    | Obstacle::Roof
+    | Obstacle::RoofBeam => {}
+};
+
 /// D93: the flight ends where the picture shows the hall. Without air and
 /// gravity the dart flies straight, and in every direction its first
 /// contact lies on a triangle the renderer draws: the floor, an end wall, a
 /// side wall, the roof, an arch or a purlin. The flight meets the roof's
 /// ellipse and the inner face of an arch as curves; the picture draws them
 /// with straight pieces, up to 1.2 and 2 cm away.
+///
+/// Each kind of beam has a throw aimed at a point of its face: under an
+/// arch at the ridge, at the column of an arch along the side wall (below
+/// the eaves it counts as the side wall), and at a purlin. Such a throw must
+/// end at that point, on that obstacle. A flight that passed through the
+/// drawn wood would end on the roof or the wall behind it, which is drawn
+/// too, so only the place tells (review R16).
 #[test]
 fn the_flight_ends_on_the_hall_that_is_drawn() {
     let drawn = paper_render::hall_triangles();
@@ -151,23 +185,24 @@ fn the_flight_ends_on_the_hall_that_is_drawn() {
     };
     let arch = DVec3::new(3.0, HALL.ridge_height() - HALL.arch.depth, 0.0);
     let column = DVec3::new(3.0, 2.0, HALL.half_width - HALL.arch.depth);
+    // The direction, what the flight ends on, and for a beam the point of
+    // its face it was aimed at.
     let throws = [
-        (180.0, 0.0),
-        (0.0, 3.0),
-        (20.0, -30.0),
-        (90.0, 5.0),
-        (-90.0, 30.0),
-        (0.0, 85.0),
-        (-60.0, 30.0),
-        (150.0, 20.0),
-        (-100.0, 50.0),
-        (35.0, 45.0),
-        toward(purlin),
-        toward(arch),
-        toward(column),
+        ((180.0, 0.0), Obstacle::BackWall, None),
+        ((0.0, 3.0), Obstacle::FarWall, None),
+        ((20.0, -30.0), Obstacle::Floor, None),
+        ((90.0, 5.0), Obstacle::SideWall, None),
+        ((-90.0, 30.0), Obstacle::Roof, None),
+        ((0.0, 85.0), Obstacle::Roof, None),
+        ((-60.0, 30.0), Obstacle::Roof, None),
+        ((150.0, 20.0), Obstacle::BackWall, None),
+        ((-100.0, 50.0), Obstacle::Roof, None),
+        ((35.0, 45.0), Obstacle::Roof, None),
+        (toward(purlin), Obstacle::RoofBeam, Some(purlin)),
+        (toward(arch), Obstacle::RoofBeam, Some(arch)),
+        (toward(column), Obstacle::SideWall, Some(column)),
     ];
-    let mut met = BTreeSet::new();
-    for (heading, elevation) in throws {
+    for ((heading, elevation), obstacle, aimed_at) in throws {
         let throw = ThrowParams {
             speed: 60.0,
             heading: Angle::from_degrees(heading),
@@ -181,10 +216,16 @@ fn the_flight_ends_on_the_hall_that_is_drawn() {
         let off =
             drawn.iter().map(|triangle| distance_to_triangle(landing.point, triangle)).fold(f64::INFINITY, f64::min);
         assert!(off < 0.02, "heading {heading:.1}°, {elevation:.1}° up: {landing:?} lies {off} m from the drawn hall");
-        met.insert(format!("{:?}", landing.obstacle));
+        assert_eq!(landing.obstacle, obstacle, "heading {heading:.1}°, {elevation:.1}° up: {landing:?}");
+        if let Some(face) = aimed_at {
+            // The dart's corners reach a few centimetres ahead of its centre.
+            let apart = landing.point.distance(face);
+            assert!(apart < 0.25, "aimed at the beam at {face}, it ended {apart} m from it: {landing:?}");
+        }
     }
-    let all = ["BackWall", "FarWall", "Floor", "Roof", "RoofBeam", "SideWall"];
-    assert_eq!(met, all.map(str::to_owned).into(), "every kind of obstacle is met");
+    for kind in EVERY_OBSTACLE {
+        assert!(throws.iter().any(|(_, obstacle, _)| *obstacle == kind), "a throw meets the {kind:?}");
+    }
 }
 
 /// The distance from `p` to the triangle `[a, b, c]` (Ericson, *Real-Time
@@ -230,7 +271,7 @@ fn a_landing_behind_the_throw_line_is_named_with_its_distance() {
     let class = back.report().class;
     player.show_landed(back);
     assert!(player.app.shows_text(&Unit::Metres.format(-1.2)), "the distance is negative");
-    let sentence = text::what_happened(&class, Some(Obstacle::Floor));
+    let sentence = text::what_happened(&class, Some(Obstacle::Floor), true);
     assert!(sentence.contains("came down behind the throw line"), "{sentence}");
     assert!(player.app.shows_text(&sentence), "{sentence}");
     assert!(player.app.is_visible("throw-again"));
@@ -247,7 +288,7 @@ fn a_hit_on_the_wall_behind_the_throw_line_says_so() {
     let class = back.report().class;
     assert_eq!(class, FlightClass::HitWall, "the report names the wall");
     player.show_landed(back);
-    let sentence = text::what_happened(&class, Some(Obstacle::BackWall));
+    let sentence = text::what_happened(&class, Some(Obstacle::BackWall), true);
     assert!(player.app.shows_text(&sentence), "{sentence}");
     assert!(sentence.contains("wall behind the throw line") && !sentence.contains("came down"), "{sentence}");
     assert!(!player.tells("came down"), "nothing on the screen says it came down");
@@ -292,8 +333,9 @@ fn a_flight_that_never_lands_is_stopped_at_the_cut_off() {
     let distance = landed.flown.report().numbers.distance;
     assert!(player.app.shows_text(&Unit::Metres.format(distance)), "and how far it had come");
     player.app.click("replay").expect("a stopped flight can be replayed");
-    player.app.advance(0.2);
+    player.settle();
     player.app.click("replay-close").expect("the replay can be closed");
+    player.settle();
     player.app.click("throw-again").expect("and thrown again");
 }
 
@@ -302,7 +344,7 @@ fn leaving_the_step_in_mid_flight_and_coming_back_finds_the_plane_in_the_hand() 
     let mut player = Player::desktop();
     player.throw_exact();
     player.land();
-    player.app.click("throw-again").expect("the card offers it");
+    player.app.click("throw-repeat").expect("the tool row offers it");
     player.app.advance(0.2);
     assert!(matches!(player.phase(), Phase::Flying(_)));
 
@@ -321,7 +363,7 @@ fn another_plane_in_mid_flight_ends_the_flight_and_starts_a_new_record() {
     let mut player = Player::desktop();
     player.throw_exact();
     player.land();
-    player.app.click("throw-again").expect("the card offers it");
+    player.app.click("throw-repeat").expect("the tool row offers it");
     player.app.advance(0.2);
     let dart = player.app.core().app().thrown_plane().cloned().expect("the dart is thrown");
 
