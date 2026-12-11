@@ -4,7 +4,7 @@
 //! Pure geometry of the placed panels.
 
 use paper_fold::Panel;
-use paper_geom::{ConvexPolygon, DVec2, DVec3, LENGTH_EPS};
+use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, LENGTH_EPS};
 
 use super::flat::{Box2, PanelFrame};
 
@@ -12,6 +12,18 @@ use super::flat::{Box2, PanelFrame};
 /// stack. A stack of 30 layers is already thick for a paper plane; separate
 /// parts of a plane lie farther apart.
 const STACK_REACH_LAYERS: f64 = 32.0;
+
+/// How far a layer may tilt against the panel it lay on and still count as
+/// lying there. A plane that bends in flight tilts its loose layers against
+/// each other by 0.087° at most (The Champ, throws at 15 and 28 m/s), and
+/// the bent plane of `fix_test.rs` by up to 0.115°: their stacking holds. A
+/// flap that opens from pressed flat leaves its stack at 0.3°, when a flap
+/// 10 cm long has lifted its free edge by half a millimetre, about one shown
+/// paper thickness in the app: until then the darkening beside its edge and
+/// the layer count under it are still about what one sees. At 1° to 4°, the
+/// limit the corners alone gave, the band and the count visibly stayed on
+/// the panel below.
+pub(super) const MAX_TILT: Angle = Angle::from_degrees(0.3);
 
 /// Where another panel of the stack lay, seen from this panel: its corners
 /// in this panel's [`PanelFrame`], with their heights.
@@ -23,11 +35,17 @@ pub(super) struct CoverRef {
 
 impl CoverRef {
     /// True if the layer still lies where it lay, seen from the panel that
-    /// `frame` belongs to: each of its corners, of `panels` now, within
-    /// `moved` of where it was.
+    /// `frame` belongs to: as `panels` lie now, its plane is parallel to the
+    /// panel's within [`MAX_TILT`], and each of its corners lies within
+    /// `moved` of where it was. The tilt alone would let a far corner move by
+    /// its distance times the angle; `moved` bounds how far the layer slides
+    /// or lifts besides.
     pub(super) fn still_lies(&self, panels: &[Panel], frame: &PanelFrame, moved: f64) -> bool {
-        let corners = panels[self.panel].outline();
-        corners.len() == self.corners.len()
+        let layer = &panels[self.panel];
+        let corners = layer.outline();
+        let normal = frame.u.cross(frame.v);
+        normal.dot(layer.normal()).abs() >= MAX_TILT.radians().cos()
+            && corners.len() == self.corners.len()
             && corners.iter().zip(&self.corners).all(|(&now, &was)| frame.seen(now).distance(was) < moved)
     }
 }

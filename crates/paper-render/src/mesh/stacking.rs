@@ -88,16 +88,20 @@ impl Stacking {
 
     /// True if this stacking holds for `geometry`: the same panels on the
     /// paper, the same exaggeration, and every layer that lay on a panel
-    /// still lying there: each of its corners, seen from the panel, within
-    /// half the darkened band of where it lay. So a plane whose panels only
-    /// move keeps its stacking, also when the layers of a stack move a
-    /// little against each other, as those of a plane that bends in flight
-    /// do (by a tenth of a millimetre at most in the throws measured); its
-    /// darkening and layer counts are then off by less than half the band.
-    /// A flap that opens leaves the band within a degree or two, and the
-    /// stacking is worked out anew. A new stack that forms when two separate
-    /// parts come to lie on each other is not noticed; it only misses the
-    /// darkening and the layer count there.
+    /// still lying there ([`CoverRef::still_lies`]): tilted against the
+    /// panel by at most [`MAX_TILT`], 0.3°, and each of its corners, seen
+    /// from the panel, within half the darkened band of where it lay. So a
+    /// plane whose panels only move keeps its stacking, also when the layers
+    /// of a stack move a little against each other, as those of a plane that
+    /// bends in flight do (by a tenth of a millimetre and 0.087° at most in
+    /// the throws measured); its darkening and layer counts are then off by
+    /// less than half the band. A flap that opens from pressed flat keeps
+    /// the darkening and the layer count of its pressed state until it has
+    /// turned by 0.3°; then the stacking is worked out anew. A new stack that
+    /// forms when two separate parts come to lie on each other is not
+    /// noticed; it only misses the darkening and the layer count there.
+    ///
+    /// [`MAX_TILT`]: super::covers::MAX_TILT
     pub fn fits(&self, geometry: &PlaneGeometry, exaggeration: Exaggeration) -> bool {
         let thickness = geometry.paper().thickness.metres();
         let panels = geometry.panels();
