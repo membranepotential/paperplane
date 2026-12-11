@@ -111,6 +111,8 @@ Why: the Fold step puts a flat packet on the mat. `paper-fold` centres the layer
 
 Rejected: lifting the packet in the app by half the pile. The app would repeat the renderer's rule for the exaggerated heights, and the two would drift apart.
 
+Since [D102](#d102-stacks-hang-on-each-other-at-their-creases) the rule holds for a stack that hangs on no other. A stack that hangs on another at a crease grows from its face toward that stack.
+
 ## D32: Panels move on the GPU
 
 Each vertex of the paper names its panel, and the vertex shader moves it with that panel's rigid motion. While a fold turns or a hinge moves, the renderer writes the motions and rebuilds, in place, only the joints between panels that turned against each other. It analyses the layers again only when the panels themselves change.
@@ -187,14 +189,14 @@ Cost: a second vertex buffer per paper mesh and one more `set_vertex_buffer` per
 
 ## D82: The paper tests its shadow across its stack and off it by the level's texels
 
-A point of the paper tests the plane's shadow map on the sun's side of its own stack. It first moves straight across the paper of its stack that lies toward the sun, along its normal: a surface that looks away from the sun by the reach behind it, its own layer included; a surface that looks toward the sun by the reach in front of it, which is 0 on the outside of a stack. The vertex holds both reaches as drawn, gaps between hovering layers included (`stack_reach`, from `pile::stack_reach`); rims and joints, whose place in the stack the mesh does not keep, take the thickness of their layers both ways. From there it moves off the paper by two texels along the normal turned to the sun and one texel along the light, in texels of the level it reads; the two levels that a soft shadow mixes are each read at their own point (`sun_visibility_lifted` in `light.wesl`). Model: [model.md, Bias and offsets](model.md#bias-and-offsets).
+A point of the paper tests the plane's shadow map on the sun's side of its own stack. It first moves straight across the paper of its stack that lies toward the sun, along its normal: a surface that looks away from the sun by the reach behind it, its own layer included; a surface that looks toward the sun by the reach in front of it, which is 0 on the outside of a stack. The vertex holds both reaches as drawn, at the place of its face piece: the levels of the stack that lie there count, with the paper between them (`stack_reach`, from `Sag::reach`, since D94). Walls (rims, joints and the risers of D94), whose normal runs along their stack or out of it, take the thickness of their layers and are marked by a negative first value. A wall that faces away from the sun moves along its normal mirrored about the light, off its own paper and across its stack toward the sun; against its normal lies its own paper (review R14). From there it moves off the paper by two texels along the normal turned to the sun and one texel along the light, in texels of the level it reads; the two levels that a soft shadow mixes are each read at their own point (`sun_visibility_lifted` in `light.wesl`). Model: [model.md, Bias and offsets](model.md#bias-and-offsets).
 
 Why: the owner saw "weird shadows" on the wings of a falling dart (request 108) and light through the tip of a keel that should lie in shade (request 107). Before, the point moved along the light by the stack's thickness over the cosine to the light, kept at 0.25 or more, plus two texels of the finest level. Two faults came from that:
 
 - On the far side of the plane, the filter reads a coarser level (a mix of levels 0 and 1, texels up to 1.3 mm), and two finest texels did not clear the paper's own depths within the filter's reach. A diving dart seen from below shaded its own wings in patches of half light: 1398 of 5150 pixels in the check of D83.
 - At a thick nose the step along the light was 1 to 2 cm. From the keel's shaded side it passed the wing above the keel, so near the tip the keel tested a point above the wing and came out lit.
 
-A step along the normal by the stack's reach is as long as the stack is thick at every angle, and texels of the level read grow with the filter's reach. The reach counts the gap where a layer hovers over thinner parts of its stack: the two walls of a dart's keel lie 0.7 mm apart behind the tail, and their faces inside the keel would shadow each other if the step counted only the layers at the point. The reach in front matters for a surface inside a stack that shows, such as the rounded folds at the front of a folded leading edge: without it the upper half of each fold tested inside the stack and came out as dark as its lower half (`a_stack_of_layers_grows_with_the_exaggeration_and_shows_its_layers`). The check of D83 dropped from 6.8 % of the paper's pixels to 2.0 % on the same views.
+A step along the normal by the stack's reach is as long as the stack is thick at every angle, and texels of the level read grow with the filter's reach. Before D94 the reach was one per panel and counted the gap where a layer hovered over thinner parts of its stack, because the walls of a dart's keel stood 0.7 mm apart behind the nose; since D94 the walls touch there, and each piece counts the layers that lie at its place (review R14). The reach in front matters for a surface inside a stack that shows, such as the rounded folds at the front of a folded leading edge: without it the upper half of each fold tested inside the stack and came out as dark as its lower half (`a_stack_of_layers_grows_with_the_exaggeration_and_shows_its_layers`). The check of D83 dropped from 6.8 % of the paper's pixels to 2.0 % on the same views.
 
 Cost: one more vertex input and one more value passed to the fragment shader (12 of WebGL2's 15), 8 bytes more per `PaperVertex`, and a second `map_point` per shadow lookup. `stack_reach` stays while a fold turns, like the rest of `PaperVertex` (D76); a turning flap leaves its stack within 0.3° (`MAX_TILT`), and the mesh is built anew.
 
@@ -202,11 +204,56 @@ Rejected: a larger step along the light only, scaled to the level. It moves the 
 
 ## D83: The plane's shadow is checked against rays cast on the CPU
 
-A test draws the classic dart at four times the paper's thickness, level, diving at 60° and rolled by 90°, each from the sun's side, from the other side, from below, and from above with its shadow on the floor (`shadow_reference_test.rs`). The renderer draws only the share of the sun the plane lets through, as a grey (`Renderer::show_plane_shadow_only`, test builds only). For each pixel the CPU casts a ray from the camera through the triangles of the same paper mesh and the floor, and from the point it meets a ray toward the sun; that point is in shadow if other paper is in the way. Paper of the point's own stack does not count, because light shines through it. Pixels where paper and floor meet are left out, since a pixel there is a mix. The test fails when more than 3.5 % of the paper's pixels or 0.1 % of the floor's disagree; with D82 they are 2.8 % and 0.02 %.
+A test draws the classic dart at four times the paper's thickness, level, diving at 60° and rolled by 90°, each from the sun's side, from the other side, from below, and from above with its shadow on the floor (`shadow_reference_test.rs`). The renderer draws only the share of the sun the plane lets through, as a grey (`Renderer::show_plane_shadow_only`, test builds only). For each pixel the CPU casts a ray from the camera through the triangles of the same paper mesh and the floor, and from the point it meets a ray toward the sun; that point is in shadow if other paper is in the way. Paper of the point's own stack does not count, because light shines through it. Pixels where paper and floor meet are left out, since a pixel there is a mix. The test fails when more than 3.5 % of the paper's pixels or 0.1 % of the floor's disagree; with D82 they are 2.8 % and 0.02 %. Each view also has its own limit for the paper's pixels, so that a new error in one view does not hide behind the others (review R14): 1.5 % from the sun's side, where they are at most 0.6 %; 6.5 % from the other side and from below (at most 5.5 %); 6 % from above, where the paper is a few hundred pixels (at most 4.6 %).
 
 Why: the owner asked for a ray-cast check that the renderer's shadows are right (request 107). A brute-force reference is plainly right and needs no library: a box around each panel skips most triangles, and the test takes about 40 s unoptimised. The pictures it keeps (`PAPER_RENDER_TEST_IMAGES`) show the pixels that disagree in red, which found the faults of D82.
 
 What still disagrees: thin lines along the edges of shadows, where the filter blurs over two texels and the rays cut sharply, and the texel steps of a shadow cast at a grazing angle. A pixel counts as shadow below half the light, so a soft edge counts on one side only.
+
+## D94: A panel rests on the paper under it
+
+`paper-fold` gives each panel one height: that of its thickest place (folding, "Why one height per facet"). Where layers between a panel and its stack's anchor end, the renderer lets the panel's paper step down by their drawn paper onto the next layer that still lies there (`Sag` in `mesh/sag.rs`). The faces are already cut into pieces where the same layers lie; each piece steps by a constant amount, and two triangles per face side, a riser, close the step to a neighbouring piece along the stretch of side the two share (a seam). The rim of a panel follows the steps of the pieces along its edge. A panel with no paper under it at a place does not step there. Within the darkened band beside a crease that has a partner panel nothing steps, so the joint around the crease stays as it was. Model: [model.md, Steps](model.md#steps).
+
+Why: the owner saw the two walls of the dart's keel stand 0.7 mm apart, 2.4 mm at four times the thickness, also behind the nose where only the two walls lie (request 105, weakness 28). The walls lie at the height of their thickest place, where the layers folded in at the nose lie between them. Measured between the inner faces of neighbouring layers of each keel, at points 2 mm apart where no layer ends within half a millimetre and outside the band of any crease (`the_layers_of_every_keel_touch_from_wall_to_wall`):
+
+| Preset | Walls apart before, factor 1 | Before, factor 4 | Widest gap now, factors 1 and 4 |
+|---|---|---|---|
+| Classic Dart | 0.6 mm | 2.4 mm | 0 (1877 and 1660 points) |
+| Nakamura Lock | 1.4 mm | 5.6 mm | 0 (18 and 7 points) |
+| The Stable | 1.4 mm | 5.6 mm | 0 (11 and 2 points) |
+| The Basic | 0.2 mm | 0.8 mm | 0 (3100 and 2829 points) |
+| Heavy Nosed | 2.8 mm | 11.2 mm | 0 (52 and 19 points) |
+| The Champ | 2.86 mm | 11.44 mm | 0 (38 and 23 points) |
+| Suzanne | 1.75 mm | 7.0 mm | 0 (115 and 58 points) |
+| Front Four | 0.8 mm | 3.2 mm | 0 (120 and 84 points) |
+
+"0" is below 10⁻⁶ m, rounding only. "Before" is the distance between the two walls' middle planes less the drawn paper, from the mesh's rule before D94 (`probe_before` in `mesh/tests/probe.rs`).
+
+The breaking test, set before the design was built: the mesh may grow to at most twice the triangles and vertices, and analysis and mesh together to at most twice the time, of the mesh before D94, on the plane of 24 random steps (1242 panels); `paper-fold` does not change. Before: 828,912 triangles, 2,516,328 vertices, 3.0 s. Now: 1,116,030 triangles (1.35 times), 3,377,682 vertices (1.34 times), 3.2 to 4.8 s on a build machine under load (`a_plane_of_many_steps_stays_within_the_bounds_of_its_breaking_test`, ignored in debug builds). The presets grow by 1.3 to 1.9 times: The Champ from 19,996 to 37,060 triangles.
+
+The price: within the band below a crease with a partner, a stepping panel keeps its height. So below the wing, a keel's wall stands where the paper folded in elsewhere along the crease puts it, 1.6 mm deep at factor 1 and 2.8 mm at factor 4, and a riser leads to where it touches the other wall (sections under `target/slot-1/layers/` of the round's worktree, `probe_sections`). Real paper bends there instead.
+
+Rejected:
+
+- **A ramp inside each panel**, the step spread linearly between the place where the layer ends and the panel's far side. Its slope inside a piece depended on how the panel was cut into pieces, so a mirror-symmetric plane gave a mesh that was not symmetric; and without a rule for paper with nothing under it, The Champ's panel 1 sank 7.5 mm.
+- **Heights per piece in `paper-fold`.** The folded geometry would cut its facets where the layers under them change. `paper-fold` rejected that once already, for the flight model's sake (folding, "Why one height per facet"); it would change every preset's mass properties for a fault of the picture only.
+- **Inserting the seams' corners into the pieces**, so that no corner of one piece lies on the side of another. It made Heavy Nosed 1.99 times as large as before; the risers now take their ends as weights on the piece's side, without new corners (1.91 times).
+- **The layers of the whole stack within 32 paper thicknesses** whose boxes overlap the panel, as the levels a panel steps through. The covers of a panel (`Cover`) already hold the layers that lie on it, with their outlines; the boxes added cuts where no layer lies on the panel.
+
+## D102: Stacks hang on each other at their creases
+
+Stacks that meet at creases form a graph. In each connected part the stack nearest to all others (the fewest creases to the farthest stack, then the larger area, then the first) hangs on none and spreads as D31 says. Every other stack hangs on the stack through which a walk from there first reaches it. It spreads from its outer face on the side of that stack (`Anchor::Face`), and then moves as a whole by the mean of what its creases ask: across each crease, the drawn ends of the two panels lie `factor` times as far apart as the real ends, so the drawn fold is the real fold grown by the factor about its axis. Along the crease nothing is asked. Each panel moves by one vector, so the rigid motions of D32 stay exact. Model: [model.md, Stacks and lifts](model.md#stacks-and-lifts).
+
+Why: each stack spread about its own anchor, without the others. At the dart's tail the wing's crease edge stood off the keel wall it is folded from, a lip of about 0.8 mm at the T, and at the nose paper passed through paper (request 106, weakness 29). Measured as the largest distance, across the crease, between the drawn fold and the real fold grown by the factor, over every crease between two stacks (`every_fold_between_stacks_is_the_real_fold_grown`), at factor 4: before, 1.2 mm (Classic Dart), 1.85 mm (Nakamura Lock, The Stable), 0.6 mm (The Basic), 3.3 mm (Heavy Nosed), 5.28 mm (The Champ), 3.0 mm (Suzanne), 1.51 mm (Front Four); now below 10⁻⁵ mm on every preset. A flap that turns during a fold hangs on the pile too, so it meets the pile at its crease at every angle (0 on five angles of The Champ's last fold and the dart's third, `probe_turning_flaps`); before, it met the pile only when it lay flat (weakness 47).
+
+The rule uses only the creases and the panels' areas, not the ranks of the flat packet, so it stays while folds turn, and a mirror-symmetric plane keeps its keel in the middle.
+
+Rejected:
+
+- **The D31 anchor for a hanging stack.** Its height depends on the stack's tilt, so a stack that turns about its crease moved its anchor with the angle, and with it its steps: a turning fold no longer patched only its joints (`a_turning_fold_moves_panels_and_patches_only_its_joints` failed).
+- **Turning a hanging stack instead of moving it.** It changes the angle of the fold that `paper-fold` computed, and the motions of D32 would no longer be the panels' own.
+- **Shearing a stack**, each layer moved by its own amount so that every crease fits exactly. Layers that lie on each other would no longer touch.
+- **A least-squares fit.** For one vector per stack, the least-squares answer to what the creases ask is their mean; where the creases of a stack agree, as on every preset, it is exact.
 
 ## Tests of the look
 
