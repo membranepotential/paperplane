@@ -36,7 +36,7 @@ Seventeen items, most valuable first. The first five are books and rules that de
 
 ## Fetched on 2026-12-11
 
-The owner fetched these the same day. The copies stay with him, outside the repository; the pages below hold what was read from them.
+The owner fetched these the same day. The copies lie in the folder `library/` of the checkout, which git ignores; its inventory `library/README.md` lists every file. The pages below hold what was read from them.
 
 | # | Item | Read in | What is still wanted |
 |---|---|---|---|
