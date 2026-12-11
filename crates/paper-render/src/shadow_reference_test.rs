@@ -273,7 +273,9 @@ fn eye_on(target: DVec3, distance: f64, yaw: f64, pitch: f64) -> Camera {
 
 /// The classic dart level, diving at 60° and rolled by 90°, each seen close
 /// from the sun's side, from the other side and from below, and from above
-/// with its shadow on the floor.
+/// with its shadow on the floor. Each view has its own limit for the
+/// paper's pixels, so that a new error in one view does not hide behind the
+/// others (R14).
 #[test]
 fn the_plane_s_shadow_matches_rays_cast_toward_the_sun() {
     let Some(gpu) = headless_gpu() else { return };
@@ -290,14 +292,24 @@ fn the_plane_s_shadow_matches_rays_cast_toward_the_sun() {
     for (attitude, rotation) in attitudes {
         let pose = Pose { rotation, translation: PLANE_AT };
         let shadow = PLANE_AT - sun * (PLANE_AT.y / sun.y);
+        // The most of the paper's pixels that may disagree in each view,
+        // about one point above the most of the three attitudes. The
+        // views lit by the sun disagree least (0.6 %); from the other side
+        // and from below most (5.5 %): there the sun grazes the keel and
+        // the faces turned away from it, where the texel steps of the map
+        // show. From above, the paper is a few hundred pixels (4.6 %).
         let views = [
-            ("sun-side", eye_on(PLANE_AT, 0.45, -70.0, 35.0)),
-            ("shade-side", eye_on(PLANE_AT, 0.45, 120.0, 25.0)),
-            ("below", eye_on(PLANE_AT, 0.4, 150.0, -35.0)),
-            ("floor", eye_on((PLANE_AT + shadow) / 2.0, 1.2, 60.0, 55.0)),
+            ("sun-side", eye_on(PLANE_AT, 0.45, -70.0, 35.0), 0.015),
+            ("shade-side", eye_on(PLANE_AT, 0.45, 120.0, 25.0), 0.065),
+            ("below", eye_on(PLANE_AT, 0.4, 150.0, -35.0), 0.065),
+            ("floor", eye_on((PLANE_AT + shadow) / 2.0, 1.2, 60.0, 55.0), 0.06),
         ];
-        for (view, camera) in views {
-            total = total.add(compare(&gpu, &mut renderer, &geometry, pose, camera, &format!("{attitude}-{view}")));
+        for (view, camera, limit) in views {
+            let name = format!("{attitude}-{view}");
+            let tally = compare(&gpu, &mut renderer, &geometry, pose, camera, &name);
+            let share = Tally::share(tally.paper);
+            assert!(share < limit, "{name}: {:.2} % of the paper's pixels disagree", share * 100.0);
+            total = total.add(tally);
         }
     }
     let (paper, floor) = (Tally::share(total.paper), Tally::share(total.floor));
@@ -315,7 +327,10 @@ fn the_plane_s_shadow_matches_rays_cast_toward_the_sun() {
     // the same views without the ones from below: the test point left the
     // paper too little for coarse levels, so the far side of a diving plane
     // shadowed itself in patches, and too far at the nose, past the wing
-    // above the keel. More than 3.5 % means a new kind of error.
+    // above the keel. With the risers of D94 and before walls kept their
+    // test point off their own paper, it was 3.9 %: rims, joints and risers
+    // turned away from the sun shadowed themselves along their length. More
+    // than 3.5 % means a new kind of error.
     assert!(paper < 0.035, "{:.2} % of the paper's pixels disagree", paper * 100.0);
     // 0.02 %: single pixels at the shadow's outline.
     assert!(floor < 0.001, "{:.3} % of the floor's pixels disagree", floor * 100.0);

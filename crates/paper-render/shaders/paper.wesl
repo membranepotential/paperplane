@@ -33,7 +33,8 @@ struct VertexIn {
     @location(10) crevice_distance: vec4<f32>,
     @location(11) crevice_depth: vec4<f32>,
     // How far the paper stacked with the surface reaches behind it and in
-    // front of it, in metres.
+    // front of it, in metres. A wall (a rim, a joint or a riser) holds the
+    // stack's thickness as (-across, across).
     @location(12) stack_reach: vec2<f32>,
 }
 
@@ -219,8 +220,18 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // along the light, which clears its own surface at every angle to the
     // sun. A move along the light by the stack over the cosine, as before,
     // went 1 to 2 cm far on a thick nose and passed the wing above a keel.
-    let toward_sun = select(-normal, normal, n_dot_l >= 0.0);
-    let across = select(in.stack_reach.x, in.stack_reach.y, n_dot_l >= 0.0);
+    // Against a wall's normal lies its own paper: a wall that faces away
+    // from the sun moves along its normal mirrored about the light, off its
+    // paper and across its stack toward the sun.
+    let wall = in.stack_reach.x < 0.0;
+    let lit_side = n_dot_l >= 0.0;
+    let face_way = select(-normal, normal, lit_side);
+    let toward_sun = select(face_way, select(reflect(normal, sun), normal, lit_side), wall);
+    let across = select(
+            select(in.stack_reach.x, in.stack_reach.y, lit_side),
+            in.stack_reach.y,
+            wall,
+        );
     let plane_shadow = sun_visibility_lifted(
             in.world + toward_sun * across,
             2.0 * toward_sun + sun,

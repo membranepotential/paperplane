@@ -1,6 +1,6 @@
 use paper_fold::fixtures::{dart, flat_sheet, weighted_plate};
 use paper_fold::{Paper, PaperSide, SheetSize};
-use paper_geom::{AREA_EPS, DVec2, Grammage, Thickness};
+use paper_geom::{AREA_EPS, ConvexPolygon, DVec2, Grammage, Thickness};
 
 use super::covers::box3;
 use super::vertex::Surface;
@@ -216,13 +216,14 @@ fn the_layer_count_follows_the_folded_strips() {
     }
 }
 
-/// Every face of a stack reaches its two outsides (D82): behind it across
-/// its own layer, and ahead of it across the layers on its side. The reach
-/// spans the whole stack wherever on the face it is measured, also where
-/// only the wing lies, since a face is one plane and its layers lie on it
-/// elsewhere.
+/// Every face reaches the outsides of the stack where it lies (D82, D94):
+/// behind it across its own layer, and ahead of it across the layers that
+/// lie on that side at that place. Under the folded strip of the plate the
+/// wing's faces reach across all four layers; behind the strip, where the
+/// wing lies alone, across the wing only, so the sun's shadow is tested
+/// just outside the paper there and not past layers that are not there.
 #[test]
-fn every_face_reaches_both_outsides_of_its_stack() {
+fn every_face_reaches_the_outsides_of_its_stack_where_it_lies() {
     let geometry = weighted_plate(3);
     let mesh = mesh(&geometry);
     let t = shown_thickness(&geometry);
@@ -233,14 +234,25 @@ fn every_face_reaches_both_outsides_of_its_stack() {
         .filter(|triangle| triangle.iter().all(|v| is_face(v) && normal(v).y.abs() > 0.999))
         .flatten()
         .collect();
-    assert!(flat_faces.iter().any(|v| (position(v).y - bottom).abs() < 1e-7), "the wing's bottom face");
+    let (mut under, mut alone) = (0, 0);
     for vertex in flat_faces {
-        let y = position(vertex).y;
+        let (x, y) = (position(vertex).x, position(vertex).y);
         let [behind, ahead] = vertex.stack_reach.map(f64::from);
-        let outside = if normal(vertex).y > 0.0 { top - y } else { y - bottom };
-        assert!((ahead - outside).abs() < 1e-7, "at {y}: ahead {ahead}, the outside is {outside} away");
-        assert!((behind + ahead - (top - bottom)).abs() < 1e-7, "at {y}: {behind} + {ahead} is not the stack");
+        // The stack at this place: the strip begins 5 mm behind the edge.
+        let high = if x > 0.0205 {
+            under += 1;
+            top
+        } else if x < 0.0195 {
+            alone += 1;
+            bottom + t
+        } else {
+            continue;
+        };
+        let outside = if normal(vertex).y > 0.0 { high - y } else { y - bottom };
+        assert!((ahead - outside).abs() < 1e-7, "at {x}, {y}: ahead {ahead}, the outside is {outside} away");
+        assert!((behind + ahead - (high - bottom)).abs() < 1e-7, "at {x}, {y}: {behind} + {ahead} is not the stack");
     }
+    assert!(under > 0 && alone > 0, "faces under the strip: {under}, beside it: {alone}");
 }
 
 #[test]
@@ -376,8 +388,8 @@ fn a_turning_fold_moves_panels_and_patches_only_its_joints() {
 }
 
 /// A fold program of the corpus or a preset that folds.
-struct Folded {
-    name: String,
+pub(super) struct Folded {
+    pub(super) name: String,
     program: paper_fold::FoldProgram,
     packet: paper_fold::Packet,
 }
@@ -385,7 +397,7 @@ struct Folded {
 impl Folded {
     /// The packet lying flat, front up, and the plane shaped as its
     /// program says, where they build.
-    fn geometries(&self) -> Vec<PlaneGeometry> {
+    pub(super) fn geometries(&self) -> Vec<PlaneGeometry> {
         use paper_fold::{LineSpec, Orientation, Shape, Up, shape};
         let middle = self.packet.facets()[0].packet_outline().centroid();
         let flat = Shape {
@@ -401,7 +413,7 @@ impl Folded {
 }
 
 /// Every program of the fold corpus and every preset that folds.
-fn corpus() -> Vec<Folded> {
+pub(super) fn corpus() -> Vec<Folded> {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold");
     let files = std::fs::read_dir(folder.join("tests/corpus"))
         .expect("the corpus folder")
@@ -683,7 +695,15 @@ fn a_symmetric_plane_gives_a_symmetric_mesh() {
                     let there = (0..3).map(|i| normal(&triangle[i]) * w[i]).sum::<DVec3>().normalize_or_zero();
                     at.distance(image) < APART && there.distance(image_normal) < 1e-2
                 });
-                assert!(partner, "{}: no mesh at the mirror image of {vertex:?}", folded.name);
+                let nearest = grid
+                    .near(image)
+                    .map(|triangle| {
+                        let corners = [0, 1, 2].map(|i| position(&triangle[i]));
+                        let w = closest_on_triangle(image, corners);
+                        (corners[0] * w[0] + corners[1] * w[1] + corners[2] * w[2]).distance(image)
+                    })
+                    .fold(f64::MAX, f64::min);
+                assert!(partner, "{}: no mesh at the mirror image of {vertex:?}, nearest {nearest}", folded.name);
             }
             symmetric.push(folded.name.clone());
         }
@@ -776,3 +796,206 @@ fn a_sheet_of_another_size_keeps_its_faces_inside_its_outline() {
         assert!((-1e-7..=0.1 + 1e-7).contains(&p.x) && (-1e-7..=0.1 + 1e-7).contains(&p.z));
     }
 }
+
+/// A preset as the app shows it: folded and shaped.
+fn preset_geometry(preset: paper_fold::Preset) -> PlaneGeometry {
+    paper_fold::build(&preset.program()).expect("every preset builds")
+}
+
+/// The two walls of a plane's keel: the outermost panels of the upright
+/// stack around the plane of symmetry (`z = 0`), the one at `-z` first.
+/// `None` for a plane without a keel.
+pub(super) fn keel_walls(geometry: &PlaneGeometry) -> Option<(usize, usize)> {
+    use super::stack::stacks;
+    let stacking = Stacking::analyse(geometry, shown_as_in_the_app());
+    let panels = geometry.panels();
+    let found = stacks(panels, |index| stacking.panels[index].links());
+    let keel = found.into_iter().filter(|members| members.len() >= 2).find(|members| {
+        let upright = members.iter().all(|&i| panels[i].normal().z.abs() > 0.999);
+        let z = |i: usize| panels[i].outline()[0].z;
+        upright && members.iter().any(|&i| z(i) < 0.0) && members.iter().any(|&i| z(i) > 0.0)
+    })?;
+    let z = |i: &&usize| panels[**i].outline()[0].z;
+    let low = *keel.iter().min_by(|a, b| z(a).total_cmp(&z(b)))?;
+    let high = *keel.iter().max_by(|a, b| z(a).total_cmp(&z(b)))?;
+    Some((low, high))
+}
+
+/// Where a line along `z` through `(x, y)` meets the faces of panel
+/// `panel` of the mesh: the `z` of each crossing.
+fn crossings_along_z(mesh: &PaperMesh, panel: usize, (x, y): (f64, f64)) -> Vec<f64> {
+    let moved = mesh.moved_vertices();
+    let mut hits = Vec::new();
+    for (triangle, kept) in moved.chunks_exact(3).zip(mesh.vertices.chunks_exact(3)) {
+        if kept[0].panel as usize != panel || !kept.iter().all(is_face) {
+            continue;
+        }
+        let [a, b, c] = [0, 1, 2].map(|i| position(&triangle[i]));
+        let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+        if area.abs() < 1e-14 {
+            continue;
+        }
+        let wb = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / area;
+        let wc = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / area;
+        if wb >= 0.0 && wc >= 0.0 && wb + wc <= 1.0 {
+            hits.push(a.z + (b.z - a.z) * wb + (c.z - a.z) * wc);
+        }
+    }
+    hits
+}
+
+/// The widest gap between neighbouring layers of a keel, from one wall's
+/// inner face to the other's, drawn with `exaggeration`: at points 2 mm
+/// apart on both walls, half a millimetre from where any layer of the keel
+/// ends, and outside the band beside the creases of its layers, where they
+/// keep their joints. With the number of points measured. `None` for a
+/// plane without a keel.
+pub(super) fn keel_gap(geometry: &PlaneGeometry, exaggeration: Exaggeration) -> Option<(f64, usize)> {
+    let (low, high) = keel_walls(geometry)?;
+    let panels = geometry.panels();
+    let mesh = PaperMesh::build(geometry, exaggeration);
+    let stacking = Stacking::analyse(geometry, exaggeration);
+    let band = Shown::new(geometry.paper().thickness.metres(), exaggeration).band();
+    let flat = |panel: &Panel| -> Vec<DVec2> { panel.outline().iter().map(|p| DVec2::new(p.x, p.y)).collect() };
+    let polygon = |panel: &Panel| ConvexPolygon::new(flat(panel)).ok();
+    let (wall, other) = (polygon(&panels[low])?, polygon(&panels[high])?);
+    // The other layers of the keel, and the walls' creases.
+    let mut members: Vec<usize> =
+        stacking.panels[low].covers.iter().chain(&stacking.panels[high].covers).map(|cover| cover.panel).collect();
+    members.extend([low, high]);
+    members.sort_unstable();
+    members.dedup();
+    let inner: Vec<ConvexPolygon> =
+        members.iter().filter(|&&i| i != low && i != high).filter_map(|&i| polygon(&panels[i])).collect();
+    let creases: Vec<(DVec2, DVec2)> = members
+        .iter()
+        .flat_map(|&layer| stacking.panels[layer].matches.iter().flatten())
+        .map(|found| {
+            let outline = flat(&panels[found.a.panel]);
+            let (a, b) = (outline[found.a.edge], outline[(found.a.edge + 1) % outline.len()]);
+            (a.lerp(b, found.a.from), a.lerp(b, found.a.to))
+        })
+        .collect();
+    let clear = |point: DVec2| {
+        let within = |(a, b): (DVec2, DVec2), reach: f64| {
+            let along = b - a;
+            let share = ((point - a).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+            point.distance(a + along * share) < reach
+        };
+        let near_end = inner.iter().any(|layer| layer.edges().any(|edge| within(edge, 5e-4)));
+        let near_crease = creases.iter().any(|&crease| within(crease, band + 5e-4));
+        wall.contains(point) && other.contains(point) && !near_end && !near_crease
+    };
+    let (min, max) = wall.vertices().iter().fold((DVec2::MAX, DVec2::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+    let step = 0.002;
+    let mut widest: (f64, usize) = (0.0, 0);
+    let mut x = min.x + step / 2.0;
+    while x < max.x {
+        let mut y = min.y + step / 2.0;
+        while y < max.y {
+            if clear(DVec2::new(x, y)) {
+                // Each layer there, from its lower face to its upper one.
+                let mut layers: Vec<(f64, f64)> = members
+                    .iter()
+                    .map(|&panel| crossings_along_z(&mesh, panel, (x, y)))
+                    .filter(|hits| hits.len() >= 2)
+                    .map(|hits| hits.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &z| (lo.min(z), hi.max(z))))
+                    .collect();
+                layers.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let gap = layers.windows(2).map(|pair| pair[1].0 - pair[0].1).fold(0.0, f64::max);
+                widest = (widest.0.max(gap), widest.1 + 1);
+            }
+            y += step;
+        }
+        x += step;
+    }
+    Some(widest)
+}
+
+/// How far each fold between two stacks is drawn from the real fold grown
+/// by the exaggeration about its axis (D102): across the crease, the
+/// distance between the drawn ends of the two panels against `factor`
+/// times the real one. The largest over all creases between stacks, in
+/// metres.
+pub(super) fn fold_offset(geometry: &PlaneGeometry, exaggeration: Exaggeration) -> f64 {
+    use super::stack::{edge_middle, stacks};
+    let panels = geometry.panels();
+    let stacking = Stacking::analyse(geometry, exaggeration);
+    let lifts = lifts(panels, &stacking, geometry.paper().thickness.metres(), exaggeration);
+    let found = stacks(panels, |index| stacking.panels[index].links());
+    let mut stack_of = vec![0; panels.len()];
+    for (number, members) in found.iter().enumerate() {
+        members.iter().for_each(|&index| stack_of[index] = number);
+    }
+    stacking
+        .panels
+        .iter()
+        .flat_map(|stack| stack.matches.iter().flatten())
+        .filter(|found| stack_of[found.a.panel] != stack_of[found.b.panel])
+        .map(|found| {
+            let (p, q) = (&panels[found.a.panel], &panels[found.b.panel]);
+            let real = edge_middle(p, found.a) - edge_middle(q, found.b);
+            let drawn = real + lifts[found.a.panel] - lifts[found.b.panel];
+            let outline = p.outline();
+            let axis = (outline[(found.a.edge + 1) % outline.len()] - outline[found.a.edge]).normalize();
+            let off = drawn - real * exaggeration.factor();
+            (off - axis * axis.dot(off)).length()
+        })
+        .fold(0.0, f64::max)
+}
+
+/// The layers of every keel touch from wall to wall (D94): no gap between
+/// neighbouring layers, so the two walls touch where only they lie, drawn
+/// at the paper's real thickness and as the app draws it.
+#[test]
+fn the_layers_of_every_keel_touch_from_wall_to_wall() {
+    let mut keels = 0;
+    for preset in paper_fold::Preset::ALL {
+        let geometry = preset_geometry(preset);
+        for exaggeration in [Exaggeration::new(1.0).expect("a factor"), shown_as_in_the_app()] {
+            let Some((gap, measured)) = keel_gap(&geometry, exaggeration) else { continue };
+            keels += 1;
+            assert!(measured > 0, "{}: no point measured", preset.id());
+            assert!(gap < 1e-6, "{} at {}: layers of the keel lie {gap} apart", preset.id(), exaggeration.factor());
+        }
+    }
+    assert!(keels >= 8, "only {keels} keels measured");
+}
+
+/// Where a stack hangs on another at a crease, the drawn fold is the real
+/// fold grown by the exaggeration (D102): a wing meets the keel wall it is
+/// folded from without a lip and without reaching into it, at the nose and
+/// at the tail. Checked on every preset.
+#[test]
+fn every_fold_between_stacks_is_the_real_fold_grown() {
+    for preset in paper_fold::Preset::ALL {
+        let offset = fold_offset(&preset_geometry(preset), shown_as_in_the_app());
+        assert!(offset < 1e-5, "{}: a fold lies {:.3} mm off", preset.id(), offset * 1e3);
+    }
+}
+
+/// The plane of 24 random steps (1,242 panels) stays within the bounds of
+/// the breaking test of D94: at most twice the triangles and vertices of
+/// the mesh before steps and risers (828,912 and 2,516,328), and at most
+/// twice its time for the analysis and the mesh together (3.0 s in a
+/// release build on the build machine).
+#[test]
+#[ignore = "takes minutes in a test build; run with --release"]
+fn a_plane_of_many_steps_stays_within_the_bounds_of_its_breaking_test() {
+    use paper_fold::{Shape, shape};
+    let (steps, packet) = probe::random_packet(9, 30);
+    assert_eq!(steps, 24, "the generator still makes the same plane");
+    let geometry = shape(&packet, &Shape::default()).expect("the plane shapes");
+    assert_eq!(geometry.panels().len(), 1242);
+    let exaggeration = shown_as_in_the_app();
+    let start = std::time::Instant::now();
+    let stacking = Stacking::analyse(&geometry, exaggeration);
+    let mesh = PaperMesh::with_stacking(&geometry, exaggeration, &stacking);
+    let taken = start.elapsed();
+    let drawn = mesh.vertices.chunks_exact(3).filter(|triangle| !is_padding(triangle)).count();
+    assert!(drawn <= 2 * 828_912, "{drawn} triangles");
+    assert!(mesh.vertices.len() <= 2 * 2_516_328, "{} vertices", mesh.vertices.len());
+    assert!(taken.as_secs_f64() <= 2.0 * 3.02, "analysis and mesh took {taken:?}");
+}
+
+mod probe;

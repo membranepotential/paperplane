@@ -11,7 +11,7 @@ use super::flat::{Box2, PanelFrame};
 /// Parallel panels closer than this many paper thicknesses belong to one
 /// stack. A stack of 30 layers is already thick for a paper plane; separate
 /// parts of a plane lie farther apart.
-const STACK_REACH_LAYERS: f64 = 32.0;
+pub(super) const STACK_REACH_LAYERS: f64 = 32.0;
 
 /// How far a layer may tilt against the panel it lay on and still count as
 /// lying there. A plane that bends in flight tilts its loose layers against

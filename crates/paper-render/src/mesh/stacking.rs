@@ -14,9 +14,11 @@ use crate::Exaggeration;
 use super::covers::{CoverRef, all_covers};
 use super::creases::{CreaseMatch, crease_matches};
 use super::crevice::{ClosingFold, closing_folds};
-use super::faces::{FacePiece, pieces};
+use super::faces::{FacePiece, Seam, pieces};
 use super::flat::PanelFrame;
+use super::sag::{Sag, held_strip};
 use super::shown::Shown;
+use super::stack::{Hanging, Links, StackSpread, stacks};
 
 /// How the panels of a plane lie on each other and join at creases: the
 /// slow part of building the mesh, for a plane of a thousand panels a
@@ -42,9 +44,19 @@ pub(super) struct PanelStacking {
     /// worked out.
     pub(super) covers: Vec<CoverRef>,
     pub(super) pieces: Vec<FacePiece>,
+    /// The sides its pieces share, where it can step.
+    pub(super) seams: Vec<Seam>,
     pub(super) max_layers: u32,
     /// The folds that can close over its faces.
     pub(super) folds: Vec<ClosingFold>,
+    /// Where its paper sinks onto the layers under it.
+    pub(super) sag: Sag,
+}
+
+impl PanelStacking {
+    pub(super) fn links(&self) -> Links<'_> {
+        Links { covers: &self.covers, matches: &self.matches }
+    }
 }
 
 impl Stacking {
@@ -62,24 +74,53 @@ impl Stacking {
             matches[found.a.panel][found.a.edge].push(found);
         }
         let covers = all_covers(panels, &frames, thickness);
+        let references: Vec<Vec<CoverRef>> =
+            covers.iter().map(|list| list.iter().map(|cover| cover.reference.clone()).collect()).collect();
+        let stacks = stacks(panels, |index| Links { covers: &references[index], matches: &matches[index] });
+        let hanging = Hanging::new(panels, &stacks, |index| &matches[index]);
+        let mut spreads: Vec<Option<StackSpread>> = vec![None; panels.len()];
+        for (number, members) in stacks.iter().enumerate() {
+            let spread = StackSpread::of(panels, &stacks, &hanging, number, thickness, exaggeration);
+            members.iter().for_each(|&index| spreads[index] = Some(spread.clone()));
+        }
         let panels = panels
             .iter()
             .zip(kinds)
             .zip(matches)
-            .zip(covers)
+            .zip(covers.into_iter().zip(references))
+            .zip(spreads)
             .enumerate()
-            .map(|(index, (((panel, kinds), matches), covers))| {
+            .map(|(index, ((((panel, kinds), matches), (covers, references)), spread))| {
+                let frame = &frames[index];
                 let folds = closing_folds(panels, index, &kinds, &matches, thickness);
                 let overhangs: Vec<ConvexPolygon> =
-                    folds.iter().filter_map(|fold| frames[index].paper_polygon(panel, &fold.overhang)).collect();
+                    folds.iter().filter_map(|fold| frame.paper_polygon(panel, &fold.overhang)).collect();
+                let outline = panel.outline();
+                let corners: Vec<DVec2> = outline.iter().map(|&p| frame.flat(p)).collect();
+                let strips: Vec<ConvexPolygon> = matches
+                    .iter()
+                    .flatten()
+                    .filter_map(|found| held_strip(&corners, found.a.edge, (found.a.from, found.a.to), shown.band()))
+                    .collect();
+                let spread = spread.expect("every panel is in a stack");
+                let lying: Vec<(f64, ConvexPolygon)> = covers
+                    .iter()
+                    .map(|cover| (spread.height(&panels[cover.reference.panel]), cover.polygon.clone()))
+                    .collect();
+                let sag = Sag::new(panel, &spread, &lying, strips.clone(), &shown, thickness);
+                // A panel that steps is cut where its steps can be.
+                let cuts: Vec<ConvexPolygon> = if sag.sinks() { strips } else { Vec::new() };
+                let (pieces, seams) = pieces(panel, frame, &covers, shown.band(), &overhangs, &cuts);
                 PanelStacking {
                     paper: panel.paper_points().to_vec(),
-                    pieces: pieces(panel, &frames[index], &covers, shown.band(), &overhangs),
+                    pieces,
+                    seams,
                     kinds,
                     matches,
                     max_layers: 1 + covers.len() as u32,
-                    covers: covers.iter().map(|cover| cover.reference.clone()).collect(),
+                    covers: references,
                     folds,
+                    sag,
                 }
             })
             .collect();

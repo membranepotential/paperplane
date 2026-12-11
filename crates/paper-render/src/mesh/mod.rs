@@ -30,7 +30,9 @@ mod edges;
 mod faces;
 mod flat;
 mod pile;
+mod sag;
 mod shown;
+mod stack;
 mod stacking;
 mod vertex;
 
@@ -45,10 +47,10 @@ use crate::Exaggeration;
 use creases::CreaseMatch;
 use crevice::{CreviceSlots, SIDES, edge_bends};
 use edges::{EdgePiece, JOINT_VERTICES, gaps, joint, rim};
-use faces::{FaceShade, faces_of};
+use faces::{FaceShade, edge_steps, faces_of, piece_steps};
 use flat::PanelFrame;
 pub use pile::DrawnPile;
-use pile::{lifts, stack_reach};
+use pile::lifts;
 pub(crate) use shown::Shown;
 pub(crate) use stacking::Stacking;
 use vertex::{Corner, oriented};
@@ -192,8 +194,9 @@ impl PaperMesh {
             let first = vertices.len();
             let mut runs = Vec::new();
             let shade = FaceShade { bends: &bends, folds: &stack.folds, slots: &slots };
-            let reach = stack_reach(panels, &lifts, index, &stack.covers, &shown);
-            for (edge, side, triangles) in faces_of(panel, lifts[index], reach, &shade, &stack.pieces, &shown) {
+            let steps = piece_steps(panel, &stack.pieces, &stack.sag);
+            let pieces = (stack.pieces.as_slice(), stack.seams.as_slice());
+            for (edge, side, triangles) in faces_of(panel, lifts[index], &stack.sag, &shade, pieces, &steps, &shown) {
                 push_triangles(&mut vertices, &mut shading, triangles, index, &in_place);
                 runs.push(FaceRun { end: vertices.len(), edge, side });
             }
@@ -201,10 +204,15 @@ impl PaperMesh {
             for (edge, &kind) in stack.kinds.iter().enumerate() {
                 let mut covered: Vec<(f64, f64)> = stack.matches[edge].iter().map(|m| (m.a.from, m.a.to)).collect();
                 covered.sort_by(|x, y| x.0.total_cmp(&y.0));
+                let along = edge_steps(&stack.pieces, &steps, edge);
                 for (from, to) in gaps(&covered) {
-                    let piece = EdgePiece { panel, lift: lifts[index], edge, from, to };
-                    let triangles = rim(&piece, kind, &shown, stack.max_layers);
-                    push_triangles(&mut vertices, &mut shading, triangles, index, &in_place);
+                    // The rim follows the steps of the pieces along the edge.
+                    for (from, to, step) in rim_parts(from, to, &along) {
+                        let lift = lifts[index] + panel.normal() * step;
+                        let piece = EdgePiece { panel, lift, edge, from, to };
+                        let triangles = rim(&piece, kind, &shown, stack.max_layers);
+                        push_triangles(&mut vertices, &mut shading, triangles, index, &in_place);
+                    }
                 }
             }
             for found in stack.matches.iter().flatten().filter(|m| m.a.panel < m.b.panel) {
@@ -380,6 +388,32 @@ fn push_triangles(
         vertices.push(vertex);
         shading.push(shade);
     }
+}
+
+/// The parts of `from..to` along an edge, each with the step of the piece
+/// beside it: `along` are the parts the pieces touch, in order
+/// ([`edge_steps`]). Where no piece touches, the part takes no step;
+/// neighbouring parts with the same step are one.
+fn rim_parts(from: f64, to: f64, along: &[(f64, f64, f64)]) -> Vec<(f64, f64, f64)> {
+    let mut stops: Vec<f64> = along.iter().flat_map(|&(a, b, _)| [a, b]).filter(|&s| s > from && s < to).collect();
+    stops.extend([from, to]);
+    stops.sort_by(f64::total_cmp);
+    stops.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    stops
+        .windows(2)
+        .map(|part| {
+            let middle = (part[0] + part[1]) / 2.0;
+            let step = along.iter().find(|&&(a, b, _)| a <= middle && middle <= b).map_or(0.0, |&(_, _, step)| step);
+            (part[0], part[1], step)
+        })
+        .fold(Vec::new(), |mut parts: Vec<(f64, f64, f64)>, (from, to, step)| {
+            match parts.last_mut() {
+                // Parts that take the same step are one wall.
+                Some(last) if last.2 == step => last.1 = to,
+                _ => parts.push((from, to, step)),
+            }
+            parts
+        })
 }
 
 /// True for a triangle of [`PaperVertex::padding`].
