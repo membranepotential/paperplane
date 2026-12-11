@@ -1,0 +1,82 @@
+//! What the keys and the pointer ask of the Fold step in one frame. The
+//! Shape step reads them the same way.
+
+use egui::{Key, Modifiers, Ui};
+
+use crate::fold_stage::Way;
+use crate::fold_stage::gesture::PointerInput;
+use crate::screen::ViewInput;
+
+/// What the keys ask for in one frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Keys {
+    pub walk: Option<Way>,
+    pub cancel: bool,
+    pub commit: bool,
+}
+
+/// True if `key` went down with `modifiers` in this frame. A key that is
+/// held down repeats, and a repeat is no press: it would walk through all
+/// steps or undo everything. The key is taken from the frame's input, so
+/// that no widget acts on it as well.
+pub fn pressed_anew(input: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
+    let anew = input.events.iter().any(|event| {
+        matches!(event, egui::Event::Key { key: this, pressed: true, repeat: false, modifiers: held, .. }
+            if *this == key && held.matches_logically(modifiers))
+    });
+    input.consume_key(modifiers, key);
+    anew
+}
+
+impl Keys {
+    pub fn read(ui: &Ui) -> Keys {
+        // A control the player clicked or tabbed to keeps the keys: the
+        // arrows move a slider or the cursor in a field, Enter ends the
+        // field. Escape takes the focus away first (egui does), so the next
+        // Escape cancels the line.
+        if ui.memory(|memory| memory.focused().is_some()) {
+            return Keys::default();
+        }
+        ui.input_mut(|input| {
+            let mut pressed = |key: Key| pressed_anew(input, Modifiers::NONE, key);
+            let back = pressed(Key::ArrowLeft) | pressed(Key::ArrowUp);
+            let forward = pressed(Key::ArrowRight) | pressed(Key::ArrowDown);
+            let walk = match (back, forward) {
+                (true, false) => Some(Way::Back),
+                (false, true) => Some(Way::Forward),
+                _ => None,
+            };
+            Keys { walk, cancel: pressed(Key::Escape), commit: pressed(Key::Enter) }
+        })
+    }
+}
+
+/// What the pointer did on the 3D view in this frame.
+pub fn read_pointer(ui: &Ui, view: &ViewInput) -> PointerInput {
+    // Asked before `ui.input`: each of these reads egui's state itself.
+    let on_view = view.response.is_pointer_button_down_on();
+    let clicked = view.response.clicked();
+    let fingers = ui.ctx().multi_touch().map_or(0, |touch| touch.num_touches);
+    ui.input(|input| {
+        let pointer = &input.pointer;
+        // Two fingers move and zoom the view; they fold nothing.
+        let one_pointer = fingers < 2;
+        // A pointer that leaves the window while it is down, a touch the
+        // system takes away and a window that loses the keyboard end the
+        // drag without a line: the player did not let go on purpose.
+        let lost = input.events.iter().any(|event| match event {
+            egui::Event::PointerGone => pointer.primary_down(),
+            egui::Event::WindowFocused(focused) => !focused,
+            egui::Event::Touch { phase, .. } => *phase == egui::TouchPhase::Cancel,
+            _ => false,
+        });
+        PointerInput {
+            pressed: pointer
+                .interact_pos()
+                .filter(|_| one_pointer && pointer.primary_pressed() && (on_view || clicked)),
+            held: pointer.interact_pos().filter(|_| one_pointer && on_view && pointer.primary_down()),
+            released: pointer.primary_released(),
+            cancelled: lost || !one_pointer,
+        }
+    })
+}
