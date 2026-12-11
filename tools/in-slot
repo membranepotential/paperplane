@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Runs one command in a build slot, for a shell that may not source files:
+#
+#   tools/in-slot 2 cargo test -p paper-fold
+#   tools/in-slot main tools/check
+#
+# It is `. tools/agent-env <slot>` followed by the command; see that file for
+# what a build slot is and what it sets.
+slot="${1:-}"
+shift || true
+. "$(dirname "$0")/agent-env" "$slot" || exit 2
+if [ $# -eq 0 ]; then
+  echo "usage: tools/in-slot <1 to 8 | main> COMMAND..." >&2
+  exit 2
+fi
+exec "$@"

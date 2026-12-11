@@ -26,6 +26,8 @@ A build slot is one of eight fixed build folders, `target/slot-1` to `target/slo
 . tools/agent-env 3 && cargo test -p paper-fold
 ```
 
+An agent whose shell may not source a file runs `tools/in-slot 3 cargo test -p paper-fold` instead; it does the same.
+
 `tools/agent-env` sets the build folder, the two ports of the browser tests, the shared pool, sccache and private folders for the program's saved planes and session logs. Its header explains each variable. The main checkout uses `. tools/agent-env main`.
 
 - The folder paths are fixed on purpose. sccache finds a dependency in its cache only when the build folder has the same path as before (measured: 25 s instead of 55 s for `paper-fold` with a warm cache; a different path gave hits for half of the crates only).

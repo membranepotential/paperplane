@@ -42,7 +42,7 @@ Several builds at the same time share the machine through three small tools:
 | Tool | Job |
 |---|---|
 | `tools/build-slots` | Holds one pool of build slots (a GNU make jobserver) for all cargo builds, so that five builds together run about as many compilers as one |
-| `. tools/agent-env <1 to 8 \| main>` | Sets a checkout's build folder (`target/slot-N`), its ports for the browser tests, the pool, sccache, and private folders for saved planes and session logs. Source it at the start of every shell command that builds |
+| `. tools/agent-env <1 to 8 \| main>` | Sets a checkout's build folder (`target/slot-N`), its ports for the browser tests, the pool, sccache, and private folders for saved planes and session logs. Source it at the start of every shell command that builds, or run the command through `tools/in-slot <slot> COMMAND` |
 | `tools/check` | The checks above |
 | `mise.toml` | The tools beside the compiler (trunk, cargo-deny, node, pnpm, wgsl-analyzer), each at one version. `mise install` gets them; `tools/agent-env` puts them on the `PATH` |
 
