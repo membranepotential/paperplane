@@ -11,6 +11,19 @@
 // Source step 5 tucks the side edges under the diamond (D43). The mini-wings
 // of source step 8 are left out: they are a fold of the diamond that the
 // source shows only in a photo.
+//
+// In the flight model (stiff paper, 2026-12-11) this plane does not glide,
+// so it is no preset. The wing is widest at the corners of the diamond, 27 %
+// of the length behind the nose, and narrows towards the tail, so the lift
+// of small angles acts at 26 % of the length; the centre of mass lies at
+// 45 %. The plane balances only at 29°, close to its stall, and sinks at
+// 2.3 m/s on a path 30° steep. Thrown at 3 to 20 m/s it stalls, loops or
+// comes back over the thrower and lands 3.5 m away at most. No hand shaping
+// mends this: a dihedral of up to 45°, drooped wings, an opened keel, the
+// front corners bent up or down, and the rear edge bent up or down by up to
+// 30° all leave the balance between 19° and 34°. By the polar, the centre of
+// mass would have to lie 25 to 30 mm further forward for the plane to
+// balance at 5° to 7° as the gliding presets do.
 (
     paper: (
         size: (width: 0.21, height: 0.297),
