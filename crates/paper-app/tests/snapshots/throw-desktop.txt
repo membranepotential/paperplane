@@ -6,10 +6,10 @@ control step-throw at 688.0 8.0 96.0x32.0
 control app-menu at 1149.8 8.0 118.2x32.0
 control throw-bends at 148.9 68.0 119.1x32.0
 control throw-exact at 20.0 108.0 121.3x32.0
-control balance at 20.0 423.0 248.0x96.0
-control balance-glide-lift at 125.0 461.5 1.0x10.0
-control balance-lift at 131.0 461.5 1.0x26.0
-control balance-mass at 138.2 460.5 2.0x2.0
+control balance at 20.0 447.0 248.0x96.0
+control balance-glide-lift at 125.0 485.5 1.0x10.0
+control balance-lift at 131.0 485.5 1.0x26.0
+control balance-mass at 138.2 484.5 2.0x2.0
 control flight-record at 1012.0 95.0 248.0x168.0
 control throw-series at 12.0 762.0 135.8x32.0
 text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
@@ -26,18 +26,19 @@ text "10°" at 268.0 228.0 size 13 Monospace colour #1f2a2eff
 text "Direction" at 20.0 268.0 size 13 Proportional colour #5e6a6bff
 text "straight" at 268.0 268.0 size 13 Monospace colour #1f2a2eff
 text "Yellow: it glides when thrown at 6.0 to 8.7 m/s. Above 31.9 m/s it rears up or loops." at 20.0 300.0 size 13 Proportional colour #5e6a6bff
-text "A small error of the release dies down." at 20.0 356.0 size 13 Proportional colour #5e6a6bff
-text "Balance" at 20.0 396.0 size 16 B612 Bold colour #1f2a2eff
-text "tail" at 35.3 444.5 size 11 Proportional colour #5e6a6bff
-text "nose" at 231.9 444.5 size 11 Proportional colour #5e6a6bff
-text "lift in the glide" at 44.7 473.5 size 11 Proportional colour #5e6a6bff
-text "lift at small angles" at 81.9 489.5 size 11 Proportional colour #5e6a6bff
-text "centre of mass" at 100.3 426.5 size 11 Proportional colour #5e6a6bff
-text "Balanced: should glide" at 20.0 527.0 size 13 B612 Bold colour #1f2a2eff
-text "Balances at" at 20.0 559.0 size 13 Proportional colour #5e6a6bff
-text "5°" at 268.0 559.0 size 13 Proportional colour #1f2a2eff
-text "Glides at" at 20.0 599.0 size 13 Proportional colour #5e6a6bff
-text "6.9 m/s, 22° down" at 268.0 599.0 size 13 Proportional colour #1f2a2eff
+text "Looking for the speed it can fold up at." at 20.0 356.0 size 13 Proportional colour #5e6a6bff
+text "A small error of the release dies down." at 20.0 380.0 size 13 Proportional colour #5e6a6bff
+text "Balance" at 20.0 420.0 size 16 B612 Bold colour #1f2a2eff
+text "tail" at 35.3 468.5 size 11 Proportional colour #5e6a6bff
+text "nose" at 231.9 468.5 size 11 Proportional colour #5e6a6bff
+text "lift in the glide" at 44.7 497.5 size 11 Proportional colour #5e6a6bff
+text "lift at small angles" at 81.9 513.5 size 11 Proportional colour #5e6a6bff
+text "centre of mass" at 100.3 450.5 size 11 Proportional colour #5e6a6bff
+text "Balanced: should glide" at 20.0 551.0 size 13 B612 Bold colour #1f2a2eff
+text "Balances at" at 20.0 583.0 size 13 Proportional colour #5e6a6bff
+text "5°" at 268.0 583.0 size 13 Proportional colour #1f2a2eff
+text "Glides at" at 20.0 623.0 size 13 Proportional colour #5e6a6bff
+text "6.9 m/s, 22° down" at 268.0 623.0 size 13 Proportional colour #1f2a2eff
 text "Flight" at 1012.0 68.0 size 16 B612 Bold colour #1f2a2eff
 text "distance, to 10 m" at 1163.3 246.0 size 11 Proportional colour #5e6a6bff
 text "height, to 5 m" at 1016.0 99.0 size 11 Proportional colour #5e6a6bff

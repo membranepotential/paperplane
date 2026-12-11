@@ -44,13 +44,16 @@ const ERRORS: [Option<Side>; 3] = [None, Some(Side::Right), Some(Side::Left)];
 pub(super) const WATCH: f64 = 2.5;
 
 /// Physics steps the scan runs in a frame without a flight, so that its
-/// share of a frame is about 4 ms (D77): natively a step of a test throw
-/// costs 25 to 47 µs on a quiet machine, so 100 steps cost 2.5 to 4.7 ms;
-/// the browser computes a step about six times slower. A frame that starts
-/// a test throw does only that (`Stepper::new`, 1 to 6 ms natively). Like a
-/// series, the scan is worked out in frames, never on a thread: a session
-/// then replays to the same states (D64).
-pub const FOLD_SEARCH_STEPS_PER_FRAME: usize = if cfg!(target_arch = "wasm32") { 25 } else { 100 };
+/// share of a frame is about 4 ms natively (D77): a step of a test throw
+/// costs 25 to 47 µs on a quiet machine, so 100 steps cost 2.5 to 4.7 ms.
+/// The browser computes a step about six times slower, but fewer steps
+/// there stretch the scan past what a slow device can wait: with 25, the
+/// three test throws of a plane that holds took 600 frames, over 80 s in
+/// software rendering. A frame that starts a test throw does only that
+/// (`Stepper::new`, 1 to 6 ms natively). Like a series, the scan is worked
+/// out in frames, never on a thread: a session then replays to the same
+/// states (D64).
+pub const FOLD_SEARCH_STEPS_PER_FRAME: usize = 100;
 
 /// The most test throws one scan can make: three at the top and three at
 /// each speed of the slider, for each speed is tried at most once.
