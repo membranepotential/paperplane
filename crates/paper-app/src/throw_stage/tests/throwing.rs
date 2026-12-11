@@ -214,6 +214,7 @@ fn two_gentle_throws_at_the_same_aim_differ_slightly_and_exact_throws_do_not() {
     // "Throw again" puts the plane back into the hand, and the same tap
     // throws the same aim with the same strength once more.
     player.app.click("throw-again").expect("the card offers it");
+    player.settle();
     player.app.tap_lasting("view", 0.0).expect("the view is there");
     let second = player.flying().flight.thrown();
     assert_eq!(first.speed, second.speed);
@@ -405,6 +406,8 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     player.press(aim);
     player.release(aim);
     assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. })), "the plane is in the hand");
+    // A moment later: the second click of a double click charges nothing (D92).
+    player.settle();
     player.press(aim);
     player.app.advance(FRAME);
     assert!(charging(&player), "a press on the hall charges the next throw");

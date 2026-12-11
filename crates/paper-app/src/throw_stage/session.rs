@@ -14,13 +14,13 @@ use super::controls::Controls;
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME};
 use super::panels::Command;
 use super::phase::{
-    Aiming, Card, Charging, Flying, Hand, Landed, Phase, Replay, Series, SeriesDone, SeriesThrow, SetThrow,
+    Aiming, Card, Charging, Face, Flying, Hand, Landed, Phase, Replay, Series, SeriesDone, SeriesThrow, SetThrow,
     ThrowOrigin, Trigger, Waiting,
 };
 use super::settings::{Charge, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
 use super::{
-    LANDED_GUARD, SERIES_LINE_POINTS, SERIES_THROWS, SETTLE, SKIP_GUARD, SLOW_MOTION, ThrowState, ThrowTab, aspect,
-    hud, mark_angles, panels, record, release_point, series_budget,
+    SERIES_LINE_POINTS, SERIES_THROWS, SETTLE, SLOW_MOTION, SWAP_GUARD, ThrowState, ThrowTab, aspect, hud, mark_angles,
+    panels, record, release_point, series_budget,
 };
 use crate::plane::FlightReady;
 use crate::screen::{Pointer, Request, ScreenFrame, ScreenOutput};
@@ -51,6 +51,11 @@ pub(super) struct Session {
     pub(super) series_steps: usize,
     /// A frame of this visit has been shown.
     pub(super) shown: bool,
+    /// Seconds since the screen became another ([`Face`]).
+    pub(super) changed_for: f64,
+    /// A button of the pointer is down that was down, or went down, while
+    /// the screen took no press.
+    pub(super) held: bool,
 }
 
 /// Who places the camera.
@@ -111,6 +116,28 @@ impl Session {
             settle: 0.0,
             series_steps: FAST_STEPS_PER_FRAME,
             shown: false,
+            // Nothing stood on the screen before its first frame.
+            changed_for: f64::INFINITY,
+            held: false,
+        }
+    }
+
+    /// Whether the view and the controls of the phase take a press now
+    /// (D92, review R21). They do not for [`SWAP_GUARD`] seconds after the
+    /// screen became another, and not before a button of the pointer that
+    /// was down in that time is up: such a press was meant for what stood
+    /// under the pointer before. A double click on "Skip to the end" started
+    /// a series, one on "Back to the result" left the Throw step, and one on
+    /// "Throw again" threw.
+    pub(super) fn takes_presses(&self) -> bool {
+        self.changed_for >= SWAP_GUARD && !self.held
+    }
+
+    /// Starts the moment without presses if the screen is no longer
+    /// `before`.
+    fn note_change(&mut self, before: Face) {
+        if self.phase.face() != before {
+            self.changed_for = 0.0;
         }
     }
 
@@ -124,10 +151,19 @@ impl Session {
         let metrics = widgets::metrics(ui);
         let controls = Controls::read(ui, frame);
         let on_screen = frame.view.projection.camera;
-        self.advance(state, &controls, frame.dt, &on_screen, metrics);
+        self.changed_for += frame.dt;
+        let before = self.phase.face();
+        let on_view = if self.takes_presses() { controls } else { controls.without_presses() };
+        self.advance(state, &on_view, frame.dt, &on_screen, metrics);
+        self.note_change(before);
+        let before = self.phase.face();
         let shown = panels::show(ui, frame, self, state, metrics.touch);
         self.card = shown.card;
         let request = shown.command.and_then(|command| self.obey(command, state, &on_screen));
+        self.note_change(before);
+        // Set after the frame, so the frame of the release is still without
+        // presses: a release is no click on what the press did not see.
+        self.held = controls.down && !self.takes_presses();
 
         if let Phase::Aiming(Aiming { hand: Hand::Charging(charging), .. }) = &self.phase {
             let hand = frame.view.to_screen(release_point()).unwrap_or(frame.view.rect.center());
@@ -195,15 +231,14 @@ impl Session {
             Phase::Flying(flying) => self.flying(flying, state, controls, dt),
             Phase::Landed(mut landed) => {
                 landed.shown_for += dt;
-                let rested = landed.shown_for >= LANDED_GUARD;
-                match self.next_throw(state, controls, rested, landed.origin.set(), on_screen) {
+                match self.next_throw(state, controls, landed.origin.set(), on_screen) {
                     Some(next) => next,
                     None => Phase::Landed(landed),
                 }
             }
             Phase::Replay(replay) => self.replay(replay, controls, dt),
             Phase::Series(series) => self.series(series, state, dt),
-            Phase::SeriesDone(done) => match self.next_throw(state, controls, true, done.set, on_screen) {
+            Phase::SeriesDone(done) => match self.next_throw(state, controls, done.set, on_screen) {
                 Some(next) => next,
                 None => Phase::SeriesDone(done),
             },
@@ -221,8 +256,7 @@ impl Session {
             (Command::Follow, phase) => {
                 self.look = Look::Staged;
                 // It flies back to the plane from the player's view.
-                let follows = matches!(phase, Phase::Flying(_) | Phase::Landed(_) | Phase::Replay(_));
-                self.chase = follows.then(|| Follow::from(on_screen));
+                self.chase = phase.follows_a_plane().then(|| Follow::from(on_screen));
                 phase
             }
             // "Throw" while a plane flies does what the space key does then:
@@ -380,7 +414,7 @@ impl Session {
                 self.look = Look::Staged;
                 self.chase = Some(Follow::from(on_screen));
                 self.cut = false;
-                Phase::Flying(Flying { flight, origin, pace: Pace::RealTime, shown_for: 0.0 })
+                Phase::Flying(Flying { flight, origin, pace: Pace::RealTime })
             }
             Some(Err(error)) => {
                 self.back_to_hand();
@@ -540,8 +574,7 @@ impl Session {
     }
 
     pub(super) fn flying(&mut self, mut flying: Flying, state: &mut ThrowState, controls: &Controls, dt: f64) -> Phase {
-        flying.shown_for += dt;
-        if (controls.clicked && flying.shown_for >= SKIP_GUARD) || controls.space.pressed {
+        if controls.clicked || controls.space.pressed {
             flying.pace = Pace::Fast;
         }
         // A skipped flight jumps a fifth of a second per frame: the camera
@@ -571,13 +604,13 @@ impl Session {
     /// - the space key throws: at once with exact values, and by aim and
     ///   hold it starts to charge.
     ///
-    /// `rested` is false just after a landing, when a click is still the
-    /// player's last click on the flight. `last` is the throw of the result.
+    /// Just after a landing a click is still the player's last click on the
+    /// flight: the view takes none then ([`Session::takes_presses`]). `last`
+    /// is the throw of the result.
     pub(super) fn next_throw(
         &mut self,
         state: &mut ThrowState,
         controls: &Controls,
-        rested: bool,
         last: SetThrow,
         on_screen: &Camera,
     ) -> Option<Phase> {
@@ -592,7 +625,7 @@ impl Session {
                 }
             });
         }
-        (controls.clicked && rested).then(|| {
+        controls.clicked.then(|| {
             self.back_to_hand();
             Phase::in_hand(last)
         })
@@ -672,7 +705,8 @@ impl Session {
             Phase::Replay(replay) => replay.playing,
             Phase::Landed(_) | Phase::SeriesDone(_) => false,
         };
-        moving || self.settle > 0.0
+        // The controls of the phase turn on again without any input.
+        moving || self.settle > 0.0 || self.changed_for < SWAP_GUARD
     }
 }
 

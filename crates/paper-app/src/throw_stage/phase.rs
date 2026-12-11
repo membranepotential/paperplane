@@ -36,7 +36,42 @@ impl Default for Phase {
     }
 }
 
+/// What stands on the screen as far as a press goes: the phase, and
+/// whether the result's card shows. When it becomes another, the control
+/// under the pointer may be gone and another may stand in its place, so the
+/// screen takes no press for a moment (`Session::takes_presses`, D92).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Face {
+    Hand,
+    Flying,
+    Result(Card),
+    Replay,
+    Series,
+    SeriesDone,
+}
+
 impl Phase {
+    pub(super) fn face(&self) -> Face {
+        match self {
+            Phase::Aiming(_) => Face::Hand,
+            Phase::Flying(_) => Face::Flying,
+            Phase::Landed(landed) => Face::Result(landed.card),
+            Phase::Replay(_) => Face::Replay,
+            Phase::Series(_) => Face::Series,
+            Phase::SeriesDone(_) => Face::SeriesDone,
+        }
+    }
+
+    /// Whether the screen's camera follows a plane: in flight, after a
+    /// landing and in the replay. Otherwise it stands still, on the hand or
+    /// on the throws of a series.
+    pub(super) fn follows_a_plane(&self) -> bool {
+        match self {
+            Phase::Flying(_) | Phase::Landed(_) | Phase::Replay(_) => true,
+            Phase::Aiming(_) | Phase::Series(_) | Phase::SeriesDone(_) => false,
+        }
+    }
+
     /// The plane in the open hand, after the throw `last` if one was made.
     pub(super) fn in_hand(last: Option<SetThrow>) -> Phase {
         Phase::Aiming(Aiming { last, ..Aiming::default() })
@@ -193,8 +228,6 @@ pub(super) struct Flying {
     pub(super) flight: Flight,
     pub(super) origin: ThrowOrigin,
     pub(super) pace: Pace,
-    /// Seconds the flight has been on screen.
-    pub(super) shown_for: f64,
 }
 
 /// Whether the result card is on the view.

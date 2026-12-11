@@ -20,6 +20,8 @@ pub(super) struct Controls {
     pub(super) pointer: Option<Pos2>,
     /// The main button or a finger is down, and went down on the view.
     pub(super) held: bool,
+    /// A button of the pointer or a finger is down, anywhere.
+    pub(super) down: bool,
     /// The main button or a finger came up in this frame.
     pub(super) released: bool,
     /// Escape, the right mouse button, a touch the system took away, or a
@@ -90,6 +92,13 @@ pub(super) struct KeyHold {
 }
 
 impl Controls {
+    /// These controls without what a press on the view starts: the press
+    /// and the click. For the moment in which the screen takes no press
+    /// (`Session::takes_presses`).
+    pub(super) fn without_presses(self) -> Controls {
+        Controls { pressed: None, clicked: false, ..self }
+    }
+
     pub(super) fn read(ui: &Ui, frame: &ScreenFrame<'_, ThrowTab>) -> Controls {
         let response = &frame.view.response;
         // Asked before `ui.input`: each of these reads egui's state itself.
@@ -130,6 +139,7 @@ impl Controls {
                 pressed: pointer.interact_pos().filter(|_| pointer.primary_pressed() && (on_view || clicked)),
                 pointer: pointer.interact_pos(),
                 held: on_view && pointer.primary_down(),
+                down: pointer.any_down(),
                 released: pointer.primary_released(),
                 cancelled: input.key_pressed(Key::Escape)
                     || pointer.button_pressed(PointerButton::Secondary)

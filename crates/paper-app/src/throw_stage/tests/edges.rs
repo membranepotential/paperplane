@@ -95,6 +95,7 @@ fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
     assert!(matches!(refused(&player), Some(SimulationError::StartsOutsideHall { obstacle: Obstacle::Roof, .. })));
     player.app.advance(FRAME);
     assert!(player.app.scene().is_some_and(|scene| scene.paper.is_some()), "the plane is drawn level");
+    player.settle();
     player.app.click("throw-series").expect("the tool row offers it");
     assert!(refused(&player).is_some(), "a series that cannot start says why too");
     player.app.click("throw-exact").expect("the switch is there");
@@ -332,8 +333,9 @@ fn a_flight_that_never_lands_is_stopped_at_the_cut_off() {
     let distance = landed.flown.report().numbers.distance;
     assert!(player.app.shows_text(&Unit::Metres.format(distance)), "and how far it had come");
     player.app.click("replay").expect("a stopped flight can be replayed");
-    player.app.advance(0.2);
+    player.settle();
     player.app.click("replay-close").expect("the replay can be closed");
+    player.settle();
     player.app.click("throw-again").expect("and thrown again");
 }
 

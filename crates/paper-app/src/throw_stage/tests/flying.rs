@@ -14,7 +14,7 @@ use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, REAL_FROM, RELEASE_
 use crate::throw_stage::panels::step_to_change_in;
 use crate::throw_stage::phase::{Aiming, Hand, Phase, SetThrow};
 use crate::throw_stage::settings::{ThrowMode, scatter};
-use crate::throw_stage::{MOST_SERIES_STEPS, SERIES_THROWS, SLOW_MOTION, ToldPhase, series_budget, text};
+use crate::throw_stage::{MOST_SERIES_STEPS, SERIES_THROWS, SLOW_MOTION, SWAP_GUARD, ToldPhase, series_budget, text};
 use crate::ui::widgets::Unit;
 
 /// The replay on screen.
@@ -88,14 +88,14 @@ fn the_player_can_turn_the_view_of_a_flight_and_come_back() {
     let mut player = Player::desktop();
     long_throw(&mut player);
     player.app.advance(0.8);
-    assert!(!player.app.is_visible("camera-follow"), "nothing to come back from yet");
+    assert!(!player.offers_the_way_back(), "nothing to come back from yet");
     let followed = player.app.camera().expect("a frame was drawn");
 
     // A drag turns the view around the plane.
     let (from, to) = (player.in_view(0.5, 0.5), player.in_view(0.7, 0.4));
     player.app.drag(from, to);
     player.app.advance(FRAME);
-    assert!(player.app.is_visible("camera-follow"), "the tool row offers the way back");
+    assert!(player.offers_the_way_back(), "the tool row offers the way back");
     let flying = player.flying();
     assert_eq!(flying.pace, Pace::RealTime, "a drag is no click: the flight goes on");
     let plane = flying.flight.state().position;
@@ -111,7 +111,7 @@ fn the_player_can_turn_the_view_of_a_flight_and_come_back() {
 
     player.app.click("camera-follow").expect("the button is there");
     player.app.advance(FRAME);
-    assert!(!player.app.is_visible("camera-follow"));
+    assert!(!player.offers_the_way_back());
     let back = player.app.camera().expect("a frame was drawn");
     assert!(back.eye.distance(moved.eye) < 1.5, "the camera flies back from the player's view, without a cut");
 }
@@ -277,7 +277,9 @@ fn throw_during_a_flight_skips_it_to_the_record_in_every_layout() {
             .app
             .click("throw")
             .unwrap_or_else(|error| panic!("{name}: the exact values have their button: {error:?}"));
-        player.app.advance(0.3);
+        // A moment later: right after the throw the button takes no press,
+        // so that a double click on it does not skip the flight (D92).
+        player.settle();
         assert_eq!(player.flying().pace, Pace::RealTime, "{name}: the flight is shown");
         let button = player.app.control("throw").unwrap_or_else(|| panic!("{name}: Throw is in reach in a flight"));
         assert!(button.enabled, "{name}: and can be pressed");
@@ -357,6 +359,7 @@ fn a_slow_frame_of_a_replay_shows_no_more_than_a_slow_frame_of_a_flight() {
     let flown = player.glide(3.0);
     player.show_landed(flown);
     player.app.click("replay").expect("the card offers it");
+    player.settle();
     player.app.click("replay-slow").expect("real time");
     let before = replay(&player).time;
     player.app.pause(0.5);
@@ -434,12 +437,15 @@ fn the_replay_s_camera_stays_with_the_plane_after_a_pause_a_change_of_pace_and_a
     player.app.key(Key::Space);
     stays_near(watched(&mut player, until), SLOW_MOTION * HARD_THROW, "paused and played again");
 
+    // As early as the switch takes a press (D92).
     replay_again(&mut player);
+    player.app.advance(SWAP_GUARD + FRAME);
     player.app.click("replay-slow").expect("the replay offers real time");
-    assert!(!replay(&player).slow && replay(&player).time < 0.1, "real time from the start");
+    assert!(!replay(&player).slow && replay(&player).time < 0.15, "real time from the start");
     stays_near(watched(&mut player, until), (1.0 - SLOW_MOTION) * HARD_THROW, "slow motion off at the start");
 
     replay_again(&mut player);
+    player.app.advance(SWAP_GUARD + FRAME);
     let slider = player.app.control("replay-time").expect("the timeline has its slider").rect;
     player.app.drag(slider.center(), slider.left_center() + egui::vec2(0.08 * slider.width(), 0.0));
     let moment = replay(&player).time;
@@ -503,9 +509,11 @@ fn a_series_shows_its_progress_and_can_be_stopped() {
     let mut player = Player::desktop();
     player.app.click("throw-series").expect("the tool row offers it");
     // Slow frames: each computes the least a frame of a series does.
-    player.app.pause(0.05);
-    player.app.pause(0.05);
-    let Phase::Series(series) = player.phase() else { panic!("twenty throws take longer than three slow frames") };
+    // "Stop" takes a press once the series has run for a moment (D92).
+    for _ in 0..8 {
+        player.app.pause(0.05);
+    }
+    let Phase::Series(series) = player.phase() else { panic!("twenty throws take longer than nine slow frames") };
     assert!(player.app.shows_text(&text::progress(series.done.len(), SERIES_THROWS)), "the progress shows");
     assert!(!player.app.is_visible("throw-series"), "no second series beside the first");
     player.app.click("throw-series-stop").expect("the tool row offers it");
