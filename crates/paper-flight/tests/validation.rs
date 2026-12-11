@@ -128,7 +128,8 @@ fn without_wind_the_mechanical_energy_never_increases() {
         let trajectory = fly(&plane, throw, environment, 10.0);
         // The force of D103 is the one term that can put energy in (see the
         // doc, "Added mass"); its work over a step is the mean of its power
-        // at both ends times the step.
+        // at both ends times the step. A step may gain by that work; the
+        // energy itself never rises above its value at release.
         let rises = trajectory.samples.windows(2).map(|pair| {
             let [before, after] = [&pair[0], &pair[1]].map(|state| {
                 (energy(&model, &environment, state), power_of_the_turning_air(&model, &environment, state))
@@ -139,12 +140,15 @@ fn without_wind_the_mechanical_energy_never_increases() {
         let (largest_rise, largest_with_work) =
             rises.fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(a, b), (rise, raw)| (a.max(rise), b.max(raw)));
         let initial = energy(&model, &environment, &trajectory.samples[0]);
-        let (relative, with_work) = (largest_rise / initial, largest_with_work / initial);
+        let highest =
+            trajectory.samples.iter().map(|state| energy(&model, &environment, state)).fold(initial, f64::max);
+        let (relative, with_work, above) =
+            (largest_rise / initial, largest_with_work / initial, (highest - initial) / initial);
         eprintln!(
-            "energy, {name}: largest rise in one step {relative:.1e} of the initial energy, \
-             {with_work:.1e} with the work of the turning air"
+            "energy, {name}: largest rise in one step {relative:.1e} of the initial energy less the work of the \
+             turning air, {with_work:.1e} with it; highest above the initial energy {above:.1e}"
         );
-        assert!(relative < 1e-12);
+        assert!(relative < 1e-12 && above < 1e-12);
     }
 }
 

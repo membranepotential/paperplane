@@ -302,16 +302,17 @@ In words: every strip `s` with chord `c`, width `w` and normal `n` carries its a
 
 **Which modes are kept.** The lowest modes below 250 Hz, at most 8. A plane so stiff that no mode lies below 250 Hz has no shape coordinates and flies exactly as the stiff plane, through the same code. This is the limit of infinite stiffness. The cap also keeps the integrator honest: RK4 at 0.5 ms keeps a free swing stable up to 900 Hz, and at 88 Hz it shrinks the swing by 0.6 % per second and gets the frequency right within 0.005 % (computed from the amplification factor of RK4).
 
-**A check narrowed on 2026-12-11.** `one_mode_turns_the_wings_as_all_modes_do` (`src/flex/run.rs`) guards that the modes kept carry the bending: the first mode alone and all 8 modes fly the dart's hard throws alike. It held the distance within 10 % up to 25 m/s; it now holds it up to 20 m/s only, and the wing turn within 15 % at every speed as before. What moved the throw at 25 m/s is the force of the turning air ([D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)), not the renewal of the bent air at every step (D48):
+**Eight modes against sixteen.** `sixteen_modes_turn_the_parts_of_a_hard_throw_as_eight_do` (`src/flex/run.rs`) guards that the 8 modes of a flight carry the bending: the dart's hard throws turn their largest part alike with 8 modes and with 16, within 5 %. The unit tests have room for 16 shape coordinates; the program keeps 8, so a flight costs the same. Measured 2026-12-11, dart from 1.8 m, 10° upward, nose 5° above the path, loose layers:
 
-| Dart at 25 m/s, distance | One mode | 8 modes | Apart |
+| Speed | 8 modes: landing, largest part turn | 16 modes: landing, largest part turn | Turns apart |
 |---|---|---|---|
-| `main` before both | 14.5 m | 13.9 m | 4 % |
-| Renewal at every step alone | 14.5 m | 14.0 m | 4 % |
-| D103's force alone | 14.7 m | 13.2 m | 11 % |
-| Both (the program) | 14.7 m | 13.0 m | 13 % |
+| 20 m/s | 14.13 m, 19.9° | 14.29 m, 19.9° | 0.0 % |
+| 24.5 m/s | 5.27 m, 23.7° | 10.08 m, 23.9° | 0.8 % |
+| 25 m/s | 13.05 m, 24.1° | 15.94 m, 24.3° | 0.8 % |
+| 25.5 m/s | 14.22 m, 24.5° | 14.51 m, 24.8° | 1.2 % |
+| 27 m/s | 10.18 m, 25.5° | 8.68 m, 26.0° | 2.0 % |
 
-The wing turns still agree within 6 % (25.4° against 24.1°), so the modes still carry the bending; what differs is where a throw that climbs to 12 m lands, which flips with small changes (before the hinges were corrected the two landed at 11.7 and 11.8 m). A bound widened to fit 13 % would guard nothing, so the distance is held where it is steady. The check that D70 named, one mode against eight at 25 m/s on 8 mm, is therefore no longer asserted.
+The test holds 20, 25 and 27 m/s; the bound of 5 % is 2.5 times the largest gap. The rows at 24.5 and 25.5 m/s were flown once by hand. A hard throw's landing near 25 m/s swings by metres within 1 m/s of speed (5.3, 13.1 and 14.2 m with 8 modes at 24.5, 25 and 25.5 m/s): the plane climbs to 12 m, stalls and lands where the stall leaves it. So the landing says nothing about the modes, and no test holds it. The older check `one_mode_turns_the_wings_as_all_modes_do` still holds the first mode alone against all 8 on the wing turn within 15 % at every speed; it held the distance within 10 % up to 25 m/s until D103 and now only prints it (at 25 m/s 14.7 m against 13.0 m; on `main` before D103 14.5 m against 13.9 m).
 
 **Rejected.**
 
@@ -635,7 +636,7 @@ Reopen when: the two D46 checks are understood on 8 mm, or the owner's measureme
 
 - `six_modes_carry_the_turn_of_every_part_in_the_glide_of_every_preset`: `heavy_nosed` with glued layers, 6 modes turn its largest part by 5.94° where the full mesh turns it by 5.40°, 10.2 % against the bound of 10 %. The other 15 cases lie within 0.979 and 1.009.
 - `the_basic_thrown_at_fifteen_metres_per_second_folds_up` (D49): on 8 mm `the_basic` at 15 m/s lands after 2.95 m and 1.68 s instead of folding up, and at 10 m/s 3° off it lands at 6.8 m instead of folding up. No other throw of `table_of_folding_up` changes between folding up and not.
-- The second check named above, one mode against eight at 25 m/s, is no longer asserted on the distance since D103 ([D46](#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)); it was not measured on 8 mm.
+- The second check named above, one mode against eight at 25 m/s, is no longer asserted on the distance since D103; 8 modes against 16 on the largest part turn replaces it ([D46](#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)). Neither was measured on 8 mm.
 
 The owner's hard throws across meshes, renewed at every step, with D103, loose layers (`the_hard_throws_on_three_meshes` in `src/sim/mod.rs`, an ignored probe that prints and asserts nothing):
 

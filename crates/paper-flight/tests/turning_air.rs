@@ -130,13 +130,19 @@ impl Series {
 /// What a drop did: the turn-overs, how far from the point below the
 /// release the sheet came down, metres, and the largest rise of its energy
 /// above the lowest value it had before, in metres of height. Only the force
-/// of D103 can raise the energy (`tests/robustness.rs`).
+/// of D103 can raise the energy (`tests/robustness.rs`): at its factor 1 the
+/// energy of these drops never rises, at twice the force it rises by up to
+/// 8 mm.
 struct Dropped {
     flips: usize,
     away: f64,
     time: f64,
     rise: f64,
 }
+
+/// Metres of height: the most a drop's energy may rise above the lowest
+/// value it had before. Rounding, against the 8 mm of a doubled force.
+const ENERGY_RISE: f64 = 1e-4;
 
 fn dropped(plane: &PlaneGeometry, throw: ThrowParams) -> Dropped {
     let environment = Environment::default();
@@ -158,7 +164,8 @@ fn dropped(plane: &PlaneGeometry, throw: ThrowParams) -> Dropped {
 /// section 8). No drop may turn over. The drops with D25's errors must land
 /// within 1 m; the hand's drops are not held to it, because their nose angle
 /// and speed are an assumption, and with this seed two of them land at 1.01
-/// and 1.04 m (the experiment's draw: at most 0.99 m).
+/// and 1.04 m (the experiment's draw: at most 0.99 m). The energy of plane
+/// and air may not rise by more than `ENERGY_RISE`.
 #[test]
 fn a_dropped_a4_sheet_swings_down_and_never_turns_over() {
     const DROPS: usize = 20;
@@ -197,8 +204,10 @@ fn a_dropped_a4_sheet_swings_down_and_never_turns_over() {
                 1000.0 * most(|drop| drop.rise),
                 away.join(" ")
             );
-            (turned > 0 || held_to_a_metre && beyond > 0)
-                .then(|| format!("A4 {way}, {kind:?}: {turned} turn over, {beyond} beyond 1 m"))
+            let rise = most(|drop| drop.rise);
+            (turned > 0 || held_to_a_metre && beyond > 0 || rise > ENERGY_RISE).then(|| {
+                format!("A4 {way}, {kind:?}: {turned} turn over, {beyond} beyond 1 m, energy rose by {rise:.1e} m")
+            })
         })
         .collect();
     assert!(failed.is_empty(), "{failed:#?}");

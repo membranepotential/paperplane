@@ -23,12 +23,12 @@ use proptest::prelude::*;
 const ENERGY_NOISE: f64 = 1e-9;
 
 /// Bounds for random planes and random throws, as fractions of the kinetic
-/// energy at release: the largest rise of the energy in one step, and the
-/// largest amount by which the energy may exceed its value at release, both
-/// less the work of the force of D103. Every air load takes energy out or
-/// does no work (see the doc, "Added mass"); that force is the one term that
-/// can put energy in, so only it and the error of the time step can raise
-/// the energy.
+/// energy at release: the largest rise of the energy in one step less the
+/// work of the force of D103 in that step, and the largest amount by which
+/// the energy itself may exceed its value at release. Every air load takes
+/// energy out or does no work (see the doc, "Added mass"); that force is the
+/// one term that can put energy in, so a single step may gain by its work,
+/// but over a flight the energy never rises above its value at release.
 const RANDOM_STEP_RISE: f64 = ENERGY_NOISE;
 const RANDOM_GAIN: f64 = ENERGY_NOISE;
 
@@ -81,13 +81,13 @@ fn all_planes() -> Vec<(&'static str, PlaneGeometry)> {
 /// release.
 struct EnergyRise {
     /// The largest rise in one step, less the work of the force of D103 in
-    /// that step.
+    /// that step: what the time step and the other air loads added.
     step: f64,
-    /// The largest amount by which the energy exceeded its value at
-    /// release, less the work of that force since then.
+    /// The largest rise of the energy itself in one step.
+    raw_step: f64,
+    /// The largest amount by which the energy itself exceeded its value at
+    /// release.
     gain: f64,
-    /// The same with the work of that force: what the energy itself did.
-    gain_with_work: f64,
 }
 
 /// Flies for `time` seconds. `None` if a number of the state stopped being
@@ -103,8 +103,7 @@ fn largest_energy_rise(mut simulation: Simulation, time: f64) -> Option<EnergyRi
     let scale = (initial - potential).max(model.mass() * environment.gravity * 0.05);
     let mut previous = initial;
     let mut previous_power = power_of_the_turning_air(&model, &environment, simulation.state());
-    let mut work = 0.0;
-    let mut rise = EnergyRise { step: f64::NEG_INFINITY, gain: f64::NEG_INFINITY, gain_with_work: f64::NEG_INFINITY };
+    let mut rise = EnergyRise { step: f64::NEG_INFINITY, raw_step: f64::NEG_INFINITY, gain: f64::NEG_INFINITY };
     for _ in 0..(time / PHYSICS_DT).round() as usize {
         simulation.step();
         let state = simulation.state();
@@ -115,11 +114,10 @@ fn largest_energy_rise(mut simulation: Simulation, time: f64) -> Option<EnergyRi
         let now = energy(&model, &environment, state);
         let power = power_of_the_turning_air(&model, &environment, state);
         let step_work = 0.5 * (previous_power + power) * PHYSICS_DT;
-        work += step_work;
         rise = EnergyRise {
             step: rise.step.max((now - previous - step_work) / scale),
-            gain: rise.gain.max((now - initial - work) / scale),
-            gain_with_work: rise.gain_with_work.max((now - initial) / scale),
+            raw_step: rise.raw_step.max((now - previous) / scale),
+            gain: rise.gain.max((now - initial) / scale),
         };
         (previous, previous_power) = (now, power);
     }
@@ -144,14 +142,16 @@ fn every_test_plane_flies_with_finite_numbers_and_without_gaining_energy() {
             .into_iter()
             .map(|throw| largest_energy_rise(start(&plane, throw), 2.0).expect("every number stays finite"))
             .collect();
-        let shown: Vec<String> =
-            rises.iter().map(|rise| format!("{:.1e} ({:+.1e})", rise.step, rise.gain_with_work)).collect();
+        let shown: Vec<String> = rises
+            .iter()
+            .map(|rise| format!("{:.1e} / {:.1e} / {:+.1e}", rise.step, rise.raw_step, rise.gain))
+            .collect();
         eprintln!(
-            "{name}: largest rise of the energy in one step per throw (in brackets: the energy above its release \
-             value with the work of the turning air): {}",
+            "{name}, per throw: largest rise in one step less the work of the turning air / the same with it / \
+             largest energy above its release value: {}",
             shown.join(", ")
         );
-        assert!(rises.iter().all(|rise| rise.step < ENERGY_NOISE), "{name} gains energy");
+        assert!(rises.iter().all(|rise| rise.step < ENERGY_NOISE && rise.gain < ENERGY_NOISE), "{name} gains energy");
     }
 }
 
@@ -363,9 +363,9 @@ fn a_folded_sheet_that_spins_about_its_normal_gains_no_energy() {
     let simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default()).unwrap();
     let rise = largest_energy_rise(simulation, 3.0).expect("every number stays finite");
     eprintln!(
-        "sheet folded along its diagonal: largest rise in one step {:.1e}, above the release value {:.1e} \
-         ({:.1e} with the work of the turning air)",
-        rise.step, rise.gain, rise.gain_with_work
+        "sheet folded along its diagonal: largest rise in one step {:.1e} less the work of the turning air, \
+         {:.1e} with it; largest energy above the release value {:.1e}",
+        rise.step, rise.raw_step, rise.gain
     );
     assert!(rise.step < ENERGY_NOISE && rise.gain < ENERGY_NOISE);
 }
@@ -391,9 +391,9 @@ fn flaps_that_open_together_gain_no_energy_in_an_ordinary_throw() {
     let simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default()).unwrap();
     let rise = largest_energy_rise(simulation, 3.0).expect("every number stays finite");
     eprintln!(
-        "flaps that open together: largest rise in one step {:.1e}, above the release value {:.1e} \
-         ({:.1e} with the work of the turning air)",
-        rise.step, rise.gain, rise.gain_with_work
+        "flaps that open together: largest rise in one step {:.1e} less the work of the turning air, \
+         {:.1e} with it; largest energy above the release value {:.1e}",
+        rise.step, rise.raw_step, rise.gain
     );
     assert!(rise.step < ENERGY_NOISE && rise.gain < ENERGY_NOISE);
 }

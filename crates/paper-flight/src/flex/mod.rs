@@ -50,6 +50,15 @@ pub(crate) use sparse::HeldAxes;
 /// The most shape coordinates a plane gets (D46).
 pub const MAX_SHAPE_COORDINATES: usize = 8;
 
+/// The room for shape coordinates in the fixed arrays of a flight
+/// ([`Coordinates`], [`air::Work`]): the most a plane gets. The unit tests
+/// have room for twice as many, to check against 16 shapes that 8 carry the
+/// bending (D46).
+#[cfg(not(test))]
+pub(crate) const COORDINATE_ROOM: usize = MAX_SHAPE_COORDINATES;
+#[cfg(test)]
+pub(crate) const COORDINATE_ROOM: usize = 2 * MAX_SHAPE_COORDINATES;
+
 /// Hz. Modes above are dropped (D46): the integrator keeps them stable, and
 /// a plane with none below is stiff.
 pub const MODE_CAP: f64 = 250.0;

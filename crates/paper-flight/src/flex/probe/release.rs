@@ -96,7 +96,7 @@ fn the_wing_turn_of_the_held_dart_by_the_number_of_modes() {
             MemberState::Holds(bend) => Some(bend.angle().degrees()),
             _ => None,
         });
-        let at_rest = load_at(&all, &flow, &[0.0; 8]).force.length() / weight;
+        let at_rest = load_at(&all, &flow, &[0.0; crate::flex::MAX_SHAPE_COORDINATES]).force.length() / weight;
         println!("{speed} m/s, load {at_rest:.2}: full mesh {mesh_turn:.1}°, step 1 {step_1:?}°");
         for count in [1, 2, 4, 8] {
             let flex = all.first_modes(count);

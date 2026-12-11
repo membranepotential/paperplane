@@ -6,8 +6,8 @@ use paper_fold::{Panel, PlaneGeometry};
 use paper_geom::{DMat3, DQuat, DVec3};
 
 use super::{
-    BlockMatrix, Coordinates, FlexError, Flexibility, Layers, MAX_SHAPE_COORDINATES, MESH_EDGE, MODE_CAP, Mesh, Mode,
-    PaperStiffness, RigidMotion, Shape, Springs, Weighted, air, fit, lowest_modes,
+    BlockMatrix, COORDINATE_ROOM, Coordinates, FlexError, Flexibility, Layers, MAX_SHAPE_COORDINATES, MESH_EDGE,
+    MODE_CAP, Mesh, Mode, PaperStiffness, RigidMotion, Shape, Springs, Weighted, air, fit, lowest_modes,
 };
 use crate::mass::Moments;
 use crate::structure::joints::{Joint, joints};
@@ -135,17 +135,24 @@ impl FlexModel {
     /// `structure` holds the flight model and the stiffness values of
     /// `plane`; it is kept, so the three cannot be mixed up later.
     pub fn new(plane: &PlaneGeometry, structure: Structure, layers: Layers) -> Result<FlexModel, FlexError> {
-        FlexModel::on_mesh(plane, structure, layers, MESH_EDGE)
+        FlexModel::on_mesh(plane, structure, layers, MESH_EDGE, MAX_SHAPE_COORDINATES)
     }
 
     /// As [`FlexModel::new`], on a mesh of triangles with the edge `edge`,
-    /// metres: the probe of D70 compares meshes.
+    /// metres, keeping at most `modes` modes: the probe of D70 compares
+    /// meshes, a test of D46 compares 8 modes with 16.
+    ///
+    /// # Panics
+    ///
+    /// If `modes` exceeds [`COORDINATE_ROOM`].
     pub(crate) fn on_mesh(
         plane: &PlaneGeometry,
         structure: Structure,
         layers: Layers,
         edge: f64,
+        modes: usize,
     ) -> Result<FlexModel, FlexError> {
+        assert!(modes <= COORDINATE_ROOM, "room for at most {COORDINATE_ROOM} shape coordinates");
         let model = structure.model();
         let built = MeshModel::new(plane, model.center_of_mass(), structure.params(), layers, edge)?;
         let moments = built.mesh.exact_moments(&built.frames, plane.paper().grammage.kg_per_m2());
@@ -155,7 +162,7 @@ impl FlexModel {
         let (masses, rest) = (built.masses(), built.rest());
         let flexibility =
             Flexibility::free(&built.stiffness, &masses, &rest).map_err(|e| FlexError::Mechanism { point: e.point })?;
-        let modes: Vec<Mode> = lowest_modes(&flexibility, &built.stiffness, MAX_SHAPE_COORDINATES)
+        let modes: Vec<Mode> = lowest_modes(&flexibility, &built.stiffness, modes)
             .into_iter()
             .take_while(|m| m.frequency() < MODE_CAP)
             .collect();

@@ -612,14 +612,14 @@ mod tests {
     /// `speed`, `elevation` degrees up, on a mesh with the edge `edge`,
     /// flown with the step `dt`.
     fn owners_largest_turn(edge: f64, (speed, elevation): (f64, f64), dt: f64) -> f64 {
-        use crate::flex::{FlexModel, Layers};
+        use crate::flex::{FlexModel, Layers, MAX_SHAPE_COORDINATES};
         use crate::structure::{StiffnessParams, Structure};
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/owners_dart.ron");
         let program = paper_fold::parse_program(&std::fs::read_to_string(path).unwrap()).unwrap();
         let plane = paper_fold::shape(&paper_fold::fold(&program).unwrap(), &program.shape).unwrap();
         let model = FlightModel::new(&plane).unwrap();
         let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
-        let flex = Arc::new(FlexModel::on_mesh(&plane, structure, Layers::Loose, edge).unwrap());
+        let flex = Arc::new(FlexModel::on_mesh(&plane, structure, Layers::Loose, edge, MAX_SHAPE_COORDINATES).unwrap());
         let throw = ThrowParams {
             speed,
             heading: Angle::from_degrees(-0.121_293_776_513_337_53),
