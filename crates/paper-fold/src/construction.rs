@@ -6,6 +6,7 @@
 
 use paper_geom::{DVec2, LENGTH_EPS, Line2};
 
+use crate::aligned::aligned_line;
 use crate::detail::FINEST_DETAIL;
 use crate::packet::locate;
 use crate::{Facet, FoldError, LineSpec, Paper, PaperPoint};
@@ -13,7 +14,7 @@ use crate::{Facet, FoldError, LineSpec, Paper, PaperPoint};
 /// The line exactly as its construction gives it.
 pub(crate) fn constructed_line(paper: &Paper, facets: &[Facet], line: &LineSpec) -> Result<Line2, FoldError> {
     line.validate(paper).map_err(|_| FoldError::LineUndefined)?;
-    let locate = |point: PaperPoint| locate(facets, snapped(facets, point)).ok_or(FoldError::LineUndefined);
+    let locate = |point: PaperPoint| place(facets, point);
     match *line {
         LineSpec::Through(a, b) => Line2::through(locate(a)?, locate(b)?).ok_or(FoldError::LineUndefined),
         LineSpec::PointOnto { moving, target } => {
@@ -25,7 +26,14 @@ pub(crate) fn constructed_line(paper: &Paper, facets: &[Facet], line: &LineSpec)
         LineSpec::Free { point, direction } => {
             Line2::new(point, DVec2::from_angle(direction.radians())).ok_or(FoldError::LineUndefined)
         }
+        LineSpec::Aligned { pair, lands } => aligned_line(facets, &pair, lands),
     }
+}
+
+/// Where a point of a line construction lies on the packet: the corner it
+/// means if it lies a hair beside one ([`snapped`]).
+pub(crate) fn place(facets: &[Facet], point: PaperPoint) -> Result<DVec2, FoldError> {
+    locate(facets, snapped(facets, point)).ok_or(FoldError::LineUndefined)
 }
 
 /// Two lines count as parallel if the sine of the angle between them is

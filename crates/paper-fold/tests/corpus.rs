@@ -118,6 +118,7 @@ enum ExpectedFoldError {
     TooManyFacets { facets: usize },
     PassesThrough { by: usize },
     NoSpine,
+    Unaligned,
 }
 
 impl From<&FoldError> for ExpectedFoldError {
@@ -135,6 +136,7 @@ impl From<&FoldError> for ExpectedFoldError {
             FoldError::TooManyFacets { facets } => ExpectedFoldError::TooManyFacets { facets },
             FoldError::PassesThrough { by, .. } => ExpectedFoldError::PassesThrough { by },
             FoldError::NoSpine { .. } => ExpectedFoldError::NoSpine,
+            FoldError::Unaligned(_) => ExpectedFoldError::Unaligned,
         }
     }
 }

@@ -2,7 +2,7 @@
 
 use paper_geom::Line2;
 
-use crate::{Location, Packet, PaperError};
+use crate::{Location, Packet, PaperError, Unaligned};
 
 /// Why a fold step is impossible (decision D8).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -83,6 +83,10 @@ pub enum FoldError {
     /// as for [`FoldError::PassesThrough`].
     #[error("the flap has no spine at the line to reverse")]
     NoSpine { at: Location },
+    /// The two alignments of a [`crate::LineSpec::Aligned`] line give no
+    /// line here (D108).
+    #[error("{0}")]
+    Unaligned(#[from] Unaligned),
 }
 
 /// Why a fold program cannot be folded.

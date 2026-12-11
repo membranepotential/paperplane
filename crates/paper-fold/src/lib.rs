@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+mod aligned;
 mod construction;
 mod crease_pattern;
 mod cut;
@@ -28,6 +29,10 @@ mod step;
 #[cfg(test)]
 mod tests;
 
+pub use aligned::{
+    Alignment, Alignments, AlignmentsError, Candidate, LANDING_TOLERANCE, Pick, SamePoint, Segment, Unaligned,
+    candidate_lines, readings,
+};
 pub use crease_pattern::{Crease, CreaseKind, Landmark, LandmarkKind};
 pub use cut::Flap;
 pub use error::{FoldError, FoldFailure};
