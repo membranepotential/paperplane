@@ -224,6 +224,7 @@ What it means:
 - Place B reads `κ` best: its rows lie 1.5 mm apart, six times the error of three photographed readings and twice that of three readings by eye. B also moves with `D` (as `D^−0.38`, against `κ^−0.31`), so it needs experiment 1: with `D` known to 5 %, `D` moves B by 0.2 mm.
 - Place A reads mostly the paper: three times `κ` changes it by 7 % (linear), half the paper's `D` by 50 %. Its rows of `κ` lie 1.2 mm apart, less than its other uncertainties. A turns the wing by about 30°, beyond the model's linear range (see [the record](#the-coin-on-the-wing)).
 - Experiment 1 gives `D` to about 5 % with photos and both faces; the 100 mm overhang reads twice as sharply as the 74 mm one.
+- Note of 2026-12-11: the numbers of this table come from the program's mesh with small angles (linear). An experiment the same day solved the same mesh with exact angles (not in the program on `main`; report `.claude/reports/f3-bending-experiments.md`): place B then drops 8.2 to 8.5 mm with the program's paper where the table says 10.1 mm, and the corner K drops 26 to 30 mm with the owner's sheet where the linear mesh gave 31 to 34 mm (he read 22 to 27 mm). The corner's result also depends on how easily the paper stretches in its plane, which is not measured. So the readings of place B are evaluated with exact angles, not from this table.
 - The setup: books 15 cm long instead of 18 cm raise B by 9 %; so the books must reach 18 cm in front of the tail. A hand instead of books raises B by 5 % and A by 1 %.
 
 ### The form
