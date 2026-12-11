@@ -81,7 +81,9 @@ fn reports() -> Vec<(FlightClass, Option<Tip>)> {
 }
 
 /// The card has one sentence for what happened and one for what to try,
-/// and both are the report's: no class is decided on the screen.
+/// and both are the report's: no class is decided on the screen. A card of
+/// a fold-up shows no tip: the report's names a speed of the stiff
+/// handling (D77).
 #[test]
 fn the_card_words_the_class_and_the_tip_of_the_report() {
     for (mut player, small) in [(Player::desktop(), false), (Player::phone_sideways(), true)] {
@@ -98,7 +100,7 @@ fn the_card_words_the_class_and_the_tip_of_the_report() {
             for other in others {
                 assert!(!player.tells(&other), "small {small}: and not \"{other}\" for {class:?}");
             }
-            match tip {
+            match tip.filter(|_| !matches!(class, FlightClass::FoldedUp { .. })) {
                 Some(tip) => assert!(player.app.shows_text(&text::tip(&tip)), "small {small}: {}", text::tip(&tip)),
                 None => {
                     let any =
@@ -258,7 +260,7 @@ fn the_speed_slider_marks_the_speeds_the_plane_takes_and_one_line_explains_them(
             let step = (range::SPEED.end() - range::SPEED.start()) / f64::from(slider.width());
             assert!((set - speed).abs() < 2.0 * step + 0.05, "a click at the mark of {speed} m/s sets {set} m/s");
         }
-        let line = text::speeds(&handling);
+        let line = text::speeds(&handling, Paper::Stiff);
         assert!(line.contains(&format!("{:.1}", speeds.slowest)) && line.contains(&format!("{:.1}", speeds.fastest)));
         assert!(player.app.shows_text(&line), "one line says what the marks mean: {line}");
     }
@@ -274,7 +276,7 @@ fn a_plane_without_speeds_says_so_in_words() {
     assert_eq!(tail_heavy.throw_speeds(), None);
     player.session().airframe.handles_as(tail_heavy);
     player.app.advance(FRAME);
-    let line = text::speeds(&tail_heavy);
+    let line = text::speeds(&tail_heavy, Paper::Stiff);
     assert!(player.app.shows_text(&line), "aim and hold: {line}");
     assert!(player.app.shows_text(text::verdict(paper_flight::BalanceVerdict::TailHeavy)));
     assert!(player.app.is_visible("balance-mass") && !player.app.is_visible("balance-glide-lift"));
@@ -294,18 +296,20 @@ fn a_plane_without_speeds_says_so_in_words() {
     assert!(player.app.shows_text(&line), "the exact values: {line}");
 }
 
-/// A throw too hard for the plane folds it up: The Basic at a full charge,
-/// with stiff paper, by the rule of the bending model (D68). The card says
-/// so plainly, with the speed above which a throw can do that. The gauge
-/// and the speed slider mark that speed once the screen's test throws have
-/// found it, and aim and hold says which throw the mark is for.
+/// A hard throw folds The Basic up, with stiff paper, by the rule of the
+/// bending model (D68). The gauge and the speed slider mark the slowest
+/// speed at which a throw can do that once the screen's scan has found it,
+/// and aim and hold says which throw the mark is for. The card says when
+/// and how fast it folded up, and cites the mark, which stands below the
+/// speed thrown (D77).
 #[test]
-fn a_throw_too_hard_for_the_plane_says_so_with_the_speed_that_can_do_it() {
+fn a_throw_that_folds_the_plane_up_says_when_and_cites_the_mark() {
     let mut player = desktop_with(paper_fold::Preset::TheBasic);
     let angles = ReleaseAngles::default();
-    assert_eq!(player.session().folds_above(angles, Paper::Stiff), None, "not before the test throws");
-    player.app.advance(3.0);
-    let folds = player.session().folds_above(angles, Paper::Stiff).expect("the test throws found the speed");
+    assert_eq!(player.session().can_fold_from(angles, Paper::Stiff), None, "not before the scan");
+    player.until_bent();
+    player.until_marked(Paper::Stiff);
+    let folds = player.session().can_fold_from(angles, Paper::Stiff).expect("the scan found the speed");
     assert!(folds < Strength::Hard.speed(), "{folds} m/s");
     assert!(player.tells(&text::fold_mark_for(angles.elevation)), "aim and hold says which throw the mark is for");
 
@@ -324,25 +328,27 @@ fn a_throw_too_hard_for_the_plane_says_so_with_the_speed_that_can_do_it() {
 
     assert_eq!(player.flying().flight.thrown().speed, Strength::Hard.speed());
     player.land();
-    let landed = &player.landed().flown;
+    let landed = player.landed().flown.clone();
     let class = landed.report().class;
     assert!(matches!(class, FlightClass::FoldedUp { member: Member::Part(_) }), "by the mesh's rule: {class:?}");
-    let sentence = text::sentence(&class);
-    assert!(sentence.contains("too hard"), "plainly: {sentence}");
+    let sentence = crate::throw_stage::panels::told(&landed);
+    assert!(sentence.starts_with("Folded up") && !sentence.contains("too hard"), "what happened: {sentence}");
     assert!(player.app.shows_text(&sentence), "the card says it: {sentence}");
-    assert!(player.tells(&text::may_fold(folds)), "with the speed above which that can happen");
+    assert!(player.tells(&text::can_fold_from(folds)), "with the mark, below the speed thrown");
+    assert!(!player.tells("Throw it slower"), "and no tip of the stiff handling");
     assert!(player.app.is_visible("throw-again"));
 
-    // The speed slider of the exact values marks it too, once searched for
+    // The speed slider of the exact values marks it too, once scanned for
     // at the angles of the fields.
     player.state().mode = ThrowMode::Exact;
-    player.app.advance(3.0);
+    player.until_marked(Paper::Stiff);
     assert!(player.app.shows_text(text::MAY_FOLD), "the slider names the mark");
 
-    // A plane that holds at every throw of the gauge has no such mark.
+    // While the scan of a plane runs, it states no mark: the dart's
+    // scan takes long, as it holds at every speed.
     let mut dart = Player::desktop();
     dart.app.advance(3.0);
-    assert_eq!(dart.session().folds_above(angles, Paper::Stiff), None);
+    assert_eq!(dart.session().can_fold_from(angles, Paper::Stiff), None);
     let aim = dart.in_view(0.5, 0.5);
     dart.press(aim);
     dart.app.advance(1.3);
@@ -362,8 +368,9 @@ fn a_plane_that_folds_up_in_the_hand_states_no_flight() {
     let landed = Flown::from_states(states, Some(Ending::FoldedUp(fold)), &handling);
     assert!(landed.ended_in_the_hand());
     let (distance, time) = (landed.report().numbers.distance, landed.duration());
+    let sentence = crate::throw_stage::panels::told(&landed);
+    assert_eq!(sentence, text::folded_up(true, paper_flight::FOLD_TIME, 0.0));
     player.show_landed(landed);
-    let sentence = text::sentence(&FlightClass::FoldedUp { member: Member::Part(2) });
     let card = player.app.control("throw-result").expect("the card shows").rect;
     let on_card: Vec<&str> =
         player.app.texts().iter().filter(|shown| card.contains(shown.pos)).map(|shown| shown.text.as_str()).collect();
@@ -376,11 +383,13 @@ fn a_plane_that_folds_up_in_the_hand_states_no_flight() {
 #[test]
 fn the_throw_panel_draws_the_balance_of_the_plane() {
     // It shows without scrolling in both ways to throw: with the exact
-    // values it stands after the speed and the angle.
+    // values it stands after the speed and the angle. While the scan for
+    // the mark runs, its line pushes the last row out of sight (D77).
     for mode in [ThrowMode::AimAndHold, ThrowMode::Exact] {
         let mut player = Player::desktop();
         player.state().mode = mode;
         player.app.advance(FRAME);
+        player.until_marked(Paper::Stiff);
         let balance = player.handling().balance;
         let drawing = player.app.control("balance").expect("the drawing is in the throw panel").rect;
         // A control's rectangle is the part of it that shows.

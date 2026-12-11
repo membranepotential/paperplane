@@ -71,7 +71,7 @@ impl Controls {
             let space = any(|event| matches!(event, Event::Key { key: Key::Space, pressed: true, repeat: false, .. }));
             let presses = |key: Key| if keys_free { input.num_presses(key) as i32 } else { 0 };
             // What the shell's orbit camera takes as a turn, a zoom or a
-            // move (`core::navigate`). A drag counts only once egui calls
+            // move (`navigate` in `core/scene.rs`). A drag counts only once egui calls
             // it a drag: a click with a shaky hand skips the flight and
             // leaves the camera with the plane.
             let steers = match touches {

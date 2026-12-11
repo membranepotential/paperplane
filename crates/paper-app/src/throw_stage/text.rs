@@ -56,9 +56,12 @@ pub const GLIDES: &str = "glides";
 /// Beside the mark of the speed above which the plane stands on its tail
 /// or goes over (`SpeedRange::loops_above`).
 pub const LOOPS: &str = "rears up";
-/// Beside the mark of the speed above which a throw can fold the plane up
-/// (`Airframe::folds_above`).
+/// Beside the mark of the slowest speed at which a throw can fold the
+/// plane up (`Airframe::can_fold_from`, D77).
 pub const MAY_FOLD: &str = "can fold up";
+/// Under the speed slider while the scan for that mark runs (D77): without
+/// it, a slider without a mark would read as "never folds up".
+pub const SEEKING_MARK: &str = "Looking for the speed it can fold up at.";
 
 pub fn strength(strength: Strength) -> &'static str {
     match strength {
@@ -72,35 +75,74 @@ pub fn strength(strength: Strength) -> &'static str {
 /// mark at the gauge and under the speed slider mean. A plane that only
 /// glides slower than a hand throws has no band there, and the line says
 /// so. A plane without such speeds says why.
-pub fn speeds(handling: &Handling) -> String {
+///
+/// `handling` is worked out for the plane's stiff shape. With the switch
+/// "Paper bends" on (`paper`) the line says so: it names stiff paper,
+/// which the plane bending in the air may not match (R13, D77).
+pub fn speeds(handling: &Handling, paper: Paper) -> String {
     let speeds = handling.throw_speeds();
     let gentlest = Gauge::for_plane(speeds.as_ref()).gentlest();
+    let rears = |loops_above: f64| format!("Above {} it rears up or loops.", Unit::MetresPerSecond.format(loops_above));
+    let glides = |slowest: f64, fastest: f64| {
+        let slowest = shown_number(slowest, Unit::MetresPerSecond.decimals());
+        format!("{slowest} to {}", Unit::MetresPerSecond.format(fastest))
+    };
     match (speeds, handling.balance.verdict()) {
         (Some(SpeedRange { slowest, fastest, loops_above }), _) if fastest < gentlest => format!(
-            "It glides only at {} to {}, slower than a hand throws. Above {} it rears up or loops.",
-            shown_number(slowest, Unit::MetresPerSecond.decimals()),
-            Unit::MetresPerSecond.format(fastest),
-            Unit::MetresPerSecond.format(loops_above),
+            "{} glides only at {}, slower than a hand throws. {}",
+            capitalised(it(paper)),
+            glides(slowest, fastest),
+            rears(loops_above)
         ),
-        (Some(SpeedRange { slowest, fastest, loops_above }), _) => format!(
-            "Yellow: it glides when thrown at {} to {}. Above {} it rears up or loops.",
-            shown_number(slowest, Unit::MetresPerSecond.decimals()),
-            Unit::MetresPerSecond.format(fastest),
-            Unit::MetresPerSecond.format(loops_above),
-        ),
-        (None, BalanceVerdict::NoseHeavy) => "No speed makes it glide: it is nose-heavy and dives.".to_owned(),
-        (None, BalanceVerdict::TailHeavy) => "No speed makes it glide: it is tail-heavy and stalls.".to_owned(),
-        (None, BalanceVerdict::Balanced) => "It glides, but its path dips steeply first at every speed.".to_owned(),
+        (Some(SpeedRange { slowest, fastest, loops_above }), _) => {
+            format!("Yellow: {} glides when thrown at {}. {}", it(paper), glides(slowest, fastest), rears(loops_above))
+        }
+        (None, verdict) => {
+            let line = match verdict {
+                BalanceVerdict::NoseHeavy => "no speed makes it glide: it is nose-heavy and dives.",
+                BalanceVerdict::TailHeavy => "no speed makes it glide: it is tail-heavy and stalls.",
+                BalanceVerdict::Balanced => "it glides, but its path dips steeply first at every speed.",
+            };
+            capitalised(&with_stiff_paper(line, paper))
+        }
     }
 }
 
 /// What becomes of the small error every hand makes at the release: the
-/// plane straightens itself, or it turns further and further away.
-pub fn release_error(yaw: YawStability) -> &'static str {
-    match yaw {
-        YawStability::Restoring => "A small error of the release dies down.",
-        YawStability::Diverging => "A small error of the release grows.",
+/// plane straightens itself, or it turns further and further away. Like
+/// [`speeds`], worked out for stiff paper, and said so while the switch
+/// "Paper bends" is on.
+pub fn release_error(yaw: YawStability, paper: Paper) -> String {
+    let line = match yaw {
+        YawStability::Restoring => "a small error of the release dies down.",
+        YawStability::Diverging => "a small error of the release grows.",
+    };
+    capitalised(&with_stiff_paper(line, paper))
+}
+
+/// The plane as the subject of a line about its stiff handling: "it", and
+/// with bending paper "with stiff paper it".
+fn it(paper: Paper) -> &'static str {
+    match paper {
+        Paper::Stiff => "it",
+        Paper::Bending => "with stiff paper it",
     }
+}
+
+/// `clause`, a line about the plane with stiff paper, as it reads with
+/// `paper`: unchanged with stiff paper, led by "with stiff paper" with
+/// bending paper, which keeps every word of it true.
+fn with_stiff_paper(clause: &str, paper: Paper) -> String {
+    match paper {
+        Paper::Stiff => clause.to_owned(),
+        Paper::Bending => format!("with stiff paper, {clause}"),
+    }
+}
+
+/// `line` with a capital first letter.
+fn capitalised(line: &str) -> String {
+    let mut letters = line.chars();
+    letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect()
 }
 
 // The balance drawing.
@@ -229,12 +271,10 @@ pub fn sentence(class: &FlightClass) -> String {
         FlightClass::TurnedAway { direction, turn: _ } => format!("Turned away {}.", to_the(direction)),
         FlightClass::HitWall => "Hit the wall.".to_owned(),
         FlightClass::HitCeiling => "Hit the ceiling.".to_owned(),
-        // Which part gave way has no name a player knows. In the gallery
-        // the load that folds a plane up is that of the throw: it folds up
-        // within 0.2 s of the release.
-        FlightClass::FoldedUp { member: _ } => {
-            "Thrown too hard for this plane: the air folded the paper up.".to_owned()
-        }
+        // Which part gave way has no name a player knows. Not why: a slow
+        // toss that climbs steeply folds some planes up too (R13). The card
+        // says when and how fast ([`folded_up`]).
+        FlightClass::FoldedUp { member: _ } => "Folded up in the air.".to_owned(),
     }
 }
 
@@ -317,18 +357,35 @@ pub fn what_happened(class: &FlightClass, behind: Option<Obstacle>) -> String {
     }
 }
 
-/// What the mark "can fold up" of aim and hold assumes: a throw `elevation`
-/// up, while the player's own angle follows the pointer. A plane's bend at
-/// a given speed changes little with the angle for most planes; The
-/// Basic's with bending paper does, by up to 4 m/s between 10° and 45° up.
+/// What the mark "can fold up" of aim and hold is for: a throw
+/// `elevation` up, the aim's angle to the nearest 5° (D77). The mark moves
+/// with the angle: The Basic's with bending paper by 5 m/s between 10° and
+/// 45° up.
 pub fn fold_mark_for(elevation: Angle) -> String {
     format!("The mark \"{MAY_FOLD}\" is for a throw {} up.", Unit::Degrees.format(elevation.degrees()))
 }
 
-/// The speed above which a throw can fold the plane up, on the card of a
-/// plane that folded up.
-pub fn may_fold(speed: f64) -> String {
-    format!("Thrown faster than {}, it can fold up.", Unit::MetresPerSecond.format(speed))
+/// What happened to a plane that folded up (R13, D77): as it left the
+/// hand (`in_the_hand`), or `after` seconds in the air, at `speed`. It
+/// says nothing of why: a hard throw, and also a slow toss that climbs
+/// steeply, can do it.
+pub fn folded_up(in_the_hand: bool, after: f64, speed: f64) -> String {
+    if in_the_hand {
+        "Folded up as it left the hand.".to_owned()
+    } else {
+        format!(
+            "Folded up in the air {} after the release, at {}.",
+            Unit::Seconds.format(after),
+            Unit::MetresPerSecond.format(speed)
+        )
+    }
+}
+
+/// The mark "can fold up" on the card of a plane that folded up: the
+/// slowest speed at which a throw at the angles of this one folded it up,
+/// and that every slower test throw held (D77).
+pub fn can_fold_from(speed: f64) -> String {
+    format!("It can fold up from {} on. Every slower test throw held.", Unit::MetresPerSecond.format(speed))
 }
 
 /// The sentence of a flight that was still in the air when it was stopped.
@@ -383,7 +440,10 @@ pub fn series_of(base: &ThrowSettings) -> String {
 
 // The switch "Paper bends" (D73).
 pub const PAPER_BENDS: &str = "Paper bends";
-pub const PAPER_BENDS_NOTE: &str = "The wings give way under the air. Thrown too hard, the plane folds up.";
+/// True of every plane that bends. Whether and from which speed it folds
+/// up is the speed slider's mark (D77): most planes of the gallery hold at
+/// every speed, and The Basic folds up from a slow toss 45° up.
+pub const PAPER_BENDS_NOTE: &str = "The wings give way under the air.";
 /// The flight panel's readout of the largest turn of a part so far.
 pub const BENT: &str = "Bent up to";
 
@@ -444,6 +504,10 @@ pub const HINT_EXACT_SHEET: &str =
 pub const HINT_EXACT_TOUCH: &str = "Set the throw, then press Throw.";
 pub const HINT_CHARGING: &str = "Let go to throw. Escape, the right button or the Cancel field calls it off.";
 pub const HINT_CHARGING_TOUCH: &str = "Lift to throw, or drag onto Cancel.";
+/// While a throw waits for the bending model (D77), with either paper:
+/// stiff paper folds up by its rule too (D68). It fits a phone 320 points
+/// wide.
+pub const HINT_WAITING: &str = "One moment: working out how this plane bends. Then it flies.";
 pub const HINT_FLYING: &str = "Click or press Space to skip to the end. Drag to look around.";
 pub const HINT_FLYING_TOUCH: &str = "Tap to skip. Drag to look around.";
 pub const HINT_SKIPPING: &str = "Skipping to the end.";
@@ -534,8 +598,8 @@ mod tests {
         // The report calls a flight a glide by how it ends; a path that
         // dipped steeply first is one too, so the card claims no more.
         assert_eq!(sentence(&FlightClass::Glide), "Glided to the floor.");
-        let folded = sentence(&FlightClass::FoldedUp { member: Member::Half(Half::Left) });
-        assert!(folded.contains("too hard") && folded.contains("folded the paper up"), "{folded}");
+        // A fold-up names no cause: a slow toss can do it too (R13).
+        assert_eq!(sentence(&FlightClass::FoldedUp { member: Member::Half(Half::Left) }), "Folded up in the air.");
         assert_eq!(sentence(&FlightClass::RolledOver { direction: Sideways::Left }), "Rolled over to the left.");
         let around =
             |degrees: f64| FlightClass::TurnedAway { direction: Sideways::Right, turn: Angle::from_degrees(degrees) };
@@ -560,7 +624,6 @@ mod tests {
         for told in [wall, ceiling, looped] {
             assert!(!told.contains("came down"), "{told}");
         }
-        assert_eq!(may_fold(18.62), "Thrown faster than 18.6 m/s, it can fold up.");
     }
 
     #[test]
@@ -639,18 +702,37 @@ mod tests {
         };
         let glider = gliding(8.0, 15.0);
         let range = glider.throw_speeds().expect("a plane that glides has speeds it takes");
-        let line = speeds(&glider);
+        let line = speeds(&glider, Paper::Stiff);
         for speed in [range.slowest, range.fastest, range.loops_above] {
             assert!(line.contains(&format!("{speed:.1}")), "{line} names {speed:.1}");
         }
         assert!(line.starts_with("Yellow:") && line.matches(". ").count() == 1, "two short sentences: {line}");
 
-        assert_eq!(speeds(&with(None)), "No speed makes it glide: it is tail-heavy and stalls.");
-        assert_eq!(speeds(&gliding(9.0, 60.0)), "No speed makes it glide: it is nose-heavy and dives.");
+        assert_eq!(speeds(&with(None), Paper::Stiff), "No speed makes it glide: it is tail-heavy and stalls.");
+        assert_eq!(speeds(&gliding(9.0, 60.0), Paper::Stiff), "No speed makes it glide: it is nose-heavy and dives.");
         let feather = gliding(0.9, 15.0);
-        let line = speeds(&feather);
+        let line = speeds(&feather, Paper::Stiff);
         assert!(feather.throw_speeds().is_some_and(|range| range.fastest < SLOWEST_HAND), "no gauge reaches it");
         assert!(line.contains("slower than a hand throws") && !line.contains("Yellow"), "{line}");
+
+        // The lines are worked out for the plane's stiff shape. With bending
+        // paper each says so, and says nothing else (R13).
+        let stiff = speeds(&glider, Paper::Stiff);
+        assert_eq!(speeds(&glider, Paper::Bending), stiff.replace("Yellow: it", "Yellow: with stiff paper it"));
+        let tail_heavy = speeds(&with(None), Paper::Bending);
+        assert_eq!(tail_heavy, "With stiff paper, no speed makes it glide: it is tail-heavy and stalls.");
+        assert_eq!(release_error(YawStability::Restoring, Paper::Stiff), "A small error of the release dies down.");
+        let grows = release_error(YawStability::Diverging, Paper::Bending);
+        assert_eq!(grows, "With stiff paper, a small error of the release grows.");
+    }
+
+    /// The card of a plane that folded up says when and how fast, and
+    /// cites the mark (R13, D77).
+    #[test]
+    fn a_fold_up_says_when_and_how_fast() {
+        assert_eq!(folded_up(true, 0.04, 9.0), "Folded up as it left the hand.");
+        assert_eq!(folded_up(false, 1.512, 3.64), "Folded up in the air 1.5 s after the release, at 3.6 m/s.");
+        assert_eq!(can_fold_from(5.0), "It can fold up from 5.0 m/s on. Every slower test throw held.");
     }
 
     #[test]

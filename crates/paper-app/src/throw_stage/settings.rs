@@ -18,19 +18,11 @@ pub enum ThrowMode {
     Exact,
 }
 
-/// How the paper behaves in the air: the switch "Paper bends" (D73). Off
-/// at the start of every session, so that every throw is stiff until the
-/// player asks for the other way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Paper {
-    /// The plane is one rigid body; the stiffness check of D21 decides
-    /// whether it folds up.
-    #[default]
-    Stiff,
-    /// The paper bends under the air load and folds up when a part turns
-    /// too far (D46 to D49).
-    Bending,
-}
+/// How the paper behaves in the air: the switch "Paper bends" (D73). It is
+/// `paper-flight`'s own type, which chooses how a throw flies
+/// (`PaperFlight::new`, D68), so the screen hands the switch over as it
+/// stands. The screen calls it `Paper`, the word of the switch.
+pub use paper_flight::PaperMode as Paper;
 
 /// The angles of a throw.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -397,6 +389,41 @@ pub fn released(aim: Aim, charge: Charge, gauge: Gauge, seed: u64) -> ThrowSetti
         speed: intended.speed,
         angles: ReleaseAngles { elevation, heading, tilt: intended.angles.tilt, bank },
     }
+}
+
+/// Which way an error of the arm points: the path to the thrower's left
+/// and the wings banked left, or both to the right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// The share of its bound that the arm's error has in a usual throw (D77).
+/// The bank of [`released`] lies between a quarter of its bound and the
+/// whole, half of the throws within 0.47 of it; half the bound is about
+/// that.
+pub const USUAL_ERROR: f64 = 0.5;
+
+/// `thrown` as a hand usually throws it, off to `side` (D77): the path
+/// turned sideways and the wings banked, each by [`USUAL_ERROR`] of the
+/// bound of [`release_error`] at the charge of that speed on `gauge`. The
+/// test throws of the mark "can fold up" fly it. The error goes sideways,
+/// because a path off sideways and banked loads one wing more than the
+/// other, which is what folds a plane up; up or down it changes little.
+pub fn usually_off(thrown: ThrowSettings, gauge: Gauge, side: Side) -> ThrowSettings {
+    let fraction = gauge.charge(thrown.speed).fraction();
+    let sign = match side {
+        Side::Left => -1.0,
+        Side::Right => 1.0,
+    };
+    let off = |angle: Angle, bound: (f64, f64)| {
+        Angle::from_degrees(angle.degrees() + sign * USUAL_ERROR * release_error::bound(bound, fraction))
+    };
+    let heading = off(thrown.angles.heading, release_error::DIRECTION).degrees();
+    let heading = Angle::from_degrees(heading.clamp(*range::HEADING.start(), *range::HEADING.end()));
+    let bank = off(thrown.angles.bank, release_error::BANK);
+    ThrowSettings { angles: ReleaseAngles { heading, bank, ..thrown.angles }, ..thrown }
 }
 
 /// How much the throws of "Throw it 20 times" differ from the one they

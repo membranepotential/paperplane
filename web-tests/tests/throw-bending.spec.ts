@@ -8,7 +8,8 @@
  * frame and the bending flight costs the frames it is computed in. Since W5
  * both papers fold up by the bending model's rule (D68), so the model is
  * worked out on entering the Throw step with the switch off, followed by the
- * test throws of the mark "can fold up" for stiff paper. The test measures
+ * test throws of the mark "can fold up" for stiff paper (D77: the dart holds
+ * at the top of the slider, so three test throws there). The test measures
  * all of it from the program's own draw times (`frameTimes`, which hold the
  * physics of the frame) and writes them into the test's annotations.
  */
@@ -87,7 +88,7 @@ test("paper that bends flies bent, and Throw again repeats the throw stiff @soft
 
   await tapNow(page, "throw-exact", testInfo);
   await settle(page);
-  // The bending model is there since entering; switching on searches the
+  // The bending model is there since entering; switching on scans for the
   // mark "can fold up" of bending paper in the frames that follow, then the
   // program sleeps again.
   const switching = await drawTimesUntil(
@@ -123,5 +124,38 @@ test("paper that bends flies bent, and Throw again repeats the throw stiff @soft
   expect(again.flight?.bent ?? null, "which does not bend").toBeNull();
   expect(again.flight?.speed, "the same speed, error of the arm included").toBe(card.flight?.speed);
   for (const note of testInfo.annotations) console.log(`${testInfo.project.name}: ${note.type}: ${note.description}`);
+  expect(problems).toEqual([]);
+});
+
+/**
+ * What the scan for the mark "can fold up" of The Stable costs in the
+ * browser (D77), the gallery's longest: seconds and frames from entering the
+ * Throw step until the program sleeps with the mark on the speed slider, and
+ * the longest frame meanwhile. Measures; runs only with PAPERPLANE_MEASURE=1:
+ *
+ * ```sh
+ * PAPERPLANE_MEASURE=1 pnpm exec playwright test --project=chromium-webgl2 -g "The Stable"
+ * ```
+ */
+test("The Stable's mark can fold up costs the browser this much", async ({ page }, testInfo) => {
+  test.skip(!process.env.PAPERPLANE_MEASURE, "measures for D77; run by hand");
+  test.setTimeout(900_000);
+  const problems = await open(page);
+  await press(page, "plane-the_stable", testInfo);
+  const start = Date.now();
+  const scan = await drawTimesUntil(
+    page,
+    async () => {
+      await tapNow(page, "gallery-throw", testInfo);
+      await expect.poll(async () => (await state(page)).step).toBe("throw");
+      await tapNow(page, "throw-exact", testInfo);
+    },
+    async () => (await state(page)).wakeAfter === null,
+  );
+  const seconds = (Date.now() - start) / 1000;
+  const marks = Object.keys((await state(page)).controls).filter((name) => name.startsWith("throw-speed-mark"));
+  testInfo.annotations.push({ type: "The Stable's mark", description: `${seconds.toFixed(1)} s, ${summary(scan)}` });
+  for (const note of testInfo.annotations) console.log(`${testInfo.project.name}: ${note.type}: ${note.description}`);
+  expect(marks.length, "the slider shows the mark").toBeGreaterThan(0);
   expect(problems).toEqual([]);
 });

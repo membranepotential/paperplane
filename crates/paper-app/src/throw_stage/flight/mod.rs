@@ -17,15 +17,16 @@
 //! part that turns beyond `flex::FOLD_LIMIT` for `FOLD_TIME`. So every
 //! throw needs the plane's bending model, whichever the paper.
 //! [`Stepper::new`](in_flight::Stepper::new) is the one place that
-//! chooses how a throw flies; the test throws of
-//! [`FoldSearch`](fold_search::FoldSearch), which find the mark "can fold
-//! up", fly through it too.
+//! chooses how a throw flies; the test throws of the scan for the mark
+//! "can fold up" (D77) fly through it too. The bending model is taken
+//! after a second of frames: a throw asked for before then waits in the
+//! hand.
 //!
 //! | Module | What it holds |
 //! |---|---|
 //! | `airframe` | [`Airframe`] and [`Airframes`], and whether a sheet is still flat. |
 //! | `bending` | The work on a plane's bending model beside the frames, and how far it is ([`Readiness`]). |
-//! | `fold_search` | The search for the speeds that fold a plane up: the mark "can fold up". |
+//! | `fold_search` | The scan for the slowest speed that folds a plane up: the mark "can fold up" (D77). |
 //! | `in_flight` | [`Flight`] and its stepper, stiff or bending, and the budget of steps per frame ([`Pace`]). |
 //! | `flown` | [`Flown`], its [`Path`], and what the flight panel reads of one moment ([`Reading`]). |
 //!
@@ -39,8 +40,11 @@ mod fold_search;
 mod in_flight;
 
 pub use self::airframe::{Airframe, Airframes, Missing, is_flat_sheet};
+#[cfg(test)]
+pub(crate) use self::bending::READY_AFTER;
 pub use self::bending::{RUNS_BESIDE, Readiness, Unbendable};
 pub use self::flown::{Flown, Path, Reading, pose};
+pub use self::fold_search::MOST_SCAN_FRAMES;
 pub use self::in_flight::{Flight, Pace, interval};
 
 use std::cell::Cell;

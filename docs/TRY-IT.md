@@ -1,6 +1,6 @@
 # Try it
 
-How to start the program and what to try first. For the owner and for anyone who tests it. State: 2026-12-10. The list of what is known to be weak is at the end, so that you do not report what is already known.
+How to start the program and what to try first. For the owner and for anyone who tests it. State: 2026-12-11. The list of what is known to be weak is at the end, so that you do not report what is already known.
 
 Back to the [documentation hub](README.md). Report what you find in any form; every remark gets a row in [REQUESTS.md](REQUESTS.md).
 
@@ -53,6 +53,7 @@ Paperplane keeps a log of each session on your machine: what you did and what th
    1. Aim and hold: move the pointer in the view to aim, press and hold to charge, let go to throw. Escape or the right mouse button cancels. A throw by hand is never exact: the card states what was really thrown.
    2. "Exact values" in the throw panel: set speed and angles, press "Throw".
    3. After the landing, read the result card and try "Throw again", "Slow-motion replay" and "Throw it 20 times".
+   4. New on 2026-12-11: a red mark "can fold up" on the speed slider. It is the slowest speed at which a test throw at the set angle folded the plane up. The program finds it by test throws in the background; meanwhile a line under the slider says "Looking for the speed it can fold up at." Only The Basic and The Stable have such a mark. A throw in the first second after a plane enters the Throw step waits with "One moment" and then flies.
 6. **Save your plane.** New on 2026-12-10.
    1. With a plane open, choose "Save as a copy" in the menu (≡ at the top right). A line under the top bar says "Added … to My planes.", and the top bar shows the plane's name.
    2. Fold something more. The name gets ", changed". "Save" in the menu, or Ctrl+S, saves it.
@@ -72,7 +73,7 @@ Paperplane keeps a log of each session on your machine: what you did and what th
 
 ## Compare stiff and bending paper
 
-In the Throw step, switch on "Paper bends" (top right of the throw panel; on a phone in the Throw tab, beside "Exact values"). After a moment the wings give way under the air, and a throw that is too hard folds the plane up. Throw, then flip the switch and press "Throw again": the same throw flies with the other paper. The card says how far the paper bent. The switch is off at every start.
+In the Throw step, switch on "Paper bends" (top right of the throw panel; on a phone in the Throw tab, beside "Exact values"). After a moment the wings give way under the air. A throw can fold the plane up with either paper; the mark "can fold up" on the speed slider says from which speed on. Throw, then flip the switch and press "Throw again": the same throw flies with the other paper. The card says how far the paper bent. The switch is off at every start.
 
 Both papers fold up by the same rule: a part turns more than 45° at its fold for longer than 0.04 s. So where the two differ, the paper is the reason, not the rule.
 
@@ -84,7 +85,7 @@ The throw screen can fly a plane whose paper bends. Nobody has measured how far 
 
 The result tells whether the model's paper is too soft, about right or too stiff. Send the readings and the photos; the steps, what to note and the model's values are in [The owner's measurement](flight/flexible-plane.md#the-owners-measurement). A reviewer checked the steps and the table with an independent calculation on 2026-12-10.
 
-## Known to be weak on 2026-12-10
+## Known to be weak on 2026-12-11
 
 Work on these is running or planned; see [STATUS.md](../STATUS.md).
 
@@ -94,9 +95,10 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 | Flight | The Stable, The Basic and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. The model says why (the keel pushes sideways ahead of the centre of mass); whether real ones do the same is not known: a throw of a real one would tell. Record throws (Suzanne's 69 m) are out of reach: they need the paper to flex. |
 | Fold screen | An earlier step's line cannot be changed, only deleted and folded again. On a phone the card for a typed measure covers much of the paper. |
 | Look | Beside a crease that is pressed flat, a whole triangle of the paper is shaded dark, also where no layer lies on it. While a fold turns, the turning flap is drawn thicker by itself and meets the pile only when it lies flat. |
-| Throw screen | No force arrows in the replay. A click on "Throw it" within 0.3 s of opening a plane still waits up to half a second in the browser. A plane that the air folds up is drawn unfolded. The "can fold up" mark shows where the paper begins to strain; the fold itself comes up to 10 m/s higher. |
+| Throw screen | No force arrows in the replay. A click on "Throw it" within 0.3 s of opening a plane still waits up to half a second in the browser. A plane that the air folds up is drawn unfolded. The mark "can fold up" takes up to half a minute to find (The Stable); the program stays usable meanwhile. While it is being found, the extra line under the slider pushes "Glides at" below the visible part of the throw panel in a 1280 by 800 window: scroll the panel. On a slow machine one frame in a plane's first second on the Throw step can wait for up to half a second. |
 | Tucks and reverse folds | Left out for now: a flap with two spines, squash and sink folds; a reverse fold cannot be opened in the Shape step. The preview of a reverse fold shows only arrows and dashed outlines. A fold line that runs a hair (under a hundredth of a millimetre) beside an older guide line is refused and the program offers the guide line itself. |
 | Saving | Two tabs or windows on the same planes share one "plane in work": the next start opens the plane of the one that wrote last, so save a plane before you close a second window. Two changes of the same plane at the same instant in two windows can lose one of them. On the Nakamura Lock and Suzanne, opening the keel in the Shape step and setting it back still shows the plane as "changed". |
+| Session log | A click that closes a dialog is not logged as a press; its answer is. A session of the browser keeps the files of the last 100 throws and refusals only. |
 | Not built | Story mode, sound, Steam. |
-| Bending paper | In the browser a bending flight plays slower than a stiff one (about 28 frames a second). The air does not see a tab that bends, so the trim change from that (about 0.9° at 20 m/s) is missing. Bending flights overstate the bending by 10 % to 20 % against the model the coin measurement checks. The 45° at which a plane counts as folded up is a limit of the model, not a measured value. The Heavy-Nosed plane's sideways path cannot be trusted with either paper. In the browser, the first time a plane enters the Throw step one frame takes 0.3 to 0.5 s, because the rule for folding up needs the bending model. The mark "can fold up" is found for a throw 10° up; a throw at another angle can fold up below it (The Basic). |
-| Shadows and fold shade | The shadow of a plane that turns high in the hall (above 3 m) changes its darkness from frame to frame. While a flap that was pressed flat opens, the shade under it stays for the first 1° to 2°. A face keeps the shade of at most four folds that close onto it. |
+| Bending paper | In the browser a bending flight plays slower than a stiff one (about 28 frames a second). The air does not see a tab that bends, so the trim change from that (about 0.9° at 20 m/s) is missing. Bending flights overstate the bending by 10 % to 20 % against the model the coin measurement checks. The 45° at which a plane counts as folded up is a limit of the model, not a measured value. The Heavy-Nosed plane's sideways path cannot be trusted with either paper. In the browser, the first time a plane enters the Throw step one frame takes 0.3 to 0.5 s, because the rule for folding up needs the bending model. The mark "can fold up" is found for the angle that is set, by test throws 1 m/s apart; a throw with a larger error than usual, or in a range narrower than 1 m/s, can fold up below it, and the mark then goes down. With bending paper The Basic folds up on a slow toss (5 m/s, 45° up) where stiff paper holds; whether a real one does is doubtful and is looked at in the next round on the flight model. |
+| Shadows and fold shade | The shadow of a plane that turns high in the hall (above 3 m) changes its darkness from frame to frame. While a flap that was pressed flat opens, the shade under it stays for the first 0.3°. A face keeps the shade of at most four folds that close onto it. |

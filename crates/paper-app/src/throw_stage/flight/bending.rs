@@ -1,7 +1,9 @@
 //! The bending model of a plane, worked out beside the frames (D73): on a
 //! thread of its own natively, in a frame of its own in the browser. Every
 //! throw needs it (D68), so [`Bendable`] starts it as soon as the plane is
-//! stiffened, and every copy of an airframe shares one [`Job`].
+//! stiffened, and every copy of an airframe shares one [`Job`]. The screen
+//! takes the model at a moment its frames set, [`READY_AFTER`], never when
+//! the thread happens to finish: a session then replays exactly (D64, D77).
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -11,22 +13,22 @@ use paper_fold::PlaneGeometry;
 
 /// Whether the work on a bending model runs beside the frames: natively on
 /// a thread of its own. The browser build has no second thread, so there
-/// the work runs in a frame of its own when [`Airframe::take_bending`](super::Airframe::take_bending)
-/// takes it.
+/// the work runs in the frame that takes it ([`Job::take`]).
 pub const RUNS_BESIDE: bool = cfg!(not(target_arch = "wasm32"));
 
-/// Seconds of frames after which the screen takes the bending model that is
-/// being worked out (D73), waiting for the rest of the work if it is not
-/// done. Natively the work takes 0.1 to 0.7 s for the planes of the gallery
-/// on a loaded machine (`the_bending_of_the_gallery_planes_is_printed` in
-/// `tests.rs`), so it is mostly done by then. The time is counted in the
-/// frames' own seconds, never on the clock: a session replays to the same
-/// states (D64) only if the model arrives in the same frame. In the browser
-/// the work starts in the frame after the one that says "One moment".
-///
-/// A throw does not wait for this time: it takes the model at once, and
-/// waits for the work if it runs (see [`Stepper::new`](super::in_flight::Stepper::new)).
-pub(super) const READY_AFTER: f64 = if RUNS_BESIDE { 0.75 } else { 0.0 };
+/// Seconds of the throw screen's frames after which the first frame takes
+/// the bending model (D73, D77), and nothing takes it before: a throw made
+/// earlier waits in the hand until then, and the screen says so. The time
+/// is counted in the frames' own seconds, never on the clock, and the
+/// moment does not depend on the thread, so a session replays exactly
+/// (D64). Natively the work takes 0.1 to 0.7 s for most planes of the
+/// gallery and up to 1.5 s for the Nakamura lock on a loaded machine
+/// (`the_bending_of_the_gallery_planes_is_printed` in `tests.rs`). One
+/// second covers the most of them with room; a work still running then
+/// makes that one frame wait for the rest, at most about half a second, with
+/// "One moment" already on the screen. In the browser the work runs in the
+/// frame after the one that says "One moment".
+pub(crate) const READY_AFTER: f64 = if RUNS_BESIDE { 1.0 } else { 0.0 };
 
 /// How far the bending of a plane is worked out (D73). Every throw needs it
 /// (D68), so it is started as soon as the plane is stiffened.
@@ -75,7 +77,7 @@ pub(super) enum Work {
         structure: Arc<Structure>,
     },
     /// Running on a thread of its own. `None` once joined, for the moment
-    /// [`Job::take`] holds the result.
+    /// [`Job::poll`] holds the result.
     #[cfg(not(target_arch = "wasm32"))]
     Running(Option<std::thread::JoinHandle<Result<FlexModel, FlexError>>>),
     Done(Result<Arc<FlexModel>, FlexError>),
@@ -114,8 +116,9 @@ impl Job {
         Job(Arc::new(Mutex::new(work)))
     }
 
-    /// The model, once the work is done: waits for the thread, or does the
-    /// work now. A panic of the work is the program's own and goes on here.
+    /// The model: natively it waits for the thread if that still runs; in
+    /// the browser, which has no thread, it works the model out now. A
+    /// panic of the work is the program's own and goes on here.
     pub(super) fn take(&self) -> Result<Arc<FlexModel>, FlexError> {
         let mut work = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let result = match &mut *work {
@@ -131,6 +134,35 @@ impl Job {
         .map(Arc::new);
         *work = Work::Done(result.clone());
         result
+    }
+
+    /// Starts the work on the bending model of `plane` on a thread that
+    /// does not begin before the test opens the returned [`Gate`]: a model
+    /// that arrives as late as the test wants.
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(super) fn held(plane: &Arc<PlaneGeometry>, structure: Arc<Structure>) -> (Job, Gate) {
+        let (open, opened) = std::sync::mpsc::channel::<()>();
+        let (plane, structure) = (Arc::clone(plane), Structure::clone(&structure));
+        let handle = std::thread::spawn(move || {
+            // A gate dropped unopened lets the work go on too.
+            let _ = opened.recv();
+            bending_model(&plane, structure)
+        });
+        (Job(Arc::new(Mutex::new(Work::Running(Some(handle))))), Gate(open))
+    }
+}
+
+/// What holds back the work of [`Job::held`] until a test opens it.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[derive(Debug)]
+pub struct Gate(std::sync::mpsc::Sender<()>);
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+impl Gate {
+    /// Lets the work begin.
+    pub fn open(self) {
+        // The thread is gone only if it panicked, which its join reports.
+        let _ = self.0.send(());
     }
 }
 

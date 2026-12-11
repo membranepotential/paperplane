@@ -43,9 +43,15 @@ fn throw(speed: f64, elevation: f64, heading: f64) -> ThrowSettings {
     ThrowSettings { speed, angles }
 }
 
+/// A flight of stiff paper, once the bending model it needs (D68) is
+/// worked out. A test may wait for the model; a frame never does (D77).
+fn start(airframe: &mut Airframe, thrown: ThrowSettings, environment: Environment) -> Result<Flight, SimulationError> {
+    airframe.bend_now();
+    Flight::start(airframe, thrown, environment, Paper::Stiff).expect("the bending model is worked out")
+}
+
 fn fly_with(airframe: &mut Airframe, thrown: ThrowSettings) -> Flown {
-    let mut flight =
-        Flight::start(airframe, thrown, Environment::default(), Paper::Stiff).expect("a throw inside the hall");
+    let mut flight = start(airframe, thrown, Environment::default()).expect("a throw inside the hall");
     loop {
         if let Some(end) = flight.advance(1.0 / 60.0, Pace::RealTime) {
             return flight.flown(end);
@@ -96,7 +102,7 @@ fn a_stiff_flight_flies_as_the_rigid_plane_bit_for_bit_and_has_its_report() {
     assert_eq!(flown.trajectory().samples, rigid.samples, "every kept state, bit for bit");
     assert_eq!(flown.ending(), rigid.ending, "the same landing");
 
-    let flex = airframe.bending_model().expect("the dart bends");
+    let flex = airframe.bend_now().expect("the dart bends");
     let whole = whole(Simulation::stiff_watched(flex, thrown.params(), environment, params).expect("inside"));
     let report = FlightReport::new(&whole, airframe.handling(), &params).expect("it has samples");
     assert_eq!(flown.report().class, report.class);
@@ -125,7 +131,8 @@ fn paper_that_folds_up_ends_the_flight_in_the_air_and_the_report_says_so() {
 fn the_stiffness_is_worked_out_once_and_at_the_latest_for_the_first_flight() {
     let mut airframe = airframe();
     assert!(!airframe.is_stiffened(), "opening the step does not wait for it");
-    Flight::start(&mut airframe, throw(5.0, 10.0, 0.0), Environment::default(), Paper::Stiff).expect("inside the hall");
+    // The first frame of the bending work: it needs the stiffness.
+    airframe.prepare_bending(0.0);
     assert!(airframe.is_stiffened());
     let known = airframe.structure().expect("the dart's stiffness can be worked out");
     airframe.stiffen();
@@ -221,8 +228,7 @@ fn the_release_is_shown_slowly_and_the_rest_in_real_time() {
 
     // The same flight, however it is shown.
     let dt = 1.0 / 60.0;
-    let mut flight =
-        Flight::start(&mut airframe(), throw(9.0, 10.0, 0.0), Environment::default(), Paper::Stiff).expect("inside");
+    let mut flight = start(&mut airframe(), throw(9.0, 10.0, 0.0), Environment::default()).expect("inside");
     flight.advance(dt, Pace::RealTime);
     assert!((flight.time() - dt * RELEASE_PACE).abs() <= PHYSICS_DT, "the first frame flies {} s", flight.time());
     let mut frames = 1;
@@ -242,8 +248,7 @@ fn a_slow_device_sees_slow_motion_and_the_same_flight() {
     let thrown = throw(9.0, 10.0, 0.0);
     let smooth = fly(thrown);
     // Ten frames a second: after the release every frame gets the budget.
-    let mut flight =
-        Flight::start(&mut airframe(), thrown, Environment::default(), Paper::Stiff).expect("inside the hall");
+    let mut flight = start(&mut airframe(), thrown, Environment::default()).expect("inside the hall");
     let mut frames = 0;
     let end = loop {
         frames += 1;
@@ -305,8 +310,7 @@ fn the_reading_at_the_end_is_the_report_s() {
 fn skipping_computes_the_same_flight_in_fewer_frames() {
     let thrown = throw(9.0, 10.0, 0.0);
     let watched = fly(thrown);
-    let mut flight =
-        Flight::start(&mut airframe(), thrown, Environment::default(), Paper::Stiff).expect("inside the hall");
+    let mut flight = start(&mut airframe(), thrown, Environment::default()).expect("inside the hall");
     let mut frames = 0;
     let end = loop {
         frames += 1;
@@ -321,8 +325,7 @@ fn skipping_computes_the_same_flight_in_fewer_frames() {
 #[test]
 fn a_flight_that_does_not_land_is_cut_off() {
     let floating = Environment { gravity: 0.0, air_density: 0.0, ..Environment::default() };
-    let mut flight =
-        Flight::start(&mut airframe(), throw(0.0, 0.0, 0.0), floating, Paper::Stiff).expect("inside the hall");
+    let mut flight = start(&mut airframe(), throw(0.0, 0.0, 0.0), floating).expect("inside the hall");
     let mut frames = 0;
     let end = loop {
         frames += 1;
@@ -359,7 +362,7 @@ fn a_throw_to_the_side_flies_the_same_flight_turned() {
 #[test]
 fn the_readings_of_a_release_are_the_throw() {
     let thrown = throw(12.0, 30.0, 0.0);
-    let flight = Flight::start(&mut airframe(), thrown, Environment::default(), Paper::Stiff).expect("inside the hall");
+    let flight = start(&mut airframe(), thrown, Environment::default()).expect("inside the hall");
     let reading = Reading::of(&flight.state(), flight.time());
     assert_eq!((reading.distance, reading.time), (0.0, 0.0));
     assert!((reading.speed - 12.0).abs() < 1e-9);
@@ -371,8 +374,7 @@ fn the_readings_of_a_release_are_the_throw() {
 #[test]
 fn the_pose_puts_the_centre_of_mass_where_the_flight_has_it() {
     let mut airframe = airframe();
-    let flight =
-        Flight::start(&mut airframe, throw(9.0, 10.0, 15.0), Environment::default(), Paper::Stiff).expect("inside");
+    let flight = start(&mut airframe, throw(9.0, 10.0, 15.0), Environment::default()).expect("inside");
     let state = flight.state();
     let pose = pose(&state, airframe.model());
     assert!((pose.transform_point(airframe.model().center_of_mass()) - state.position).length() < 1e-12);
@@ -381,10 +383,9 @@ fn the_pose_puts_the_centre_of_mass_where_the_flight_has_it() {
 #[test]
 fn a_throw_the_flight_model_refuses_gives_its_error() {
     let low = Environment { hall: paper_flight::Hall { height: 1.0, ..Default::default() }, ..Default::default() };
-    let refused = Flight::start(&mut airframe(), throw(9.0, 10.0, 0.0), low, Paper::Stiff).map(|_| ());
+    let refused = start(&mut airframe(), throw(9.0, 10.0, 0.0), low).map(|_| ());
     assert!(matches!(refused, Err(SimulationError::StartsOutsideHall { .. })), "{refused:?}");
-    let too_fast =
-        Flight::start(&mut airframe(), throw(500.0, 10.0, 0.0), Environment::default(), Paper::Stiff).map(|_| ());
+    let too_fast = start(&mut airframe(), throw(500.0, 10.0, 0.0), Environment::default()).map(|_| ());
     assert!(matches!(too_fast, Err(SimulationError::OutOfRange { .. })), "{too_fast:?}");
 }
 
@@ -392,8 +393,7 @@ fn a_throw_the_flight_model_refuses_gives_its_error() {
 /// tests may be busy.
 #[test]
 fn the_step_budget_is_measured() {
-    let mut flight =
-        Flight::start(&mut airframe(), throw(6.0, 40.0, 0.0), Environment::default(), Paper::Stiff).expect("inside");
+    let mut flight = start(&mut airframe(), throw(6.0, 40.0, 0.0), Environment::default()).expect("inside");
     let start = std::time::Instant::now();
     let (ran, _) = flight.run(2000);
     let each = start.elapsed().as_secs_f64() / ran.max(1) as f64;

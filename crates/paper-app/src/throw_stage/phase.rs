@@ -12,7 +12,7 @@ use super::camera::Shot;
 use super::flight::{Airframe, Flight, Flown, Pace, Path};
 use super::rest::Rest;
 use super::scene::touch_point;
-use super::settings::{Charge, Paper, ThrowSettings};
+use super::settings::{Charge, Paper, ThrowMode, ThrowSettings};
 use super::told::ToldFlight;
 use super::{SPOT_IN_PICTURE, along, flight, release_point};
 use crate::view::Bounds;
@@ -72,6 +72,21 @@ pub(super) enum Hand {
     #[default]
     Open,
     Charging(Charging),
+    /// The player threw before the plane's bending model was there, which
+    /// every throw needs (D68). The plane stays in the hand and goes once
+    /// the screen has taken the model, after a second of frames (D77).
+    Waiting(Waiting),
+}
+
+/// What waits in the hand for the bending model ([`Hand::Waiting`]): what
+/// the player asked for, decided when they asked.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Waiting {
+    /// A throw of these values, made this way.
+    Throw { thrown: ThrowSettings, origin: ThrowOrigin },
+    /// "Throw it 20 times" of this throw. Its paper is decided when it
+    /// starts, once it is known whether the plane can bend.
+    Series { origin: ThrowOrigin, base: ThrowSettings, seed: u64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -102,6 +117,16 @@ pub(super) enum ThrowOrigin {
     Exact,
     /// By aim and hold, with the press held to this charge.
     Aimed(Charge),
+}
+
+impl ThrowOrigin {
+    /// The way of throwing that made it.
+    pub(super) fn mode(self) -> ThrowMode {
+        match self {
+            ThrowOrigin::Exact => ThrowMode::Exact,
+            ThrowOrigin::Aimed(_) => ThrowMode::AimAndHold,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

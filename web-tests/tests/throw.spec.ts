@@ -30,7 +30,8 @@ const SENTENCES = [
   /^Turned away to the (left|right)\.$/,
   /^Hit the wall\.$/,
   /^Hit the ceiling\.$/,
-  /^Thrown too hard for this plane: the air folded the paper up\.$/,
+  /^Folded up as it left the hand\.$/,
+  /^Folded up in the air \d+\.\d s after the release, at \d+\.\d m\/s\.$/,
 ];
 
 async function thrown(page: Page): Promise<ThrowState> {

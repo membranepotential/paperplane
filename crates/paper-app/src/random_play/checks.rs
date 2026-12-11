@@ -244,7 +244,8 @@ fn negative_zero(text: &str) -> bool {
 }
 
 /// Where controls may be cut: the areas that scroll. In the gallery, the
-/// one screen without a 3D view, the whole content scrolls.
+/// one screen without a 3D view, the whole content scrolls. A floating card
+/// names the part of it that scrolls itself (`Registry::scrolls`).
 fn scrolling_areas(app: &Headless, layout: &Layout) -> Vec<Rect> {
     let mut areas = vec![layout.tool_row];
     match layout.panels {
@@ -254,6 +255,7 @@ fn scrolling_areas(app: &Headless, layout: &Layout) -> Vec<Rect> {
     if !app.is_visible("view") {
         areas.push(layout.content);
     }
+    areas.extend_from_slice(app.core().controls().scrolls());
     areas
 }
 

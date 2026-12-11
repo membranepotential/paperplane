@@ -77,6 +77,7 @@ impl Control {
 pub struct Registry {
     controls: Vec<(TestId, Control)>,
     surfaces: Vec<Rect>,
+    scrolls: Vec<Rect>,
     pictures: Vec<Rect>,
     marks: Vec<(egui::Pos2, crate::screen::MarkKind)>,
     /// A dialog was drawn: everything behind it takes no input.
@@ -89,6 +90,14 @@ impl Registry {
     /// picture tests compare them strictly; outside lies the 3D scene.
     pub fn surfaces(&self) -> &[Rect] {
         &self.surfaces
+    }
+
+    /// The areas of floating cards that scroll in the frame, such as the
+    /// moves of a fold line in a low view ([`record_scroll`]). A control may
+    /// be cut there. The panels and the sheet scroll too; the layout names
+    /// those.
+    pub fn scrolls(&self) -> &[Rect] {
+        &self.scrolls
     }
 
     /// The rendered pictures drawn on paper surfaces in the frame, such as
@@ -172,6 +181,12 @@ pub fn record_surface(ctx: &egui::Context, rect: Rect) {
     if rect.is_positive() {
         ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).surfaces.push(rect));
     }
+}
+
+/// Records the visible part of an area that scrolls inside a floating
+/// card. See [`Registry::scrolls`].
+pub fn record_scroll(ctx: &egui::Context, rect: Rect) {
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).scrolls.push(rect));
 }
 
 /// Records that a dialog shows, which takes all input from what lies

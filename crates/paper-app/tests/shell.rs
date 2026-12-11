@@ -1172,6 +1172,15 @@ fn nothing_behind_the_replace_question_takes_input_in_its_first_frame() {
         Stage::Throw(stage) => stage.told().map(|told| told.phase),
         _ => None,
     };
+    // A throw this early waits in the hand until the screen takes the
+    // plane's bending model, after a second of frames (D77): two seconds
+    // of frames are enough.
+    for _ in 0..120 {
+        if phase(&app) != Some(ToldPhase::Aiming) {
+            break;
+        }
+        app.advance(1.0 / 60.0);
+    }
     assert_ne!(phase(&app), Some(ToldPhase::Aiming), "Space throws in the Throw step");
     open_gallery(&mut app);
     assert!(!app.is_visible("replace-plane-confirm"), "no old question in the gallery");

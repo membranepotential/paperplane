@@ -65,7 +65,9 @@ pub fn show(
             let below = if flaps.is_some() { control + 2.0 * theme::SPACE_2 } else { 0.0 };
             let room = within.height() - 2.0 * (theme::SPACE_4 + theme::SPACE_3) - ui.min_rect().height() - below;
             let entries = egui::ScrollArea::vertical().id_salt("fold-moves").max_height(room.max(control));
-            let mut picked = entries.show(ui, |ui| moves_of(ui, state, line, moves)).inner;
+            let shown = entries.show(ui, |ui| moves_of(ui, state, line, moves));
+            registry::record_scroll(ui.ctx(), shown.inner_rect);
+            let mut picked = shown.inner;
             if let Some(FlapsEntry { chosen }) = flaps {
                 widgets::separator(ui);
                 let response = entry(ui, TestId::new("fold-flaps"), chosen, text::FLAPS_NOTE, false, true);

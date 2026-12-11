@@ -230,19 +230,20 @@ fn twenty_throws_by_aim_and_hold_and_throw_again_on_their_card_repeat_the_aim() 
     let aim = player.state().aim;
     let speed = player.flying().flight.thrown().speed;
     player.land();
+    player.app.click("throw-series").expect("the tool row offers it");
+    let mut seeds = Vec::new();
     for round in 1..=3 {
-        player.app.click("throw-series").expect("the tool row offers it");
         player.until_done(120.0);
         let Phase::SeriesDone(done) = player.phase() else { panic!("round {round}: the series is done") };
         assert_eq!(done.base, aim.with(speed), "round {round}: the twenty repeat the aim at the same strength");
+        seeds.push(done.seed);
+        // "Throw again" on the card of a series throws the twenty again
+        // (D77), with a new scatter.
         player.app.click("throw-again").expect("the card offers it");
-        let thrown = player.flying().flight.thrown();
-        assert_eq!(thrown.speed, speed, "round {round}: the same strength");
-        let off = off_the_aim(&thrown, aim);
-        assert!(off <= release_error::DIRECTION.1, "round {round}: {off}° off the aim");
-        assert!(thrown.angles.bank.degrees().abs() <= release_error::BANK.1, "round {round}: {thrown:?}");
-        player.land();
+        assert!(matches!(player.phase(), Phase::Series(_)), "round {round}: twenty again");
     }
+    seeds.dedup();
+    assert_eq!(seeds.len(), 3, "each series its own scatter: {seeds:?}");
 }
 
 /// "Throw" while a plane flies does what the space key does then: it skips
@@ -391,9 +392,9 @@ fn twenty_throws_are_computed_over_many_frames_and_give_a_range_and_their_throw(
     let (again, _, _) = run();
     assert!(again.app.shows_text(&text::range(shortest, longest)), "the same series gives the same range");
 
-    // From the range the next throw is one press away.
+    // From the range the next twenty are one press away (D77).
     player.app.click("throw-again").expect("the card offers it");
-    assert!(matches!(player.phase(), Phase::Flying(_)));
+    assert!(matches!(player.phase(), Phase::Series(_)));
 }
 
 #[test]
