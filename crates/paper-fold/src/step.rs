@@ -1,7 +1,10 @@
-//! One fold step and a whole program (D8): [`preview_step`] cuts the
-//! packet along the step's line, checks every rule, and moves the chosen
-//! flaps where their motion lands them. It returns a valid packet or the
-//! reason why not; no code path builds a packet that breaks a rule.
+//! One fold step and a whole program (D8). Before a step: the line it
+//! uses ([`resolve_line`]) and the flaps it offers ([`flaps`]). The step:
+//! [`preview_step`] cuts the packet along the step's line, checks every
+//! rule, moves the chosen flaps where their motion lands them, and records
+//! the crease the fold makes. It returns a valid packet or the reason why
+//! not; no code path builds a packet that breaks a rule. A whole program:
+//! [`fold`], and [`build`], which shapes the packet too.
 
 use paper_geom::{ConvexPolygon, Isometry2, Line2};
 
