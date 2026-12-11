@@ -721,7 +721,7 @@ $$\varphi_{hinge} = \frac{M_{fold}}{k_c\,L_c} \tag{38}$$
 
 *In words: a crease is a spring; its stiffness grows with its length. $k_c$ = 0.015 N is the moment per radian and per metre of crease for one layer (`crease_stiffness`).*
 
-**The paper values** (`StiffnessParams` in `structure/mod.rs`, from [note 07](../research/07-paper-structure.md#material-data-for-copy-paper)):
+**The paper values** (`StiffnessParams` in `structure/input.rs`, from [note 07](../research/07-paper-structure.md#material-data-for-copy-paper)):
 
 | Quantity | Value | Source |
 |---|---|---|
@@ -747,7 +747,7 @@ The turn of a member is linear in the loads, so `Structure::new` computes the an
 
 **Assumptions and limits.** The check is linear and static: small deflections, no buckling, no flutter, no change of the air load by the deflection. The truth lies between the loose and the glued bound, and the two can be far apart for thick stacks. The crease stiffness is one number for all creases, fresh or worn. The fold limit and the fold time are the project's choices. No published study of the structure of paper planes was found to compare with ([note 07](../research/07-paper-structure.md#paper-airplanes-specifically)).
 
-**Code and tests.** `structure/mod.rs` (`StiffnessParams`, `report`), `structure/parts.rs`, `structure/section.rs`, `structure/response.rs`, `CheckedFlight` in `sim/checked.rs`. Tests in `tests/structure.rs`: `gravity_alone_bends_nothing`, `a_flat_sheet_keeps_its_shape_under_a_linear_pressure`, `cutting_panels_into_smaller_ones_changes_nothing`, `every_preset_holds_in_its_own_glide_with_a_margin`; in `tests/fold_up.rs`: `a_plane_that_holds_flies_exactly_as_a_stiff_one`, `a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight`, `a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there`.
+**Code and tests.** `structure/mod.rs` (`Structure`, `report`), `structure/input.rs` (`StiffnessParams`), `structure/condition.rs` (`FlightCondition`), `structure/members.rs` (`MemberState`, `Verdict`), `structure/parts.rs`, `structure/section.rs`, `structure/response.rs`, `CheckedFlight` in `sim/checked.rs`. Tests in `tests/structure.rs`: `gravity_alone_bends_nothing`, `a_flat_sheet_keeps_its_shape_under_a_linear_pressure`, `cutting_panels_into_smaller_ones_changes_nothing`, `every_preset_holds_in_its_own_glide_with_a_margin`; in `tests/fold_up.rs`: `a_plane_that_holds_flies_exactly_as_a_stiff_one`, `a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight`, `a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there`.
 
 **The classic dart.** In its glide the wing parts sag by 2.1 mm at the tip and turn by 2.4° with loose layers and by 1.5° with glued ones; 1.4° of either is the turn of the crease. The wings are the member that limits the plane: they hold below 24.3 m/s (12 times the weight) and fold up above 31.3 m/s (20 times the weight). In flights the first `Strain` event appears at a throw of 29.5 m/s, and the dart never folds up below 40 m/s ([D21](README.md#d21-folded-up-in-the-air), table).
 

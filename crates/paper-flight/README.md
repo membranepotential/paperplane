@@ -21,7 +21,7 @@ The crate is pure: no I/O, no clock, no randomness. The same input gives the sam
 | `flex` | The flexible plane, see [The flexible plane: structure](#the-flexible-plane-structure): the mesh (`mesh`, `triangulate`), its springs (`energy`), the sparse solve (`sparse`), the modes (`modes`, `motion`), `FlexModel` (`model`), `Shape` and `ReleaseShape` (`shape`), the air on the bent plane (`air`) and the bending part of a flight (`run`) |
 | `handling` | What the force model says about a plane before it is thrown: `Handling` with `Balance`, `Trim`, `Glide`, `SpeedRange` and `YawStability` (decision D20) in `mod.rs`; the plane in steady, straight air and `FlightModel::handling`, which reads every value off it (`steady.rs`); Lanchester's phugoid with drag for the throw speeds and the reach (`phugoid.rs`) |
 | `report` | What happened in a flight: `FlightReport` with `FlightClass`, `FlightEvent`, `FlightNumbers` and `Tip` (decision D20) |
-| `structure` | The stiffness check, see [Stiffness check](#stiffness-check) |
+| `structure` | The stiffness check, see [Stiffness check](#stiffness-check): `Structure` and `Part` (`mod.rs`); `StiffnessParams`, their limits and `StiffnessError` (`input.rs`); the steady flight of the check, `FlightCondition` (`condition.rs`); the members and how they fare, `Member`, `Bend`, `MemberState`, `StiffnessReport`, `Verdict` (`members.rs`); the parts, joints, sections and the answer of a member to a load (`parts.rs`, `joints.rs`, `panel.rs`, `section.rs`, `response.rs`) |
 
 `model`, `aero`, `throw`, `sim`, `handling` and `report` re-export their public items from the crate root; `structure` is a public module.
 
