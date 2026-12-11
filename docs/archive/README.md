@@ -6,4 +6,4 @@ Back to the [documentation hub](../README.md). The rule that moves a page here: 
 
 | Page | Written | What it was | Current text |
 |---|---|---|---|
-| (none yet) | | | |
+| [journal-part-2-deviations.md](journal-part-2-deviations.md) | 2026-12-10 | How the built session journal differs from its first plan: typed `Noted` variants, a panel behind the menu entry, no first notice in the browser | [logging.md, "How the shells use it"](../architecture/logging.md#how-the-shells-use-it) |
