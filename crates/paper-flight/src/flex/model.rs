@@ -114,21 +114,21 @@ impl PartRegions {
 /// `Arc`.
 #[derive(Debug, Clone)]
 pub struct FlexModel {
-    pub(super) structure: Structure,
-    pub(super) plane: PlaneGeometry,
+    structure: Structure,
+    plane: PlaneGeometry,
     /// The kept modes, ascending in frequency.
-    pub(super) modes: Vec<Mode>,
+    modes: Vec<Mode>,
     /// Per panel, per mode: how the panel moves as a flat piece.
     pub(super) panel_motions: Vec<Vec<RigidMotion>>,
     /// Per part of the structure, per mode: its turn against the paper
     /// across its fold line, radians per metre of mode size.
-    pub(super) part_turns: Vec<Vec<DVec3>>,
+    part_turns: Vec<Vec<DVec3>>,
     /// Per lattice of the flight model: how the paper under each strip and
     /// each vortex moves in each mode (D48).
-    pub(super) footprints: Vec<air::Footprint>,
+    footprints: Vec<air::Footprint>,
     /// The air that moves with the modes, per unit of air density, m³,
     /// row-major: `a_kl` of D46.
-    pub(super) air_mass: Vec<f64>,
+    air_mass: Vec<f64>,
 }
 
 impl FlexModel {

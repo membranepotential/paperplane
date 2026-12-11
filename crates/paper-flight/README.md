@@ -587,7 +587,7 @@ assert!(matches!(ending, Ending::Landed(_)));
 
 `CheckedFlight`, the older stiffness check of D21, is not flown by the app or `paper-cli` any more. It stays with its tests and the validation tables of D21.
 
-`tests/flex_flight.rs` and `src/flex/run.rs` hold the flight rows of the design's "Checks": a plane without modes flies bit for bit, paper 25 times stiffer flies as far as the stiff plane, a plucked mode loses energy, the air damps every mode, bending relieves the load of the held dart, one mode turns the wings as all modes do, the wings start bent and do not swing past it, `the_basic` folds up at 15 m/s, the energy guard and the cost. `src/flex/probe.rs` holds the ignored investigations of FX3 (the turn by the number of modes, the first moments of a throw, three couplings of the air, the tab's hinge moment, `κ`, and the owner's coin measurement):
+`tests/flex_flight.rs` and `src/flex/run.rs` hold the flight rows of the design's "Checks": a plane without modes flies bit for bit, paper 25 times stiffer flies as far as the stiff plane, a plucked mode loses energy, the air damps every mode, bending relieves the load of the held dart, one mode turns the wings as all modes do, the wings start bent and do not swing past it, `the_basic` folds up at 15 m/s, the energy guard and the cost. `src/flex/probe/` holds the ignored investigations of FX3 and FX4, one file per topic (the turn by the number of modes, the first moments of a throw, three couplings of the air, the tab's hinge moment, `κ`, and the owner's coin measurement):
 
 ```sh
 cargo test -p paper-flight --release --test flex_flight table_of_the_presets -- --ignored --nocapture
