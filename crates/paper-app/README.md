@@ -212,7 +212,7 @@ Two moments take long enough to notice. Measured on 2026-12-10 with a release bu
 |---|---|---|---|
 | The gallery's first frame, which folds and shapes every plane | 17 to 53 ms for the first two frames | Firefox 64 to 196 ms, Chromium 120 to 590 ms, Chromium in software 310 to 860 ms. In Chromium 94 to 193 ms of it are the program's frame; the rest is the renderer's first draw. | In the browser the page's "Loading Paperplane…" stays until this frame is on screen. |
 | Working a plane out for flight: the flight model with the handling values (`flight::Airframe::new`), then the stiffness (`Airframe::stiffen`) | The model 5 to 18 ms, the stiffness 29 to 254 ms (the blank sheet the least, the Classic dart the most) | 210 to 380 ms for the frame that does both for the Classic dart, on the four graphics card profiles in two runs | Nothing, if the player looked at the plane first: see below. Otherwise the frame of the click says "One moment: getting the plane ready to fly." (`widgets::busy_note`), the next frame enters the step with the model, and the frame after it works out the stiffness with the hall already on screen. |
-| How the plane bends (`Airframe::prepare_bending`, D73), which every throw needs since its rule of folding up is the bending model's (D68) | 0.1 to 1.5 s on a thread of its own (load average about 20) | One frame of 600 to 970 ms for the Classic dart, with the switch "Paper bends" off or on | With the switch on, the line "One moment: working out how this paper bends." for at least 0.75 s of frames natively; with it off, nothing natively. In the browser a line ("… how this paper bends." or "… from which speed this plane folds up."), then one frame that blocks. A throw made before the model is there waits for it. |
+| How the plane bends (`Airframe::prepare_bending`, D73), which every throw needs since its rule of folding up is the bending model's (D68) | 0.1 to 1.5 s on a thread of its own (load average about 20) | One frame of 600 to 970 ms for the Classic dart, with the switch "Paper bends" off or on | With the switch on, the line "One moment: working out how this paper bends." for at least 0.75 s of frames natively; with it off, nothing natively. Natively no frame waits for the thread: from 0.75 s of frames on, each frame looks whether it is done (D77). In the browser a line ("… how this paper bends." or "… from which speed this plane folds up."), then one frame that blocks. A throw made before the model is there waits in the hand, and the hint line says "One moment: working out how this plane bends. Then it flies."; it flies in the frame the model comes, or Escape calls it off. |
 | Entering the Throw step for a plane that is worked out | 0.3 to 3.5 ms for the frame of the click, 1 to 3 ms for the first frame of the step | 5 to 24 ms for the longest frame while the step opens (230 to 510 ms before the plane was worked out ahead) | The step opens in the frame of the click. |
 
 Each of the two pieces is one call into `paper-flight`, which the shell cannot split, and the browser build has no second thread. So the shell does the work when nobody waits for it:
@@ -400,22 +400,23 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 | `Phase` | What changes it | Next |
 |---|---|---|
 | `Aiming`, hand open | by aim and hold: a press on the view, or Space | `Aiming`, charging |
-| `Aiming`, hand open | with exact values: Space or "Throw" | `Flying` |
-| `Aiming`, charging | let go over the hall | `Flying`, with the charge the gauge showed |
+| `Aiming`, hand open | with exact values: Space or "Throw" | `Flying`; before the bending model is there, `Aiming`, waiting |
+| `Aiming`, waiting | the bending model is there / Escape or the right button | `Flying` or `Series` / `Aiming`, hand open |
+| `Aiming`, charging | let go over the hall | `Flying`, with the charge the gauge showed; before the bending model is there, `Aiming`, waiting |
 | `Aiming`, charging | let go on "Cancel" or beside the hall; the pointer leaves; the window loses the focus | `Aiming`, hand open |
 | `Flying` | the flight ends | `Landed` |
 | `Flying` | a click, Space, "Throw" or "Skip to the end" | `Flying`, at full speed to the end |
 | `Landed` | "Slow-motion replay", or a press on an event | `Replay` |
 | `Replay` | "Back to the result" | `Landed` |
 | `Landed`, `SeriesDone` | a still press / Space | `Aiming`, hand open / the next throw |
-| any | "Throw again" | `Flying` |
-| any | "Throw it 20 times" | `Series` |
+| any but `SeriesDone` | "Throw again" | `Flying` |
+| any | "Throw it 20 times"; on the card of a series also "Throw again" | `Series` |
 | `Series` | the last throw lands / "Stop" | `SeriesDone` / `Aiming` |
 | any that starts a flight | the flight model refuses the throw | `Aiming` with the reason |
 
 `ThrowStage::told` reports the phase as `ToldPhase`, with the flight on the card, to the journal, the browser's test interface and the random player.
 
-**One frame** (`Session::show`): read the input once (`Controls::read`); advance the phase with it and the frame's time (`Session::advance`); draw the panels, the tool row and the cards, which return at most one `Command`; carry it out (`Session::obey`); draw the charge gauge while charging; build the scene and the camera. Then, from the second frame of a visit on, the airframe works out its stiffness and starts its bending model beside the frames; in frames without a flight it searches for the speeds that fold the plane up. A flight runs at most a fixed number of physics steps per frame, so a slow device shows it in slow motion.
+**One frame** (`Session::show`): read the input once (`Controls::read`); advance the phase with it and the frame's time (`Session::advance`); draw the panels, the tool row and the cards, which return at most one `Command`; carry it out (`Session::obey`); draw the charge gauge while charging; build the scene and the camera. Then, from the second frame of a visit on, the airframe works out its stiffness and starts its bending model beside the frames, and looks in every frame whether the model is done; no frame waits for it. In frames without a flight it scans for the mark "can fold up" of the angles that are set ([D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)), 400 physics steps a frame (100 in the browser); a throw of the player's that folds up lowers the mark of its angles. A flight runs at most a fixed number of physics steps per frame, so a slow device shows it in slow motion.
 
 | File | What it holds |
 |---|---|
@@ -425,15 +426,15 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 | `throw_stage/controls.rs` | `Controls`: the input of one frame. |
 | `throw_stage/scene.rs` | The 3D view: the plane, the trail, the arc, earlier throws, the camera. |
 | `throw_stage/told.rs` | `Told`, `ToldPhase`, `ToldFlight`. |
-| `throw_stage/flight/` | `Airframe` and `Airframes`, the bending model's work, the search for the mark "can fold up", `Flight` in progress, `Flown`. |
+| `throw_stage/flight/` | `Airframe` and `Airframes`, the bending model's work, the scan for the mark "can fold up" (`fold_search.rs`), `Flight` in progress, `Flown`. |
 | `throw_stage/settings.rs` | The throw settings, the aim, the charge, the error of the arm, the scatter of a series. |
 | `throw_stage/panels.rs`, `hud.rs`, `balance.rs`, `record.rs` | The panels and cards, the charge gauge and the cancel field, the balance drawing, the flight record. |
 | `throw_stage/camera.rs`, `rest.rs` | The camera that follows; how a landed plane comes to rest. |
 | `throw_stage/text.rs` | Every word of the Throw step, and the words for the flight report. |
 
-**Tests.** `throw_stage/tests/` holds the two ways to throw, input, flying, landing, the report, bending paper, layout, errors and edges, snapshots and pictures; `throw_stage/flight/tests.rs` tests the flights themselves. `throw_stage/snapshots/` holds the main states on a desktop and a phone.
+**Tests.** `throw_stage/tests/` holds the two ways to throw, input, flying, landing, the report, bending paper, the mark "can fold up" against the plane's own throws (`fold_mark.rs`, with the sweep of the gallery to run by hand), layout, errors and edges, snapshots and pictures; `throw_stage/flight/tests.rs` tests the flights themselves. `throw_stage/snapshots/` holds the main states on a desktop and a phone.
 
-**Decisions.** [Throwing](../../docs/interface/README.md#throwing) (D18) and [D73](../../docs/interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending); the flight report is [D20](../../docs/flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model), the release shape [D61](../../docs/flight/flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load), the rule of folding up [D68](../../docs/flight/flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending).
+**Decisions.** [Throwing](../../docs/interface/README.md#throwing) (D18), [D73](../../docs/interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending) and [D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at); the flight report is [D20](../../docs/flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model), the release shape [D61](../../docs/flight/flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load), the rule of folding up [D68](../../docs/flight/flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending).
 
 #### The two shells
 
