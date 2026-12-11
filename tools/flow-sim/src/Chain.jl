@@ -140,8 +140,14 @@ function beam_step!(bm::Beam, f, g, dt)
         Ma .+= Jk' * A * Jk
         Q .+= Jk' * Vector(f[k] + bm.mass[k] * (g - c[k]))
     end
-    rhs = Q - bm.Kb * (bm.q + dt * bm.qd) + Ma * bm.qdd
-    bm.qdd = (M + Ma + dt^2 * bm.Kb) \ rhs
+    # The added-mass estimate on both sides lags by one step. For a mode that swings at the
+    # rate w this lag feeds the swing at the rate (Ma / M) dt w^2 / 2, which grows with the
+    # stiffness. A damping in proportion to the stiffness removes exactly this: its rate is
+    # eta w^2 / 2. With eta a little above (Ma / M) dt the slow bending modes keep a damping
+    # below one percent and the fast ones die out.
+    eta = 1.5 * maximum(bm.added ./ bm.mass) * dt
+    rhs = Q - bm.Kb * (bm.q + (dt + eta) * bm.qd) + Ma * bm.qdd
+    bm.qdd = (M + Ma + (dt^2 + eta * dt) * bm.Kb) \ rhs
     bm.qd += dt * bm.qdd
     bm.q += dt * bm.qd
     # the centre of mass after the step
@@ -277,6 +283,11 @@ function run_chain(c::Case; stiffness, links=24, mem=Array, log=stdout)
             flush(log); flush(io)
         end
         -xc[2] >= c.drop * L && break
+        # A chord folded onto itself: the chain has no contact with itself, so the run ends here.
+        if len < 0.5 * L
+            @printf(log, "%s folded at t=%.3f (end to end %.2f chords)\n", c.name, t / L, len / L)
+            break
+        end
     end
     close(io); frames === nothing || (close(frames); close(shapes))
     wall = time() - t0
