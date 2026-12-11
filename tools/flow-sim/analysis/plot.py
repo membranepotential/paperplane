@@ -66,9 +66,14 @@ def draw_frame(ax, folder: str, row, n: int, cells: int, centre, beta: float, li
     x0 = (-0.5 - centre[0]) / cells; x1 = (n + 1.5 - centre[0]) / cells
     y0 = (-0.5 - centre[1]) / cells; y1 = (n + 1.5 - centre[1]) / cells
     ax.imshow(w.T * cells, origin="lower", extent=(x0, x1, y0, y1), cmap="RdBu_r", vmin=-lim, vmax=lim)
-    th = row[4]; c, s = math.cos(th), math.sin(th)
-    corners = np.array([[-0.5, -beta / 2], [0.5, -beta / 2], [0.5, beta / 2], [-0.5, beta / 2], [-0.5, -beta / 2]])
-    ax.fill(corners[:, 0] * c - corners[:, 1] * s, corners[:, 0] * s + corners[:, 1] * c, color="k")
+    shapes = os.path.join(folder, "shapes.csv")
+    if os.path.exists(shapes):                 # a bending chord: its nodes, relative to the centre of mass
+        nodes = np.loadtxt(shapes, delimiter=",", ndmin=2)[k].reshape(-1, 2)
+        ax.plot(nodes[:, 0], nodes[:, 1], color="k", lw=1.5)
+    else:
+        th = row[4]; c, s = math.cos(th), math.sin(th)
+        corners = np.array([[-0.5, -beta / 2], [0.5, -beta / 2], [0.5, beta / 2], [-0.5, beta / 2], [-0.5, -beta / 2]])
+        ax.fill(corners[:, 0] * c - corners[:, 1] * s, corners[:, 0] * s + corners[:, 1] * c, color="k")
     ax.set_xlim(-half, half); ax.set_ylim(-half, half); ax.set_aspect("equal")
     ax.set_title(f"t = {row[1]:.1f}, x = {row[2]:.1f}, y = {row[3]:.1f}", fontsize=9)
     ax.set_xticks([]); ax.set_yticks([])

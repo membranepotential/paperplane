@@ -124,11 +124,16 @@ def main() -> None:
     p.add_argument("--until", type=float, default=math.inf)
     p.add_argument("--ut", type=float)
     p.add_argument("--chord", type=float)
+    p.add_argument("--drop", type=float, help="with --flight: the ground lies this many chords below the release")
     p.add_argument("--flight", action="store_true", help="one flight to the ground instead of mean values")
     a = p.parse_args()
     for path in a.csv:
         s = load(path)
         if a.flight:
+            if a.drop is not None:                       # cut the series at the ground
+                below = np.nonzero(s.y <= -a.drop)[0]
+                n = int(below[0]) + 1 if len(below) else len(s.t)
+                s = Series(*(getattr(s, f)[:n] for f in s.__dataclass_fields__))
             print(flight(path.rsplit("/", 1)[-1].removesuffix(".csv"), s, a.ut, a.chord))
             continue
         print(row(path.rsplit("/", 1)[-1].removesuffix(".csv"), means(s, a.skip, a.until), a.ut, a.chord))
