@@ -13,7 +13,8 @@ use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, REAL_FROM, RELEASE_
 use crate::throw_stage::panels::step_to_change_in;
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::{ThrowMode, scatter};
-use crate::throw_stage::{MOST_SERIES_STEPS, SERIES_THROWS, ToldPhase, series_budget, text};
+use crate::throw_stage::camera::lag_after_a_start;
+use crate::throw_stage::{MOST_SERIES_STEPS, SERIES_THROWS, SLOW_MOTION, ToldPhase, series_budget, text};
 use crate::ui::widgets::Unit;
 
 /// The replay on screen.
@@ -359,6 +360,91 @@ fn a_slow_frame_of_a_replay_shows_no_more_than_a_slow_frame_of_a_flight() {
     player.app.pause(0.5);
     let shown = replay(&player).time - before;
     assert!((shown - STEPS_PER_FRAME as f64 * PHYSICS_DT).abs() < 1e-9, "{shown} s in one slow frame");
+}
+
+/// The speed of the owner's hard throw (request 78): the Classic dart at
+/// 20.3 m/s, 28.7° up. It climbs and slows down for its first 0.7 s.
+const HARD_THROW: f64 = 20.3;
+
+/// The replay of that throw, just started.
+fn replay_of_a_hard_throw() -> Player {
+    let mut player = Player::desktop();
+    player.state().speed = HARD_THROW;
+    player.state().angles.elevation = Angle::from_degrees(28.7);
+    player.throw_exact();
+    player.land();
+    player.app.advance(1.0);
+    player.app.click("replay").expect("the card offers it");
+    player
+}
+
+/// Closes the replay and starts it again.
+fn replay_again(player: &mut Player) {
+    player.app.click("replay-close").expect("the replay can be closed");
+    player.app.advance(1.0);
+    player.app.click("replay").expect("the card offers it");
+}
+
+/// Watches the replay until it shows second `until` of the flight: how
+/// near the eye came to the plane on the way, and how far from it.
+fn watched(player: &mut Player, until: f64) -> (f64, f64) {
+    let (mut nearest, mut farthest) = (f64::MAX, f64::MIN);
+    while replay(player).time < until {
+        assert!(replay(player).playing, "the replay runs");
+        player.app.advance(0.0);
+        let plane = replay(player).landed.flown.state_at(replay(player).time).position;
+        let away = player.app.camera().expect("a frame was drawn").eye.distance(plane);
+        (nearest, farthest) = (nearest.min(away), farthest.max(away));
+    }
+    (nearest, farthest)
+}
+
+/// The replay's camera stays with a plane that slows down, also when the
+/// replay starts to move again from a standstill or changes its pace: after
+/// a pause, with the slow motion switched off, and after the timeline was
+/// dragged (review R21: a limit on the eye's speed left the eye 10 m behind
+/// after pause and play).
+///
+/// The eye stays as near as in a replay that runs through, give or take
+/// what its spring falls behind when the plane takes up speed beside it
+/// (`camera::lag_after_a_start`).
+#[test]
+fn the_replay_s_camera_stays_with_the_plane_after_a_pause_a_change_of_pace_and_a_scrub() {
+    let mut player = replay_of_a_hard_throw();
+    // While the dart climbs and slows down.
+    let until = 0.9;
+    assert!(replay(&player).landed.flown.duration() > until + 0.1, "the flight lasts longer than what is watched");
+    let (nearest, farthest) = watched(&mut player, until);
+    assert!((1.5..4.0).contains(&nearest) && farthest - nearest < 0.5, "run through: {nearest} to {farthest} m");
+    let stays_near = |(near, far): (f64, f64), speed_taken_up: f64, case: &str| {
+        let band = lag_after_a_start(speed_taken_up);
+        assert!(
+            near > nearest - band && far < farthest + band,
+            "{case}: the eye is {near} to {far} m from the plane, run through {nearest} to {farthest} m, band {band} m"
+        );
+    };
+
+    replay_again(&mut player);
+    player.app.advance(0.1);
+    player.app.key(Key::Space);
+    assert!(!replay(&player).playing, "Space pauses");
+    player.app.advance(1.0);
+    player.app.key(Key::Space);
+    stays_near(watched(&mut player, until), SLOW_MOTION * HARD_THROW, "paused and played again");
+
+    replay_again(&mut player);
+    player.app.click("replay-slow").expect("the replay offers real time");
+    assert!(!replay(&player).slow && replay(&player).time < 0.1, "real time from the start");
+    stays_near(watched(&mut player, until), (1.0 - SLOW_MOTION) * HARD_THROW, "slow motion off at the start");
+
+    replay_again(&mut player);
+    let slider = player.app.control("replay-time").expect("the timeline has its slider").rect;
+    player.app.drag(slider.center(), slider.left_center() + egui::vec2(0.08 * slider.width(), 0.0));
+    let moment = replay(&player).time;
+    assert!(!replay(&player).playing && (0.02..0.5).contains(&moment), "dragged to second {moment}, while it climbs");
+    player.app.advance(0.5);
+    player.app.key(Key::Space);
+    stays_near(watched(&mut player, until), SLOW_MOTION * HARD_THROW, "scrubbed and played");
 }
 
 #[test]

@@ -162,51 +162,30 @@ pub struct Follow {
     look: Spring,
     /// Seconds since the camera took up this flight.
     age: f64,
-    /// How fast the eye moved in the last frame, and how fast the subject
-    /// moved on screen, in metres per second of the player's time.
-    eye_speed: f64,
-    shown: f64,
 }
 
 impl Follow {
     /// A camera that starts as `camera`, the picture now on screen, and at
     /// rest, so that it moves from there to the plane without a cut.
     pub fn from(camera: &Camera) -> Follow {
-        Follow {
-            eye: Spring::resting(camera.eye),
-            look: Spring::resting(camera.target),
-            age: 0.0,
-            eye_speed: 0.0,
-            shown: 0.0,
-        }
+        Follow { eye: Spring::resting(camera.eye), look: Spring::resting(camera.target), age: 0.0 }
     }
 
     /// Moves toward its place for `shot`, for `dt` seconds.
+    ///
+    /// The eye's speed has no limit of its own. One that kept the eye from
+    /// speeding up while the plane slows down on screen (request 78) also
+    /// kept it from catching up whenever it started slower than the plane:
+    /// it moved at 0.4 m/s for the first 0.45 s of a hard throw, and stood
+    /// 9 m from the plane after pause and play in a replay (review R21).
+    /// What the eye does without it is in `docs/rendering/README.md`,
+    /// "Cameras".
     pub fn follow(&mut self, shot: &Shot, stage: &Stage<'_>, dt: f64) {
         self.age += dt.max(0.0);
         let caught_up = (self.age / CATCH_UP).clamp(0.0, 1.0);
         let (eye, look) = wanted(shot, stage, caught_up * caught_up * (3.0 - 2.0 * caught_up));
-        let before = self.eye.at;
         self.eye.toward(eye, EYE_RATE, dt);
         self.look.toward(look, LOOK_RATE, dt);
-        // While the plane slows down on screen the eye does not speed up
-        // (request 78). Catching up from the thrower's place it did: a dart
-        // thrown at 20 m/s and 29° up slowed from 12 to 10 m/s on screen
-        // while the eye still sped up to 14.5 m/s, so the hall streamed
-        // past faster and the dart looked as if it sped up while it climbed.
-        let shown = shot.motion.length();
-        if shot.scene == Scene::Flight && shown < self.shown && dt > 0.0 {
-            let step = self.eye.at - before;
-            let most = self.eye_speed * dt;
-            if step.length() > most {
-                self.eye.at = before + step.normalize_or_zero() * most;
-                self.eye.velocity = self.eye.velocity.clamp_length_max(self.eye_speed);
-            }
-        }
-        if dt > 0.0 {
-            self.eye_speed = self.eye.at.distance(before) / dt;
-        }
-        self.shown = shown;
     }
 
     /// Jumps to its place for `shot`, as after a cut, and moves on with the
@@ -219,7 +198,6 @@ impl Follow {
         self.eye = Spring { at: eye - behind(EYE_RATE), velocity: shot.motion };
         self.look = Spring { at: look - behind(LOOK_RATE), velocity: shot.motion };
         self.age = CATCH_UP;
-        (self.eye_speed, self.shown) = (shot.motion.length(), shot.motion.length());
     }
 
     /// The camera for the picture: inside the hall, and with `subject` in it.
@@ -378,6 +356,16 @@ impl OwnView {
         self.offset.zoom(1.0 / steer.zoom);
         self.offset.pan(&framing, steer.pan, height);
     }
+}
+
+/// How far the eye falls behind its place at most when a subject it stands
+/// still beside starts to move at `speed`, in metres: a critically damped
+/// spring that takes up a goal at that speed lags it by `speed / (e · rate)`
+/// at its worst, a fifth of a second later. The tests of the replay's
+/// camera take their bounds from it.
+#[cfg(test)]
+pub(super) fn lag_after_a_start(speed: f64) -> f64 {
+    speed / (std::f64::consts::E * EYE_RATE)
 }
 
 /// What the player does to their own view in one frame ([`OwnView::steer`]).
@@ -586,39 +574,46 @@ mod tests {
         assert!(camera.eye.y > touch.y + 0.4, "seen from above: {}", camera.eye);
     }
 
-    /// The eye of a camera that follows a climbing dart, thrown at 20 m/s
-    /// and shown in slow motion at first, never speeds up while the dart
-    /// slows down on screen: the hall does not stream past faster while the
-    /// dart climbs (request 78).
+    /// A camera that stands still at its place beside a plane, and then
+    /// follows it while it slows down, falls behind and is back at its
+    /// follow distance once the catch-up is over and the spring has
+    /// settled (review R21: a limit on the eye's speed kept it 36 m behind
+    /// after 4 s). The bounds are the spring's:
+    ///
+    /// - without its lead the spring lags a goal at speed `v` by
+    ///   `2 v / EYE_RATE`, so the eye is never further behind than that;
+    /// - the lead is there in full after [`CATCH_UP`], and `4 / EYE_RATE`
+    ///   seconds later a critically damped spring has less than a tenth of
+    ///   its gap left (`5 e⁻⁴`).
+    ///
+    /// The bounds do not depend on how fast the plane slows down.
     #[test]
-    fn the_eye_does_not_speed_up_while_the_plane_slows_down() {
+    fn a_camera_at_rest_beside_a_plane_that_slows_down_catches_up_with_it() {
         let hall = paper_geom::HALL;
         let stage = stage(&hall, 1.6);
-        let mut follow = Follow::from(&hand());
-        let (mut at, mut velocity) = (DVec3::new(0.0, 1.8, 0.0), DVec3::new(17.8, 9.7, 0.0));
         let dt = 1.0 / 60.0;
-        let (mut eye, mut eye_speed, mut shown_before) = (follow.camera(at, &stage).eye, 0.0, 0.0);
-        let mut slowed = 0;
-        for frame in 0..120 {
-            let pace = flight_pace(f64::from(frame) * dt);
-            // Gravity and a drag that slows the dart down as a climb does.
-            velocity += (DVec3::new(0.0, -9.81, 0.0) - velocity * (0.06 * velocity.length())) * dt * pace;
-            at += velocity * dt * pace;
-            follow.follow(&Shot::flight(at, velocity, pace, DVec3::X), &stage, dt);
-            let now = follow.camera(at, &stage).eye;
-            let (moved, shown) = ((now - eye).length() / dt, velocity.length() * pace);
-            if shown < shown_before {
-                slowed += 1;
-                assert!(moved <= eye_speed + 1e-6, "frame {frame}: the eye sped up to {moved} m/s from {eye_speed}");
+        let speed = 10.0;
+        let lag = 2.0 * speed / EYE_RATE;
+        let settled_after = CATCH_UP + 4.0 / EYE_RATE;
+        for slows_by in [0.05, 0.5, 2.0] {
+            let (mut at, mut velocity) = (DVec3::new(20.0, 1.8, 0.0), DVec3::X * speed);
+            // A replay that stands still shows the plane from this place.
+            let beside = settled(&Shot::flight(at, velocity, 0.0, DVec3::X), &hall, 1.6);
+            let follows_from = beside.eye.distance(at);
+            let mut follow = Follow::from(&beside);
+            for frame in 1..=240 {
+                velocity -= DVec3::X * (slows_by * dt);
+                at += velocity * dt;
+                follow.follow(&Shot::flight(at, velocity, 1.0, DVec3::X), &stage, dt);
+                let away = follow.camera(at, &stage).eye.distance(at);
+                let seconds = f64::from(frame) * dt;
+                assert!(away < follows_from + lag, "{slows_by} m/s²: {away} m behind after {seconds} s");
+                if seconds >= settled_after {
+                    let off = (away - follows_from).abs();
+                    assert!(off < 0.1 * lag, "{slows_by} m/s²: {away} m, not {follows_from} m, after {seconds} s");
+                }
             }
-            (eye, eye_speed, shown_before) = (now, moved, shown);
         }
-        assert!(slowed >= 50, "the dart slowed down on screen in many frames: {slowed}");
-    }
-
-    /// The pace of the release's slow motion, by the time of the player.
-    fn flight_pace(seconds: f64) -> f64 {
-        crate::throw_stage::flight::release_pace(seconds * crate::throw_stage::flight::RELEASE_PACE)
     }
 
     #[test]
