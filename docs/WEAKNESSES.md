@@ -8,15 +8,15 @@ Sources are abbreviated: "row N" is a row of [REQUESTS.md](REQUESTS.md); R13 to 
 
 ## Counts
 
-104 rows (105 when compiled; row 1, the two halls, left the list with bundle 3 on 2026-12-11; the numbers of the other rows stay).
+105 rows (105 when compiled, one added since: row 106; row 1, the two halls, left the list with bundle 3 on 2026-12-11; the numbers of the other rows stay).
 
 | Rank | 1A | 1B | 1C | 2A | 2B | 2C | 3A | 3B | 3C |
 |---|---|---|---|---|---|---|---|---|---|
-| Rows | 5 | 0 | 1 | 20 | 20 | 9 | 20 | 20 | 9 |
+| Rows | 5 | 0 | 1 | 20 | 21 | 9 | 20 | 20 | 9 |
 
 | Area | Rows | of them rank 1 | rank 2 |
 |---|---|---|---|
-| throw screen | 19 | 4 | 12 |
+| throw screen | 20 | 4 | 13 |
 | flight model | 15 | 0 | 6 |
 | fold screen | 14 | 0 | 14 |
 | tests and tools | 12 | 0 | 0 |
@@ -73,6 +73,7 @@ No row is 1B: every rank-1 row either has a known cause and a round (1A) or need
 | 35 | The browser builds the bending model on a plane's first visit and blocks a frame | One frame of 0.3 to 1.0 s on entering the Throw step, also with the switch off; a click on "Throw it" within 0.3 s waits up to half a second | browser | D73 "Limits"; TRY-IT throw and bending rows; W5; R13 #3 (native); R15 #12 | 2 | B: needs work off the frame (no second thread in the browser) or a cheaper build; shares `throw_stage/flight/bending.rs` with the throw loop | planned: slice 4e | |
 | 36 | The scan for "can fold up" takes up to 30 s | The Stable with stiff paper: half a minute until its mark stands; the screen does not sleep | throw screen | D77 "Limits"; D80; L1; F2; STATUS `Next` 5 | 2 | B: no way met all three conditions of D80; row 53 allows giving up exact replay where it costs, which would allow a thread | named in STATUS `Next` 5, no round | |
 | 37 | With bending paper the tips and the yellow speed lines describe stiff paper | The bending Basic loops at 10 to 14 m/s while the line says it glides; a bending card shows no tip | throw screen | R13 #4; D77 "Bending paper"; `flexible-plane.md` "Open decisions" (report on the stiff shape) | 2 | B: needs a fixed point of bending and trim | **not planned** | |
+| 106 | The follow camera looks hectic | It follows every small move of the plane; a tester and the owner named it (the owner also saw the camera seem to speed up, row 85) | throw screen | row 129; row 85 | 2 | B: several algorithms to try, judged by eye on recorded throws | planned: "Later" in the plan, a camera round after the throw loop; low priority by the owner's word | |
 | 38 | The lift jumps 10 % to 22 % when a wing-angle slider passes a threshold | "The player meets it when a shaping slider crosses the threshold" | flight model | `flexible-plane.md` "Findings in the flight model" | 2 | B: measured before D55 and not again; D13's slider row (at most 0.10 per degree after D55) suggests it may be gone | **not planned** | |
 | 39 | An earlier step's line cannot be changed | Only delete the step and fold again | fold screen | row 2; TRY-IT fold row; row 100 (editing in the pattern: idea) | 2 | B: later steps hang on landmarks of earlier ones (D7); needs a design | **not planned** | |
 | 40 | The Shape step does not show the stiffness check | No sag warning, no readout while a slider moves; `docs/folding/README.md` and `docs/interface/README.md` describe one | fold screen | rows 15, 30; A1 #29, #50 | 2 | B | **not planned** | |
