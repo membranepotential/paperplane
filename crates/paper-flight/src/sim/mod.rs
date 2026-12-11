@@ -303,10 +303,11 @@ impl Simulation {
         self.landing
     }
 
-    /// One step of a flexible or watched flight (D46, D68): renew the held
-    /// change of the air load if it is due, advance the rigid body and the
-    /// shape coordinates together, then look for a landing, for a part that
-    /// has turned beyond the fold limit and for one that has folded up.
+    /// One step of a flexible or watched flight (D46, D68): renew the changes
+    /// of the lattice loads by the bending if it is due, advance the rigid
+    /// body and the shape coordinates together, then look for a landing, for
+    /// a part that has turned beyond the fold limit and for one that has
+    /// folded up.
     fn step_flexible(&mut self, dt: f64) {
         let Some(mut bending) = self.flex.take() else { return };
         bending.flexing.renew_if_due(&self.flow(&self.state));
@@ -556,8 +557,8 @@ mod tests {
     }
 
     /// D46, "Checks": halving the physics step changes the distance of the
-    /// flexible dart thrown at 15 m/s by less than 0.5 %. The held change of
-    /// the air load is renewed every `FLEX_AIR_EVERY` steps, so every 1 ms
+    /// flexible dart thrown at 15 m/s by less than 0.5 %. The changes of the
+    /// lattice loads are renewed every `FLEX_AIR_EVERY` steps, so every 1 ms
     /// at the halved step.
     #[test]
     fn halving_the_time_step_changes_a_flexible_flight_by_less_than_half_a_percent() {
