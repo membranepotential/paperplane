@@ -20,10 +20,10 @@
 //! This file holds [`Structure`], which works out the stiffness of a plane
 //! once and answers any load with it.
 //!
-//! - [`input`]: the numbers of the check, their limits, and why it cannot
+//! - `input`: the numbers of the check, their limits, and why it cannot
 //!   answer.
-//! - [`condition`]: the steady flight in which the check loads a plane.
-//! - [`members`]: the members that bend and how they fare under a load.
+//! - `condition`: the steady flight in which the check loads a plane.
+//! - `members`: the members that bend and how they fare under a load.
 //! - `parts`, `joints`, `panel`, `section` and `response`: the parts that
 //!   hang from fold lines, the joints between panels, the sections of a
 //!   beam, and how a member answers a load.

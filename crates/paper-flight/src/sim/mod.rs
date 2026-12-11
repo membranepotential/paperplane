@@ -375,7 +375,7 @@ impl Simulation {
     fn stiff_contact(&self, next: &RigidState) -> Option<Contact> {
         let (hall, corners) = (&self.environment.hall, self.model.corners());
         near_hall(hall, next, self.model.reach())
-            .then(|| first_contact(hall, (&self.state, corners), (next, corners)))
+            .then(|| first_contact(hall, (&self.state, corners.iter().copied()), (next, corners.iter().copied())))
             .flatten()
     }
 
@@ -386,8 +386,7 @@ impl Simulation {
         if !near_hall(hall, next, BENT_REACH * self.model.reach()) {
             return None;
         }
-        let (before, after) = (flex.corners(sizes.0), flex.corners(sizes.1));
-        first_contact(hall, (&self.state, &before), (next, &after))
+        first_contact(hall, (&self.state, flex.corners(sizes.0)), (next, flex.corners(sizes.1)))
     }
 
     /// Counts a step in which the guard on the power of the air loads kept

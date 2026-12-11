@@ -208,11 +208,10 @@ impl FlexModel {
     /// `sizes`, body frame: the points of the bent plane that can touch the
     /// hall. A corner that panels share appears once per panel, since the
     /// panels move apart. Moved as in [`FlexModel::bent`].
-    pub(crate) fn corners(&self, sizes: &[f64]) -> Vec<DVec3> {
+    pub(crate) fn corners(&self, sizes: &[f64]) -> impl Iterator<Item = DVec3> {
         let center_of_mass = self.structure.model().center_of_mass();
         self.panel_moves(sizes)
-            .flat_map(|(panel, moved)| panel.outline().iter().map(move |&corner| moved(corner - center_of_mass)))
-            .collect()
+            .flat_map(move |(panel, moved)| panel.outline().iter().map(move |&corner| moved(corner - center_of_mass)))
     }
 
     /// Each panel with the rigid motion that the mode sizes `sizes` give it,

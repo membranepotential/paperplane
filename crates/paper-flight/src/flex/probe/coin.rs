@@ -155,7 +155,7 @@ enum Grip {
 impl Grip {
     const STEPS: Grip = Grip::Rulers { free: 0.002, depth: f64::INFINITY };
 
-    fn held(self, mesh: &MeshModel, wing: &WingPaper, other: Option<&WingPaper>) -> Vec<Held> {
+    fn held(self, mesh: &MeshModel, wing: &WingPaper, other: Option<&WingPaper>) -> Vec<HeldAxes> {
         let [rear, front] = wing.fold;
         let fold_height = |x: f64| rear.y + (front.y - rear.y) * ((x - rear.x) / (front.x - rear.x)).clamp(0.0, 1.0);
         // The keel walls lie within 0.4 mm of the middle plane `z = 0`.
@@ -199,7 +199,7 @@ impl Grip {
                         free >= clear && in_keel(p, free, f64::INFINITY)
                     }
                 };
-                if held { Held::ALL } else { Held::default() }
+                if held { HeldAxes::ALL } else { HeldAxes::default() }
             })
             .collect()
     }
@@ -332,7 +332,7 @@ fn the_sag_of_a_wing_under_a_coin() {
     let (mesh, wings) = build(0.015, 1.0);
     for (name, grip) in grips {
         let held = grip.held(&mesh, &wings[0], Some(&wings[1]));
-        let count = held.iter().filter(|h| **h == Held::ALL).count();
+        let count = held.iter().filter(|h| **h == HeldAxes::ALL).count();
         let flexibility = Flexibility::held(&mesh.stiffness, &mesh.masses(), &held).unwrap();
         let places = wings[0].places(STEPS_FROM_TAIL);
         let at = |from_tail: f64, inward: f64| {
@@ -392,7 +392,7 @@ fn the_sag_of_a_wing_under_a_coin() {
         for stiffer in [0.8, 1.0, 1.25] {
             let (mesh, wings) = build(crease, stiffer);
             let held = Grip::Edges { from: 0.060 }.held(&mesh, &wings[0], Some(&wings[1]));
-            let count = held.iter().filter(|h| **h == Held::ALL).count();
+            let count = held.iter().filter(|h| **h == HeldAxes::ALL).count();
             let flexibility = Flexibility::held(&mesh.stiffness, &mesh.masses(), &held).unwrap();
             let rest = mesh.rest();
             // The keel's lowest point within 6 mm of the centre of mass along

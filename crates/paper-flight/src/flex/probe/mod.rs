@@ -27,7 +27,7 @@ use std::sync::Arc;
 use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DMat3, DQuat, DVec3};
 
-use super::air::{Bend, ModeMotion, bent_load, closest_on_triangle, renew};
+use super::air::{Bend, LatticeChanges, ModeMotion, bent_load, closest_on_triangle};
 use super::checks::{flex_of, preset, preset_mesh, spread};
 use super::model::MeshModel;
 use super::motion::Weighted;
@@ -80,5 +80,5 @@ fn held_at(params: &AeroParams, speed: f64) -> Flow<'_> {
 fn load_at(flex: &FlexModel, flow: &Flow, sizes: &[f64]) -> air::Load {
     let rates = vec![0.0; sizes.len()];
     let bend = Bend { sizes, rates: &rates };
-    bent_load(flex.air(), flow, bend, &renew(flex.air(), flow, bend)).0
+    bent_load(flex.air(), flow, bend, &LatticeChanges::new(flex.air(), flow, bend)).0
 }
