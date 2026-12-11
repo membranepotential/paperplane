@@ -23,7 +23,7 @@ Back to the [documentation hub](README.md). Report what you find in any form; ev
 1. Connect the phone to the same network as the computer.
 2. On the computer, run `trunk serve --release --address 0.0.0.0`.
 3. Find the computer's address with `ip -4 addr show scope global` (for example `192.168.1.10`).
-4. On the phone, open `http://<that address>:8080`. The gallery appears in the narrow layout.
+4. On the phone, open `http://<that address>:8080`. The gallery appears in the narrow layout. Paperplane needs a screen of at least 356 by 624 points held upright, as on an iPhone 17 or a phone of similar size; on a smaller screen, or a phone on its side with too little room, it shows one sentence that says what to do instead.
 
 Over plain `http` from another device a browser offers no WebGPU, so the phone uses WebGL2. That is expected.
 
