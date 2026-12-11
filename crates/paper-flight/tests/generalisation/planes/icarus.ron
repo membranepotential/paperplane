@@ -1,0 +1,174 @@
+// "Icarus" by Takuo Toda, from Takuo Toda and Andrew Dewar, *Out of This
+// World Paper Airplanes Kit* (Tuttle, 2018), printed pages 44 and 45, steps
+// 1 to 11. The page numbers are derived from the numbering of the e-book's
+// pictures, not read from a printed page. The fold sequence below is in our
+// words; no picture is copied.
+//
+// Paper: the sheet of the kit, 7 by 9.5 inches (177.8 mm by 241.3 mm, the
+// publisher's listing), the short side at the bottom. The kit gives no
+// paper weight; 80 g/m² here. Coordinates in metres: x along the 177.8 mm
+// width, y along the 241.3 mm height. The nose is at the bottom. The plane
+// mirrors across the long centre line, x = 0.0889.
+//
+// Uncertain:
+// - The paper weight (see above).
+// - Book 4, the corner folds. The book says that each corner should just
+//   touch the point where the edge of the folded-up nose crosses the raw
+//   edge of the flap of book 2. On a sheet of the proportions of A4 a fold
+//   through the middle of the bottom edge does that exactly. On the kit
+//   sheet the corner stays 1.6 mm short of the point. The kit sheet has the
+//   lines printed on it; where they lie is not known. Here the fold goes
+//   through the middle of the bottom edge and puts the corner on the line
+//   to that point.
+// - The dihedral. The book gives no angle; its drawing of a straight plane
+//   shows level wings (printed page 27). Level here.
+// - The trim. The book says to bend the back edge of the wing up "a little"
+//   (step 11). The two bends below are the place of the elevator, at 0°.
+//   The trim rule of `docs/flight/corpus.md` sets their angle. The rear
+//   corner of each wing tip lies 18.7 mm from its bend line.
+//
+// The plane was folded, not flown, when this file was written.
+(
+    paper: (
+        size: (width: 0.1778, height: 0.2413),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0, 1 (book 1): The bottom corners to the centre line: each half
+        // of the bottom edge onto the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0889, 0.0)), ((0.0, 0.0))),
+                target: (((0.0889, 0.0)), ((0.0889, 0.2413))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0889, 0.0)), ((0.1778, 0.0))),
+                target: (((0.0889, 0.0)), ((0.0889, 0.2413))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 2, 3 (book 2): The new corners to the centre line: each folded
+        // edge onto the centre line, both layers. The folds lean 22.5° from
+        // the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0889, 0.0)), ((0.0, 0.0889))),
+                target: (((0.0889, 0.0)), ((0.0889, 0.2413))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0889, 0.0)), ((0.1778, 0.0889))),
+                target: (((0.0889, 0.0)), ((0.0889, 0.2413))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 4 (book 3): The nose up so that it just touches the top edge: a
+        // fold at half the height.
+        Fold(
+            line: PointOnto(moving: ((0.0889, 0.0)), target: ((0.0889, 0.2413))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 5, 6 (book 4): The two bottom corners up, each with a fold through
+        // the middle of the bottom edge that leans 24.5° from it (see
+        // "Uncertain").
+        Fold(
+            line: Through(((0.0889, 0.12065)), ((0.034302, 0.145531))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.143498, 0.145531)), ((0.0889, 0.12065))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 7 (book 5): The nose back down, the nose flap only, on the line
+        // through the two points of book 4: 38.92 mm above the fold of
+        // step 4. The line is written with two points of the nose flap,
+        // which lie 81.73 mm from its tip.
+        Fold(
+            line: Through(((0.07, 0.081727)), ((0.1, 0.081727))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 8 (book 6): The tip of the nose up to the edge of the paper under
+        // it, which is the fold of step 4. The fold lies 21.40 mm from the
+        // tip.
+        Fold(
+            line: Through(((0.095, 0.021404)), ((0.083, 0.021404))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 9 (book 7): Fold in half away from you: the left half goes behind
+        // the right one.
+        Fold(
+            line: Through(((0.0889, 0.18)), ((0.0889, 0.2413))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 10 (book 8, 9): The rudder: an inside reverse fold of the rear
+        // end of the spine. The line starts on the spine at the fold of
+        // step 7 and halves the angle between the spine and the line to the
+        // rear outside corner of the sheet; it leans 23.7° from the spine.
+        Reverse(
+            line: Through(((0.0889, 0.159573)), ((0.05302, 0.2413))),
+            way: Inside,
+            flaps: All,
+        ),
+        // 11 (book 10): The wing fold of the right half: from the middle of
+        // the blunt nose edge, 4.43 mm from the spine, to the corner of the
+        // rudder on the trailing edge, 35.88 mm from the spine.
+        Fold(
+            line: Through(((0.12478, 0.2413)), ((0.093332, 0.021404))),
+            direction: Valley,
+            flaps: Only([0, 1]),
+        ),
+        // 12 (book 10): The other wing, behind the packet.
+        Fold(
+            line: Through(((0.05302, 0.2413)), ((0.084468, 0.021404))),
+            direction: Mountain,
+            flaps: Only([1, 2]),
+        ),
+    ],
+    shape: (
+        // Both wings level, at a right angle to the keel.
+        hinges: [
+            (step: 11, angle: 90.0),
+            (step: 12, angle: 90.0),
+        ],
+        // The place of the elevator, not bent: on each wing the triangle
+        // behind the line from the rear end of the wing fold to the point of
+        // the tip 20 mm ahead of its rear corner.
+        bends: [
+            (
+                line: Through(((0.1778, 0.2213)), ((0.12478, 0.2413))),
+                direction: Valley,
+                angle: 0.0,
+                flaps: Only([0]),
+            ),
+            (
+                line: Through(((0.0, 0.2213)), ((0.05302, 0.2413))),
+                direction: Mountain,
+                angle: 0.0,
+                flaps: Only([1]),
+            ),
+        ],
+        // The axis runs along the wing fold of the right half, from the tail
+        // to the nose; its first point is the origin.
+        orientation: (
+            axis: Through(((0.12478, 0.2413)), ((0.093332, 0.021404))),
+            up: LeftOfAxis,
+        ),
+    ),
+    mirror: Through(((0.0889, 0.0)), ((0.0889, 0.2413))),
+)
