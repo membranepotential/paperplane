@@ -8,11 +8,11 @@ Sources are abbreviated: "row N" is a row of [REQUESTS.md](REQUESTS.md); R13 to 
 
 ## Counts
 
-110 rows (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11; the numbers of the other rows stay).
+110 rows (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11; rows 28 and 29 left with the layers that hang on each other (D94, D102), which added rows 122 and 123; the numbers of the other rows stay).
 
 | Rank | 1A | 1B | 1C | 2A | 2B | 2C | 3A | 3B | 3C |
 |---|---|---|---|---|---|---|---|---|---|
-| Rows | 4 | 0 | 1 | 20 | 22 | 11 | 22 | 21 | 9 |
+| Rows | 4 | 0 | 1 | 20 | 21 | 11 | 22 | 22 | 9 |
 
 | Area | Rows | of them rank 1 | rank 2 |
 |---|---|---|---|
@@ -21,7 +21,7 @@ Sources are abbreviated: "row N" is a row of [REQUESTS.md](REQUESTS.md); R13 to 
 | fold screen | 13 | 0 | 12 |
 | tests and tools | 16 | 0 | 2 |
 | gallery and saving | 7 | 0 | 2 |
-| look | 10 | 0 | 6 |
+| look | 10 | 0 | 5 |
 | bending | 9 | 1 | 5 |
 | browser | 5 | 0 | 2 |
 | docs | 5 | 0 | 0 |
@@ -62,8 +62,6 @@ No row is 1B: every rank-1 row either has a known cause and a round (1A) or need
 | 120 | Tests check which error came back, rarely what it says; sums, not their parts | Error payloads (`at`, `instead`, `guide`, `by`) are rarely asserted, so the fold screen could mark the wrong place; no test reads the fold angles of the FOLD export (a mountain fold could be written as +180°); the drag breakdown in `aero/mod.rs` (`strip_parts`) is tested by its sum only; `Angle::sin`, `Angle::cos` and `Grammage::gsm` are read by no test of their crate | tests and tools | [test quality](architecture/test-quality.md), mutation testing of 2026-12-11 | 2 | A | planned: round "tests from the mutation run" | |
 | 121 | The flight crate's tests are not measured by mutation testing | 71 of 5101 mutants ran before AWS took the machine back; `sim/`, `flex/` and most of `aero/` are open. `paper-render`, `paper-app` and `paper-cli` are not covered at all (they need a graphics adapter or more time) | tests and tools | [test quality](architecture/test-quality.md), mutation testing of 2026-12-11 | 2 | A for `aero/` and `sim/` (about 950 mutants, three hours on a 64-core machine); B for the rest | not planned: waits for a machine that stays up | |
 | **2B** | | | | | | | | |
-| 28 | The keel's two walls stand 0.7 mm apart | A gap of 2.4 mm in the middle of the keel at four times the thickness, also behind the nose where only two layers lie | look | row 105; P1 "Remark 105"; ROADMAP step 2; STATUS `Now` | 2 | B: needs heights per region of a stack in `paper-fold`, which changes every preset's mesh | planned: step 2, round "layers that meet" (after bundle 3) | |
-| 29 | Wing and keel overlap at the tail; paper through paper at the nose | A lip of about 0.8 mm at the T of the tail | look | row 106; P1 "Remark 106" | 2 | B: wing and keel stacks are lifted apart without each other; the lift must spread through the crease graph | planned: round "layers that meet" | |
 | 30 | With bending paper The Basic folds up on a slow toss | 5 m/s, 45° up: folds 1.51 s after release at 3.6 m/s and 4 times its weight, a part bends 55°; stiff paper holds; the bend does not grow steadily with speed | bending | row 65; R13 #1 "Physics doubt"; STATUS `Next` 4; TRY-IT bending row; W4; W5 | 2: only with the switch on; not proven wrong | B: cause unknown | planned: step 3 and slice 4c (R15 #9: the first design had no target for it) | |
 | 31 | "Exact values" is unclear; no throw controls in the view | "it is also unclear what exact values does"; sidebar sliders "not very intuitive"; wants a direction ball and a power slider in the scene | throw screen | row 85 | 2 | B: needs a design | planned: round "throw loop" | |
 | 32 | A climbing dart looks as if it speeds up | The physics was checked right on 38 throws; the picture misleads | throw screen | row 78 | 2 | B: cause "most likely the camera's own movement", not proven | planned: round "throw loop" | |
@@ -82,12 +80,13 @@ No row is 1B: every rank-1 row either has a known cause and a round (1A) or need
 | 44 | The Stable and the Heavy-Nosed plane differ from their sources' photos | Seen from above, wing tips too long; the nose point does not stand out | gallery and saving | row 31 | 2 | B | **not planned** | |
 | 45 | On a phone the card for a typed measure covers much of the paper | | fold screen | TRY-IT fold row | 2 | B: cause not analysed | **not planned** | |
 | 46 | A part bent beyond 45° several times does not count as folded up | Throw 25: 84.9° peak, crossed 45° eight times for at most 30.5 ms each, no "folded up" | bending | row 80 ("Open: why a plane bent by 83.6° did not count"); H7 (b); R15 #9 | 2 | B: a design question (add up swings or not); tied to row 51 | **not planned** | |
-| 47 | A turning flap is drawn thicker and meets the pile only when flat | Every fold animation | look | TRY-IT look row; `docs/rendering/model.md` "Weak" | 2 | B | **not planned** | |
+| 47 | A turning flap is drawn thicker and meets the pile only when flat | Every fold animation | look | TRY-IT look row; `docs/rendering/model.md` "Weak" | 2 | B | **not planned**; D102 says why the round "layers that meet" left it | |
+| 122 | The groove along the centre crease is as wide at the tail as at the nose | On Suzanne the drawn groove is 4.3 mm wide from tail to nose at four times the thickness, where real paper would give about 1.0 mm at the tail (two keel layers) and 8.0 mm at the nose (sixteen); the same on The Champ (8.4 mm); on the dart it is wider at the tail than at the nose. Likely cause, not isolated by measurement: inside the held strip a keel wall keeps the height that the layers folded in elsewhere along the same crease give it (D94 "The price") | look | round "layers that meet", report L3 (`.claude/reports/l3-layers-owner-page-and-groove.md`); request 145 | 2 | B: heights per place along a crease, not one per crease | not planned | |
 | **3A** | | | | | | | | |
 | 48 | The hall's cross-check test catches only flights that end in mid-air | Deleting the purlins or the arches from `contact()` still passes | tests and tools | R16 #3; STATUS `Now` ("a case per beam") | 3 | A | planned: round "throw loop" (STATUS `Now`) | |
 | 49 | `FlightClass` is chosen with `matches!` | A new `Obstacle` would be classed as Glide or Dive silently | flight model | R16 #5; STATUS `Now` | 3 | A | planned: round "throw loop" (STATUS `Now`) | |
-| 50 | The shadow reference test has one limit over 12 views | A whole small face wrong in one view stays green; skips without a GPU | tests and tools | R14 #1; STATUS `Now` | 3 | A: a limit per view | planned: round "layers that meet" (STATUS `Now`) | |
-| 51 | Rims and joint walls facing away from the sun test a point inside their own paper | Thin rims may lose part of their light in close-ups (not seen) | look | R14 #2; STATUS `Now` | 3 | A | planned: round "layers that meet" (STATUS `Now`) | |
+| 50 | The shadow reference test has one limit over 12 views | A whole small face wrong in one view stays green; skips without a GPU | tests and tools | R14 #1; STATUS `Now` | 3 | A: a limit per view | not planned (the round "layers that meet" did not do it) | |
+| 51 | Rims and joint walls facing away from the sun test a point inside their own paper | Thin rims may lose part of their light in close-ups (not seen) | look | R14 #2; STATUS `Now` | 3 | A | not planned (the round "layers that meet" did not do it) | |
 | 52 | The stored pictures of `paper-app` are from before D82 | Part of the snapshot tolerance is used up | tests and tools | R14 #6; P1 "Stored pictures"; STATUS `Now` | 3 | A | planned: STATUS `Now` (follow-up of bundle 2) | |
 | 53 | `model.md` 14.4 computes ground effect with a misprinted factor | | docs | research 14; `model.md` 14.4 ("not recomputed with these") | 3 | A | planned: slice 4b | |
 | 54 | The assert message in `validation.rs` says Ng measured 1.35 | It is 1.36 near 37° | tests and tools | STATUS `Now` | 3 | A | named in STATUS `Now` | |
@@ -120,11 +119,12 @@ No row is 1B: every rank-1 row either has a known cause and a round (1A) or need
 | 75 | A real dart's keel stands open when it lies free; ours is shut | | look | row 105 (second part); P1; `measurements.md` photos; ROADMAP step 5 | 2 | C: the rest angle is unmeasured | waits for the owner (experiment 4), then step 5 | Experiment 4 (how far the keel opens with time) |
 | 76 | The turn-over and the fold animation move a rigid flap | No page turn from a corner | look | rows 9, 101; ROADMAP "Later"; A1 #55 | 2 | C: needs a spring mesh while folding | ROADMAP "Later" only, no step | After 4c: test whether its mesh can drive a turning flap |
 | **3B** | | | | | | | | |
+| 123 | Small pits where a piece sinks below every piece beside it | Suzanne 1.5 mm at four times the thickness, Heavy Nosed 0.3 mm at the real thickness; not seen in the pictures from above. The rules that remove the pits open a keel (0.1 to 1.76 mm), so none was built | look | D94 "open question"; ignored test `no_piece_sinks_deeper_than_every_piece_beside_it`; report L2 | 3 | B | not planned | |
 | 77 | The phugoid of a plate balanced near the quarter chord is 54 % long | | flight model | limit 1; ignored test `validation.rs:183` | 3 | B | not planned | |
 | 78 | Fast spin with little forward speed uses one blend of lattices | | flight model | limit 6 | 3 | B | not planned | |
 | 79 | A new stack that forms while shaping or bending is not noticed | That place misses the step shade and the layer count; a fold that closes onto a layer is never noticed | look | F4-render; G5; R14 #4; `rendering/model.md` "Limits of moving panels" | 3 | B | not planned | |
 | 80 | Shade under an opening flap stays for 0.3°; a face keeps the shade of four folds at most | | look | TRY-IT shadows row; G4 | 3 | B | not planned | |
-| 81 | `stack_reach` is the largest thickness over the whole panel | A face away from the sun moves up to 3.2 mm past its paper; slivers where wing meets keel | look | R14 #3 | 3 | B | not planned (round "layers that meet" owns `pile.rs`) | |
+| 81 | `stack_reach` is the largest thickness over the whole panel | A face away from the sun moves up to 3.2 mm past its paper; slivers where wing meets keel | look | R14 #3 | 3 | B | not planned; the round "layers that meet" made the reach follow the drawn steps (test `the_shadow_is_tested_outside_the_drawn_stack`), the slivers of R14 #3 were not looked at again | |
 | 82 | The flight's 12 mm mesh bends 10 % to 20 % too far | 8 mm fails two checks of D46 | bending | D70; TRY-IT bending row; FX4; R15 rank 5 | 3 | B | not planned | |
 | 83 | Contact with the hall is tested at the panels' corners only | An edge can touch the curved roof a little before a corner | flight model | H7 "What is weak" | 3 | B | not planned | |
 | 84 | Two windows share one plane in work | The next start opens the plane of the window that wrote last; two changes at the same instant can lose one | gallery and saving | TRY-IT saving row; `docs/interface/saving.md` D52 | 3 | B | not planned | |
@@ -172,6 +172,7 @@ Rows of rank 1 and 2 that no step of [the plan](ROADMAP.md) and no line of `STAT
 | 45 | 2B | Phone measure card covers the paper | |
 | 46 | 2B | Repeated swings beyond 45° never count as folded up | R15 #9 noted that the design has no target for row 80 |
 | 47 | 2B | Turning flap drawn thicker | |
+| 122 | 2B | Groove along the centre crease as wide at the tail as at the nose | |
 | 68 | 2C | Flights shorter and steeper than real | Step 3's targets keep "the presets that fly well"; none asks for longer glides |
 | 69 | 2C | Three presets roll off | No step names it |
 | 70 | 2C | Paper flat between folds (camber) | Slice 4c covers bending under load, not a curl at rest |

@@ -53,7 +53,7 @@ State on 2026-12-11, late evening, after bundle 4.
 |---|---|---|
 | Throw loop | "Throw again" resets, a button repeats the throw, the camera turns and zooms, nothing moves under the pointer, the top speed is 25 m/s | Built; its check is being finished; no review yet |
 | Flight N1 and N2 | A dropped blank sheet no longer turns over; a hard throw no longer depends on the step | Built, reviewed, fixed; its cost is not measured |
-| Layers that meet | The keel's walls touch, folds between stacks sit on the real fold | Built; the review and the owner found it worse than `main` in the usual views; a fix round runs |
+| Layers that meet | The keel's walls touch, folds between stacks sit on the real fold | On `main` since 2026-12-12 (9e67bdc): the owner and Claude judged the pictures again and found the branch the more accurate one ([request 145](REQUESTS.md)) |
 
 This is the plan's weak point today: three rounds wait in front of `main`, and each bundle has needed two reviews before it could merge. Of the five rows of rank 1A in [the ranked list](WEAKNESSES.md), one is fixed on `main` (bundle 4) and the other four are fixed on these branches and none of them on `main`.
 
@@ -74,7 +74,7 @@ One rule is new: **landing comes before building.** A crate or a screen's folder
 |---|---|---|---|---|
 | 1 | Bundle 4 onto `main` | 2 | The owner's test is answered only by what he can run | On `main` (f636207). [TRY-IT.md](TRY-IT.md) says what to try |
 | 2 | Bundle 5 onto `main`: flight N1 and N2, and the throw loop | 2, 4 | Closes the other four rows of rank 1A | The throw loop has had its review and fix round; the flight's cost is measured on a quiet machine; ten checks pass; new builds |
-| 3 | Layers that meet: merge, cut back or drop | 2 | The owner's condition: the branch may show nothing in the usual views that `main` does not, except a real layer edge | Every picture pair is looked at. If the condition fails, only the part that is better merges (the keel's walls touch), or none |
+| 3 | Layers that meet: merge, cut back or drop | 2 | The owner's condition: the branch may show nothing in the usual views that `main` does not, except a real layer edge | Every picture pair is looked at. If the condition fails, only the part that is better merges (the keel's walls touch), or none **Done 2026-12-12:** merged as it is (9e67bdc). On `main` at the program's thickness factor 4 The Champ's outer wing panels were drawn as separate sheets; the branch draws every fold on its line. What stays weak: weakness rows 47, 122, 123 |
 | 4 | More folds | 6 | Decided by the owner; 14 of the 56 surveyed planes need a squash fold | The design passes its breaking test; then the engine, then the fold screen, then the first record plane folds |
 | 5 | Does the flight model hold? | 4, 5 | The model's largest unknown, and cheap to ask | The exact solver is the tests' reference (N3); the corpus test has run with its expectations committed before the first flight; misses are reported, not tuned away; experiments E1 to E3 name a method for bending inside a part, or say that none passes |
 | 6 | The interface, second pass | 2 | What bundles 4 and 5 left open | Throw controls in the scene, arrows for lift and drag, the bend picked on the plane, one page that shows every stored picture; then one review of what a player sees |
@@ -110,7 +110,7 @@ Each round has its own folder of `paper-app` or its own paths.
 | Plane page and saving | One main button on a plane's page, the step tabs open the shown plane, saving asks for a name, rename in the normal view, a quit button | 90 to 94 | `gallery/`, `core/`, `storage/` | On `main` (f636207) |
 | Fold screen tools | Tools as free buttons over the view, the four line tools on the keys 1 to 4, Enter folds, reverse fold and tuck can be found, the crease pattern can be magnified, the plane shows which fold a slider moves | 95 to 100, 102 | `fold_stage/` | On `main` (f636207) |
 | Throw loop | Set up, fly, timeline and "throw again" in one place; a button that repeats the last throw; turn and zoom the camera; the camera no longer makes a climbing plane look faster; the rule that no control moves under the pointer, written into [interface](interface/README.md); "balanced" reworded | 78, 81, 83, 84, 86 to 89, 104 | `throw_stage/` | Built; bundle 5 |
-| Layers that meet | The keel's two walls touch, and wing and keel stay joined at the tail | 105, 106 | `paper-render/src/mesh/` | Fix round; item 3 of the order |
+| Layers that meet | The keel's two walls touch, and wing and keel stay joined at the tail | 105, 106 | `paper-render/src/mesh/` | On `main` (9e67bdc) |
 | Throw controls in the scene | Speed and angle set on the plane in the view, not in a panel | 85 | `throw_stage/` | Not built; after bundle 5 |
 | Flight insight | Arrows for lift and drag on the flying plane | 82 | `throw_stage/`, `paper-render` | Not built; after bundle 5 |
 | The bend picked on the plane | The corner bend of the Shape step is chosen by a click on the plane | 103 | `fold_stage/` | Not built |
