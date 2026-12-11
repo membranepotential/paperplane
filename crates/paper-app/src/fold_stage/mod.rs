@@ -219,15 +219,30 @@ enum Menu {
     Flaps(Waiting),
     /// What the line that waits does: a fold, a tuck or a reverse fold.
     Moves(Waiting),
+    /// Shape step: the flaps the bend line that waits can move. The line
+    /// waits behind the list.
+    BendFlaps { draft: Draft, flaps: FlapPick },
 }
 
 impl Menu {
-    /// The line that waits behind the open list.
+    /// The fold line that waits behind the open list.
     fn waiting(&self) -> Option<Waiting> {
         match self {
-            Menu::Tool => None,
+            Menu::Tool | Menu::BendFlaps { .. } => None,
             Menu::Kind(waiting) => *waiting,
             Menu::Flaps(waiting) | Menu::Moves(waiting) => Some(*waiting),
+        }
+    }
+
+    /// What the player is in the middle of once the list closes: the line
+    /// that waited behind it waits again.
+    fn closed(&self) -> Action {
+        match *self {
+            Menu::BendFlaps { draft, flaps } => Action::Bending(Gesture::Proposed { draft, pick: flaps }),
+            _ => match self.waiting() {
+                Some(Waiting { draft, pick }) => Action::Line(Gesture::Proposed { draft, pick }),
+                None => Action::default(),
+            },
         }
     }
 }
@@ -260,7 +275,8 @@ enum Action {
     /// whether the steps after the first `keep` may go. `draft` and `pick`
     /// are the line it came from, which shows again if the answer is no.
     Confirming { steps: Vec<FoldStep>, keep: usize, draft: Draft, pick: Pick },
-    /// Fold step: a list of the tool row is open.
+    /// A list of the free rows is open: of the Fold step, or the flaps of
+    /// a bend line in the Shape step.
     Choosing(Menu),
     /// Shape step: choosing the line of a bend, on the packet laid flat.
     /// A bend has no move: only its flaps are chosen.
@@ -290,11 +306,8 @@ impl Action {
     /// The action as it goes on in `view`: what belongs to the other step
     /// ends when the player leaves it.
     fn in_view(self, view: FoldView) -> Action {
-        match (view, &self) {
-            (FoldView::Flat, Action::Bending(_)) => Action::default(),
-            (FoldView::Shaped, Action::Bending(_)) | (FoldView::Flat, _) => self,
-            (FoldView::Shaped, _) => Action::default(),
-        }
+        let shaping = matches!(self, Action::Bending(_) | Action::Choosing(Menu::BendFlaps { .. }));
+        if shaping == (view == FoldView::Shaped) { self } else { Action::default() }
     }
 }
 
@@ -655,10 +668,7 @@ impl FoldState {
     /// waits again.
     fn close_the_list(&mut self) {
         if let Action::Choosing(menu) = &self.action {
-            self.action = match menu.waiting() {
-                Some(Waiting { draft, pick }) => Action::Line(Gesture::Proposed { draft, pick }),
-                None => Action::default(),
-            };
+            self.action = menu.closed();
         }
     }
 

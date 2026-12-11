@@ -13,6 +13,12 @@
 //! The rows are laid out by pure functions of the view's rectangle and the
 //! buttons' sizes ([`flow`], [`places`]); [`draw`] draws them for
 //! `folding::tool_row` and the Shape step.
+//!
+//! Nothing in a row moves while the player points at it (row 87, D88):
+//! every button of a row is there in every state of the row, off where it
+//! does not apply, and is as wide as the widest label it can show. So the
+//! sizes, and with them the places, follow from the row's buttons alone,
+//! never from the state.
 
 use egui::{Color32, Key, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
 use paper_fold::ReverseWay;
@@ -206,6 +212,10 @@ pub fn framed_between(orbit: Orbit, view: Rect, above: f32, below: f32) -> Orbit
 pub struct Tool<'a> {
     pub id: TestId,
     pub label: &'a str,
+    /// The labels the button shows in the other states of its row, such as
+    /// "Fold both sides" beside "Fold": it is as wide as the widest of these
+    /// and `label`, so that a new label moves nothing.
+    pub other_labels: &'a [&'a str],
     pub glyph: Glyph,
     pub look: FreeLook,
     /// It opens a list.
@@ -223,8 +233,12 @@ pub struct Rows<'a> {
     /// Every text the note of this screen can say: the note keeps the
     /// height of the longest, so that the line's row never moves.
     pub notes: &'a [&'a str],
-    /// The line's row: `None` while no line waits. Its place is kept.
-    pub line: Option<Vec<Tool<'a>>>,
+    /// The line's row, every button of it, also while no line waits: its
+    /// place and the place of each of its buttons are the same for every
+    /// line, and kept while none waits.
+    pub line: Vec<Tool<'a>>,
+    /// Whether a line waits: the line's row shows only then.
+    pub waits: bool,
 }
 
 /// Which button of the rows was pressed.
@@ -234,8 +248,9 @@ pub enum Pressed {
     Line(usize),
 }
 
-/// What [`draw`] drew: the press, where each button stands, and where the
-/// rest of the view is.
+/// What [`draw`] drew: the press, where each button stands (those of the
+/// line's row also while it does not show), and where the rest of the
+/// view is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drawn {
     pub pressed: Option<Pressed>,
@@ -244,9 +259,13 @@ pub struct Drawn {
     pub places: Places,
 }
 
-/// The size of each button of `tools`.
+/// The size of each button of `tools`: that of its widest label.
 fn sizes(ui: &Ui, tools: &[Tool<'_>]) -> Vec<Vec2> {
-    tools.iter().map(|tool| free_button_size(ui, tool.label, LABELS, tool.opens)).collect()
+    let size = |tool: &Tool<'_>| {
+        let labels = std::iter::once(tool.label).chain(tool.other_labels.iter().copied());
+        labels.map(|label| free_button_size(ui, label, LABELS, tool.opens)).fold(Vec2::ZERO, Vec2::max)
+    };
+    tools.iter().map(size).collect()
 }
 
 fn groups(tools: &[Tool<'_>]) -> Vec<usize> {
@@ -276,32 +295,29 @@ fn note_height(ui: &Ui, band: Rect, notes: &[&str]) -> f32 {
 /// that does not fit whole in it.
 pub fn draw(ui: &mut Ui, view: Rect, rows: &Rows<'_>) -> Drawn {
     let band = band(view);
-    let top_sizes = sizes(ui, &rows.top);
-    let top_placed = flow(band, &top_sizes, &groups(&rows.top));
-    // The line's row keeps the height of one line of buttons.
-    let line_height = free_button_size(ui, "Fold", LABELS, false).y;
-    // A view too low for all three gives up the note: the buttons matter
-    // more, and the hint line still says what to do.
+    let top_placed = flow(band, &sizes(ui, &rows.top), &groups(&rows.top));
+    let (line_sizes, line_groups) = (sizes(ui, &rows.line), groups(&rows.line));
+    let line_height = flowed_height(&flow(band, &line_sizes, &line_groups));
+    // A view too low for all three, with a third of it left below them for
+    // the paper and its cards, gives up the note: the buttons and the paper
+    // matter more, and the hint line still says what to do.
     let top_height = flowed_height(&top_placed);
     let with_note = places(view, top_height, note_height(ui, band, rows.notes), line_height);
-    let places =
-        if with_note.line.bottom() <= band.bottom() { with_note } else { places(view, top_height, 0.0, line_height) };
+    let room = with_note.line.bottom() <= band.bottom() && with_note.free.height() >= view.height() / 3.0;
+    let places = if room { with_note } else { places(view, top_height, 0.0, line_height) };
+    let line_placed = flow(places.line, &line_sizes, &line_groups);
     let mut pressed = None;
     for (index, (tool, rect)) in rows.top.iter().zip(&top_placed).enumerate() {
-        if view.contains_rect(*rect) && button(ui, tool, *rect).clicked() {
+        if view.contains_rect(*rect) && button(ui, tool, *rect) {
             pressed = Some(Pressed::Top(index));
         }
     }
     if places.note.height() > 0.0 {
         free_note(ui, places.note, rows.note, Tone::Guide);
     }
-    let mut line_placed = Vec::new();
-    if let Some(line) = &rows.line {
-        let line_band =
-            Rect::from_min_size(places.line.min, Vec2::new(places.line.width(), band.bottom() - places.line.top()));
-        line_placed = flow(line_band, &sizes(ui, line), &groups(line));
-        for (index, (tool, rect)) in line.iter().zip(&line_placed).enumerate() {
-            if view.contains_rect(*rect) && button(ui, tool, *rect).clicked() {
+    if rows.waits {
+        for (index, (tool, rect)) in rows.line.iter().zip(&line_placed).enumerate() {
+            if view.contains_rect(*rect) && button(ui, tool, *rect) {
                 pressed = Some(Pressed::Line(index));
             }
         }
@@ -309,8 +325,42 @@ pub fn draw(ui: &mut Ui, view: Rect, rows: &Rows<'_>) -> Drawn {
     Drawn { pressed, top: top_placed, line: line_placed, places }
 }
 
-/// Draws the free button `tool` at `rect`.
-pub fn button(ui: &mut Ui, tool: &Tool<'_>, rect: Rect) -> egui::Response {
+/// What the player did in a list that a button of the rows opened, in one
+/// frame: an entry chosen or pointed at, or a press beside the list and
+/// its button, which closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listed {
+    pub chosen: Option<usize>,
+    pub hovered: Option<usize>,
+    pub beside: bool,
+}
+
+/// The list of `labels` that the button at `opener` opened, titled
+/// `title`, under the button and inside `within`, with the entry in force
+/// at `selected`. Test names: `<name>-N`.
+pub fn list(
+    ui: &mut Ui,
+    name: &'static str,
+    within: Rect,
+    opener: Rect,
+    title: &str,
+    labels: &[&str],
+    selected: Option<usize>,
+) -> Listed {
+    let height = labels.len() as f32 * widgets::metrics(ui).control_height + theme::TEXT_SMALL + 4.0 * theme::SPACE_1;
+    let size = Vec2::new(theme::MENU_WIDTH + 2.0 * theme::SPACE_1, height);
+    let at = list_place(opener, size, within);
+    let rect = Rect::from_min_size(at, size);
+    let choice = widgets::choice_list_with(ui, name, at, title, labels, selected);
+    let beside = ui.input(|input| {
+        input.pointer.any_pressed()
+            && input.pointer.press_origin().is_some_and(|at| !rect.contains(at) && !opener.contains(at))
+    });
+    Listed { chosen: choice.chosen, hovered: choice.hovered, beside }
+}
+
+/// Draws the free button `tool` at `rect`. Returns whether it was pressed.
+pub fn button(ui: &mut Ui, tool: &Tool<'_>, rect: Rect) -> bool {
     let glyph = tool.glyph;
     free_button(
         ui,

@@ -91,6 +91,7 @@ pub fn show(ui: &mut Ui, view: Rect, state: &FoldState, plane: &Plane) -> Option
     let close = Tool {
         id: TestId::new("pattern-close"),
         label: crate::ui::text::CLOSE,
+        other_labels: &[],
         glyph: Glyph::Cancel,
         look: FreeLook::Plain,
         opens: false,
@@ -100,7 +101,7 @@ pub fn show(ui: &mut Ui, view: Rect, state: &FoldState, plane: &Plane) -> Option
     let size = free_button_size(ui, close.label, tools::LABELS, false);
     let place =
         Rect::from_min_size(Pos2::new(view.right() - theme::SPACE_2 - size.x, view.top() + theme::SPACE_2), size);
-    if tools::button(ui, &close, place).clicked() {
+    if tools::button(ui, &close, place) {
         return Some(Command::Pattern(PatternView::InPanel));
     }
     let middle = view.center();

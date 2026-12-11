@@ -10,19 +10,19 @@ control tab-pattern at 134.0 666.0 122.0x44.0
 control tab-balance at 256.0 666.0 122.0x44.0
 control undo at 234.0 55.0 44.0x44.0 disabled
 control redo at 282.0 55.0 44.0x44.0 disabled
-control tool-menu at 34.5 115.0 102.0x57.5
-control kind-menu at 140.5 115.0 60.0x57.5
-control fold-move at 204.5 115.0 98.0x57.5 disabled
-control fold-mirror at 306.5 115.0 49.0x57.5
+control tool-menu at 25.5 115.0 102.0x57.0
+control kind-menu at 131.5 115.0 78.0x57.0
+control fold-move at 213.5 115.0 98.0x57.0 disabled
+control fold-mirror at 315.5 115.0 49.0x57.0
 text "1  Fold" at 25.6 69.0 size 13 B612 Bold colour #edf1e7ff
 text "2  Shape" at 91.9 69.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 162.4 69.0 size 13 Proportional colour #1f2a2eff
 text "Steps" at 56.4 680.0 size 13 B612 Bold colour #1f2a2eff
 text "Pattern" at 173.1 680.0 size 13 Proportional colour #5e6a6bff
 text "Balance" at 293.0 680.0 size 13 Proportional colour #5e6a6bff
-text "Point to point" at 42.9 155.0 size 11 Proportional colour #1f2a2eff
+text "Point to point" at 33.9 155.0 size 11 Proportional colour #1f2a2eff
 text "Valley" at 148.7 155.0 size 11 Proportional colour #1f2a2eff
-text "Tuck, reverse" at 212.8 155.0 size 11 Proportional colour #5e6a6bff
-text "Mirror" at 314.5 155.0 size 11 Proportional colour #edf1e7ff
-text "Pick a point, then where it should land: the paper folds so that the first lands on the second." at 195.0 180.5 size 13 Proportional colour #1f2a2eff
+text "Tuck, reverse" at 221.8 155.0 size 11 Proportional colour #5e6a6bff
+text "Mirror" at 323.5 155.0 size 11 Proportional colour #edf1e7ff
+text "Pick a point, then where it should land: the paper folds so that the first lands on the second." at 195.0 180.0 size 13 Proportional colour #1f2a2eff
 text "Drag a point onto another. Or tap one, then the other." at 12.0 752.0 size 13 Proportional colour #1f2a2eff

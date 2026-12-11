@@ -85,10 +85,10 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
                 state.apply(plane, Command::Answer(answer));
             }
             // What the dialog left of the keys is not for the step behind it.
-            let _ = Keys::read(ui);
+            let _ = Keys::read(ui, state.pattern);
             Keys::default()
         }
-        None => Keys::read(ui),
+        None => Keys::read(ui, state.pattern),
     };
     if let Some(way) = keys.walk {
         state.apply(plane, Command::Walk(way));
@@ -234,7 +234,7 @@ fn draw(
         command = Some(Command::Fold { steps: offer.steps.clone(), keep: shown });
     }
     if let (true, false, Some(Waiting { draft, .. })) = (interactive, large, waiting) {
-        command = command.or(measure_card(ui, row.free, &picks, draft, &to_window).map(Command::Line));
+        command = command.or(measure_card(ui, frame.view.rect, row.free, &picks, draft, &to_window).map(Command::Line));
     }
 
     // The ghost follows the choice of flaps or the move under the pointer.

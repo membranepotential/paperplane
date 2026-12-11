@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use egui::{Pos2, Ui};
+use egui::{Pos2, Rect, Ui};
 use paper_fold::{
     Bend, BuildError, Direction, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner, Packet,
     Shape, ShapeError, Up, ViewFrom, flaps, partner_bend, resolve_line, shape,
@@ -32,7 +32,9 @@ use super::propose::{Draft, FlapPick, FlapRun, Flaps, Kind, Moved, halves_lie_on
 use super::sight::{self, AskedBend};
 use super::steps::{Drag, Held, Opening, other_way};
 use super::tools::{self, Glyph, Pressed, Rows, Tool};
-use super::{Action, Command, FoldState, FoldTab, FoldTool, ROOM, Record, ShapeControl, ShapeRefusal, panels, text};
+use super::{
+    Action, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Record, ShapeControl, ShapeRefusal, panels, text,
+};
 use crate::plane::{FlightReady, Plane};
 use crate::screen::{
     CameraRequest, Ghost, GhostTone, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame, ScreenOutput,
@@ -332,16 +334,17 @@ impl FoldState {
 pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState, plane: &mut Plane) -> ScreenOutput {
     // As in the Fold step, the keys are the screen's only while no control
     // has the focus: Enter in an angle's field ends the field (row 96).
-    let folding::Keys { cancel, commit, .. } = folding::Keys::read(ui);
+    let folding::Keys { cancel, commit, .. } = folding::Keys::read(ui, state.pattern);
     if cancel {
-        match state.pattern {
-            PatternView::Large { .. } => state.pattern = PatternView::InPanel,
-            PatternView::InPanel => state.action = Action::default(),
+        match (state.pattern, &state.action) {
+            (PatternView::Large { .. }, _) => state.pattern = PatternView::InPanel,
+            (_, Action::Choosing(_)) => state.close_the_list(),
+            _ => state.action = Action::default(),
         }
     }
     state.sight.refresh(plane, &state.insight, plane.folded_steps(), Ticks::On, ViewFrom::Above);
     let (mut output, command) = match state.action {
-        Action::Bending(_) => bending(ui, frame, state, plane, commit),
+        Action::Bending(_) | Action::Choosing(Menu::BendFlaps { .. }) => bending(ui, frame, state, plane, commit),
         _ => shaped(ui, frame, state, plane),
     };
     if let Some(command) = command {
@@ -404,12 +407,83 @@ fn bend_button(folds: bool, bending: bool) -> Tool<'static> {
     Tool {
         id: TestId::new("bend-add"),
         label: text::ADD_BEND,
+        other_labels: &[],
         glyph: Glyph::Bend,
         look,
         opens: false,
         tip: if folds { text::ADD_BEND_TIP } else { text::BEND_NEEDS_A_PLANE },
         group: 0,
     }
+}
+
+/// "Mirror" in the top row of the Shape step: on, a bend line bends both
+/// wings, as a fold line folds both sides in the Fold step. It stands
+/// there also while no bend line is drawn, so that nothing in the row
+/// moves when one is (D88).
+fn mirror_button(state: &FoldState) -> Tool<'static> {
+    Tool {
+        id: TestId::new("fold-mirror"),
+        label: text::MIRROR,
+        other_labels: &[],
+        glyph: Glyph::Mirror,
+        look: if state.mirror { FreeLook::Chosen } else { FreeLook::Plain },
+        opens: false,
+        tip: text::MIRROR_TIP,
+        group: 1,
+    }
+}
+
+/// The line's row of the Shape step: what to do with the bend line that
+/// waits, whose offer is `offer`. The same four buttons in the same places
+/// for every line, as in the Fold step; "Flaps" opens the list of the
+/// flaps the bend can move, which is open while `list_open`. While no line
+/// waits the row does not show, and its buttons, all off, only keep their
+/// places.
+fn bend_line_row(offer: Option<&BendOffer>, list_open: bool) -> Vec<Tool<'static>> {
+    let look = |on: bool, chosen: bool| match (on, chosen) {
+        (false, _) => FreeLook::Off,
+        (true, true) => FreeLook::Chosen,
+        (true, false) => FreeLook::Plain,
+    };
+    let tip = |on: bool, tip: &'static str| if on { tip } else { text::BEND_NEEDS_A_LINE };
+    let several = offer.is_some_and(|offer| offer.legal.len() > 1);
+    let button = |id: &'static str, label: &'static str, glyph, look, tip, opens| Tool {
+        id: TestId::new(id),
+        label,
+        other_labels: &[],
+        glyph,
+        look,
+        opens,
+        tip,
+        group: 0,
+    };
+    vec![
+        button(
+            "bend-commit",
+            text::BEND_IT,
+            Glyph::Commit,
+            look(offer.is_some(), true),
+            tip(offer.is_some(), text::BEND_TIP),
+            false,
+        ),
+        button("fold-cancel", text::CANCEL, Glyph::Cancel, FreeLook::Plain, text::CANCEL_TIP, false),
+        button(
+            "fold-flip",
+            text::OTHER_SIDE,
+            Glyph::OtherSide,
+            look(offer.is_some(), false),
+            tip(offer.is_some(), text::OTHER_SIDE_TIP),
+            false,
+        ),
+        button(
+            "fold-flaps",
+            text::FLAPS,
+            Glyph::Flaps,
+            look(several, list_open),
+            if several { text::BEND_FLAPS_TIP } else { tip(offer.is_some(), text::ONE_FLAP) },
+            true,
+        ),
+    ]
 }
 
 /// The Shape step at rest: the shaped plane and its sliders.
@@ -424,11 +498,20 @@ fn shaped(
     let touch = widgets::metrics(ui).touch;
     let notes = [text::SHAPE_ACTION, &text::bend_action(touch)];
     let rows_height = if state.pattern == PatternView::InPanel {
-        let rows = Rows { top: vec![bend_button(folds, false)], note: text::SHAPE_ACTION, notes: &notes, line: None };
+        let rows = Rows {
+            top: vec![bend_button(folds, false), mirror_button(state)],
+            note: text::SHAPE_ACTION,
+            notes: &notes,
+            line: bend_line_row(None, false),
+            waits: false,
+        };
         let drawn = tools::draw(ui, tools::rows_view(ui, frame), &rows);
-        if drawn.pressed == Some(Pressed::Top(0)) {
-            command = command.or(Some(Command::BendStart));
-        }
+        let pressed = match drawn.pressed {
+            Some(Pressed::Top(0)) => Some(Command::BendStart),
+            Some(Pressed::Top(_)) => Some(Command::Mirror(!state.mirror)),
+            Some(Pressed::Line(_)) | None => None,
+        };
+        command = command.or(pressed);
         drawn.places.free.top() - frame.view.rect.top()
     } else {
         command = command.or(pattern_view::show(ui, frame.view.rect, state, plane));
@@ -507,9 +590,11 @@ fn bending(
             pointer = Pointer::Screen;
         }
     }
-    let gesture = match state.action {
-        Action::Bending(gesture) => gesture,
-        _ => Gesture::Idle,
+    // Behind the open list of its flaps the bend line waits.
+    let (gesture, list_open) = match state.action {
+        Action::Bending(gesture) => (gesture, false),
+        Action::Choosing(Menu::BendFlaps { draft, flaps }) => (Gesture::Proposed { draft, pick: flaps }, true),
+        _ => (Gesture::Idle, false),
     };
     let mirror = state.mirror.then_some(plane.program().mirror);
     let chosen = gesture.draft(BEND_TOOL, &reach);
@@ -525,83 +610,45 @@ fn bending(
     let mut command = side_panels(ui, frame, state, plane).command;
     let offer = proposal.as_ref().and_then(|proposal| proposal.as_ref().ok()).filter(|_| waits);
     let notes = [text::SHAPE_ACTION, &text::bend_action(metrics.touch)];
-    let mirror = Tool {
-        id: TestId::new("fold-mirror"),
-        label: text::MIRROR,
-        glyph: Glyph::Mirror,
-        look: if state.mirror { FreeLook::Chosen } else { FreeLook::Plain },
-        opens: false,
-        tip: text::MIRROR_TIP,
-        group: 1,
+    let rows = Rows {
+        top: vec![bend_button(true, true), mirror_button(state)],
+        note: notes[1],
+        notes: &notes,
+        line: bend_line_row(offer, list_open),
+        waits,
     };
-    let look = |on: bool, chosen: bool| match (on, chosen) {
-        (false, _) => FreeLook::Off,
-        (true, true) => FreeLook::Chosen,
-        (true, false) => FreeLook::Plain,
-    };
-    let tip = |on: bool, tip: &'static str| if on { tip } else { text::BEND_NEEDS_A_LINE };
-    let mut line = vec![
-        Tool {
-            id: TestId::new("bend-commit"),
-            label: text::BEND_IT,
-            glyph: Glyph::Commit,
-            look: look(offer.is_some(), true),
-            opens: false,
-            tip: tip(offer.is_some(), text::BEND_TIP),
-            group: 0,
-        },
-        Tool {
-            id: TestId::new("fold-cancel"),
-            label: text::CANCEL,
-            glyph: Glyph::Cancel,
-            look: FreeLook::Plain,
-            opens: false,
-            tip: text::CANCEL_TIP,
-            group: 0,
-        },
-        Tool {
-            id: TestId::new("fold-flip"),
-            label: text::OTHER_SIDE,
-            glyph: Glyph::OtherSide,
-            look: look(offer.is_some(), false),
-            opens: false,
-            tip: tip(offer.is_some(), text::OTHER_SIDE_TIP),
-            group: 0,
-        },
-    ];
-    // The flaps a bend can take, one button each: a bend has few.
-    let runs: Vec<FlapRun> =
-        offer.filter(|offer| offer.legal.len() > 1).map_or_else(Vec::new, |offer| offer.legal.clone());
-    let labels: Vec<String> = offer.map_or_else(Vec::new, |offer| {
-        runs.iter().map(|&run| text::flaps(run, offer.flaps.total, ViewFrom::Above)).collect()
-    });
-    for (run, label) in runs.iter().zip(&labels) {
-        line.push(Tool {
-            id: TestId::indexed("fold-flaps", run.count),
-            label,
-            glyph: Glyph::Flaps,
-            look: look(true, offer.is_some_and(|offer| offer.flaps.chosen == *run)),
-            opens: false,
-            tip: text::FLAPS_TIP,
-            group: 1,
-        });
-    }
-    let rows = Rows { top: vec![bend_button(true, true), mirror], note: notes[1], notes: &notes, line: Some(line) };
     if state.pattern != PatternView::InPanel {
         command = command.or(pattern_view::show(ui, frame.view.rect, state, plane));
     }
     let drawn = (state.pattern == PatternView::InPanel).then(|| tools::draw(ui, tools::rows_view(ui, frame), &rows));
     let rows_height = drawn.as_ref().map_or(0.0, |drawn| drawn.places.free.top() - frame.view.rect.top());
-    let from_rows = match drawn.and_then(|drawn| drawn.pressed) {
+    // The flaps a bend can take, in a list under "Flaps" (D88).
+    let runs: &[FlapRun] = offer.filter(|offer| offer.legal.len() > 1).map_or(&[], |offer| &offer.legal);
+    let from_rows = match drawn.as_ref().and_then(|drawn| drawn.pressed) {
         Some(Pressed::Top(0) | Pressed::Line(1)) => Some(Command::Cancel),
         Some(Pressed::Top(_)) => Some(Command::Mirror(!state.mirror)),
         Some(Pressed::Line(0)) => offer.map(|offer| Command::Bend(offer.bends.clone())),
         Some(Pressed::Line(2)) => Some(Command::Flip),
-        Some(Pressed::Line(at)) => runs.get(at - 3).map(|&run| Command::Flaps(run)),
+        Some(Pressed::Line(_)) => match gesture {
+            _ if list_open => Some(Command::Menu(None)),
+            Gesture::Proposed { draft, pick: flaps } => Some(Command::Menu(Some(Menu::BendFlaps { draft, flaps }))),
+            _ => None,
+        },
         None => None,
     };
     command = command.or(from_rows);
-    if let (true, true, Some(Ok(offer))) = (commit, waits, &proposal) {
+    if let (true, Some(drawn), Some(offer)) = (list_open, &drawn, offer) {
+        let labels: Vec<String> =
+            runs.iter().map(|&run| text::flaps(run, offer.flaps.total, ViewFrom::Above)).collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let chosen = runs.iter().position(|&run| run == offer.flaps.chosen);
+        let opener = drawn.line.get(3).copied().unwrap_or(Rect::NOTHING);
+        let listed = tools::list(ui, "flap-choice", drawn.places.free, opener, text::BEND_FLAPS_TITLE, &labels, chosen);
+        let picked = listed.chosen.and_then(|index| runs.get(index)).map(|&run| Command::Flaps(run));
+        command = command.or(picked).or(listed.beside.then_some(Command::Menu(None)));
+    }
+    // Enter bends the line that waits, not behind the open list.
+    if let (true, true, false, Some(Ok(offer))) = (commit, waits, list_open, &proposal) {
         command = Some(Command::Bend(offer.bends.clone()));
     }
     let doing = match (&proposal, gesture) {

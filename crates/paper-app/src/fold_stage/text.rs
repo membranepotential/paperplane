@@ -95,6 +95,10 @@ pub const BEND_TIP: &str = "Bends the corner shown. Key: Enter.";
 pub const BEND_NEEDS_A_LINE: &str = "Pick two points on the edges of the plane first.";
 pub const NEAREST: &str = "Use the nearest line that works";
 pub const NEAREST_TIP: &str = "Moves the fold line onto the grey line.";
+/// Why "Use the nearest line that works" is off: the line folds, or no
+/// line near it does.
+pub const NEAREST_NOT_NEEDED: &str = "This line folds as it is.";
+pub const NEAREST_NONE: &str = "No line near this one folds.";
 pub const LET_GO: &str = "Let go to choose this line.";
 pub const LET_GO_SQUARE: &str = "Square to an edge. Let go to choose this line.";
 pub const TURN_OVER: &str = "Turn over";
@@ -133,6 +137,9 @@ pub const ADD_BEND: &str = "Bend a corner";
 pub const ADD_BEND_TIP: &str =
     "Lays the plane flat to draw a line. The paper beyond the line bends up or down a little.";
 pub const BEND_IT: &str = "Bend";
+/// "Flaps" of a bend line, and the title of the list it opens.
+pub const BEND_FLAPS_TIP: &str = "Several flaps lie on each other here. Choose which of them the bend moves.";
+pub const BEND_FLAPS_TITLE: &str = "The bend moves";
 /// Why "Bend a corner" is off.
 pub const BEND_NEEDS_A_PLANE: &str = "The plane does not fold: a corner can be bent once it does.";
 pub const REMOVE_BEND: &str = "Remove this bend";
@@ -335,7 +342,7 @@ pub fn tab(tab: FoldTab) -> &'static str {
     }
 }
 
-pub fn tool(tool: FoldTool) -> &'static str {
+pub const fn tool(tool: FoldTool) -> &'static str {
     match tool {
         FoldTool::PointToPoint => "Point to point",
         FoldTool::EdgeToEdge => "Edge to edge",
@@ -344,13 +351,35 @@ pub fn tool(tool: FoldTool) -> &'static str {
     }
 }
 
-pub fn kind(kind: Kind) -> &'static str {
+/// The name of every tool, in the order of `FoldTool::ALL`.
+pub const TOOLS: [&str; 4] = {
+    let mut names = [""; 4];
+    let mut at = 0;
+    while at < FoldTool::ALL.len() {
+        names[at] = tool(FoldTool::ALL[at]);
+        at += 1;
+    }
+    names
+};
+
+pub const fn kind(kind: Kind) -> &'static str {
     match kind {
         Kind::Valley => "Valley",
         Kind::Mountain => "Mountain",
         Kind::Crease => "Crease",
     }
 }
+
+/// The name of every kind of line, in the order of `Kind::ALL`.
+pub const KINDS: [&str; 3] = {
+    let mut names = [""; 3];
+    let mut at = 0;
+    while at < Kind::ALL.len() {
+        names[at] = kind(Kind::ALL[at]);
+        at += 1;
+    }
+    names
+};
 
 pub fn kind_tip(kind: Kind) -> &'static str {
     match kind {
@@ -447,7 +476,7 @@ pub fn second(tool: FoldTool, touch: bool) -> String {
 }
 
 /// The button that makes the line shown: `steps` is 2 for a mirrored pair.
-pub fn commit(kind: Kind, steps: usize) -> &'static str {
+pub const fn commit(kind: Kind, steps: usize) -> &'static str {
     match (kind, steps) {
         (Kind::Crease, 1) => "Crease",
         (Kind::Crease, _) => "Crease both sides",
@@ -455,6 +484,19 @@ pub fn commit(kind: Kind, steps: usize) -> &'static str {
         (_, _) => "Fold both sides",
     }
 }
+
+/// Every label of the button that makes the line shown, of one step and of
+/// a mirrored pair: the button is as wide as the widest (D88).
+pub const COMMITS: [&str; 6] = {
+    let mut labels = [""; 6];
+    let mut at = 0;
+    while at < Kind::ALL.len() {
+        labels[2 * at] = commit(Kind::ALL[at], 1);
+        labels[2 * at + 1] = commit(Kind::ALL[at], 2);
+        at += 1;
+    }
+    labels
+};
 
 /// The hint line while a line waits for its button. Short: a phone shows
 /// some fifty letters of it.

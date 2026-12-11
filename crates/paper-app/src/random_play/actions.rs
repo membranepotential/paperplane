@@ -338,9 +338,10 @@ pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
 
 /// A press of a control of the last frame, the disabled ones too. The step
 /// control and the menu are pressed less often than the rest, so a run
-/// stays on a screen long enough to get deep into it. The list of moves of
-/// a fold line and its entries are pressed more often: they show only
-/// while a line waits, and tucks and reverse folds are rare otherwise. So is
+/// stays on a screen long enough to get deep into it. The button of the
+/// moves, "Tuck, reverse", and the entries of its list are pressed more
+/// often: the list shows only once the button opens it, and tucks and
+/// reverse folds are rare otherwise (D89). So is
 /// the switch "Paper bends" of the throw screen (D73): one control among
 /// many there, it would leave most throws stiff.
 fn press_control(dice: &mut Dice, seen: &Seen, device: Device) -> Action {

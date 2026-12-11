@@ -9,8 +9,8 @@
 
 use egui::accesskit::Role;
 use egui::{
-    Color32, CornerRadius, CursorIcon, FontId, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
-    Vec2, WidgetInfo,
+    Color32, CornerRadius, CursorIcon, FontId, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo,
 };
 
 use super::base::{metrics, paint_focus};
@@ -56,7 +56,11 @@ pub fn free_button_size(ui: &Ui, label: &str, labels: Labels, opens: bool) -> Ve
             let galley = ui.painter().layout_no_wrap(label.to_owned(), label_font(), theme::INK);
             let chevron = if opens { theme::SPACE_3 } else { 0.0 };
             let width = (galley.size().x + chevron + 2.0 * theme::SPACE_1 + theme::SPACE_2).max(control);
-            Vec2::new(width.ceil(), control + galley.size().y)
+            // In whole points: the label's height rounds to pixels, half a
+            // point more at two pixels per point, and a row of several
+            // lines of buttons would add that up and frame the paper
+            // differently at each pixel ratio.
+            Vec2::new(width.ceil(), (control + galley.size().y).floor())
         }
     }
 }
@@ -64,7 +68,16 @@ pub fn free_button_size(ui: &Ui, label: &str, labels: Labels, opens: bool) -> Ve
 /// A free button at `rect`, which [`free_button_size`] sized. `paint_icon`
 /// paints the icon into a square in a colour. `opens` adds a small
 /// triangle after the label: the button opens a list. `tip` says what the
-/// button does, or why it is off. Records the test name `id`.
+/// button does, or why it is off. Records the test name `id`. Returns
+/// whether the player pressed it in this frame; one that is off is never
+/// pressed.
+///
+/// It lies over the 3D view, which takes clicks and drags. Egui gives a
+/// press to the view behind a control that senses less than the view
+/// (`hit_test.rs`, egui 0.38): a button that senses only hover lets the
+/// press through, and one that senses only clicks lets a drag through. So
+/// every free button, also one that is off, senses both, and a press on
+/// it reaches nothing behind it.
 #[allow(clippy::too_many_arguments)]
 pub fn free_button(
     ui: &mut Ui,
@@ -76,10 +89,9 @@ pub fn free_button(
     opens: bool,
     tip: &str,
     paint_icon: &dyn Fn(&Painter, Rect, Color32),
-) -> Response {
+) -> bool {
     let enabled = look != FreeLook::Off;
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let response = ui.interact(rect, Id::unique(id.as_str()), sense);
+    let response = ui.interact(rect, Id::unique(id.as_str()), Sense::CLICK | Sense::DRAG);
     let selected = look == FreeLook::Chosen;
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, label));
     let response = response.on_hover_text(tip);
@@ -129,7 +141,7 @@ pub fn free_button(
         paint_focus(ui, &response);
     }
     registry::record(ui, id, &response, enabled);
-    response
+    enabled && response.clicked()
 }
 
 /// A small triangle pointing down: "opens a list".

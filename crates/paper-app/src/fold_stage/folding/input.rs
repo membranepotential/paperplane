@@ -4,6 +4,7 @@
 use egui::{Key, Modifiers, Ui};
 
 use crate::fold_stage::gesture::PointerInput;
+use crate::fold_stage::pattern_view::PatternView;
 use crate::fold_stage::propose::Kind;
 use crate::fold_stage::{FoldTool, Way, tools};
 use crate::screen::ViewInput;
@@ -36,7 +37,19 @@ pub fn pressed_anew(input: &mut egui::InputState, modifiers: Modifiers, key: Key
 }
 
 impl Keys {
-    pub fn read(ui: &Ui) -> Keys {
+    /// The keys of the Fold and the Shape step in this frame, with the
+    /// crease pattern shown as `pattern`. While it lies large over the view,
+    /// the keys are its own: Escape closes it, and no other key acts on
+    /// what it hides, such as Enter on a line that waits (row 100).
+    pub fn read(ui: &Ui, pattern: PatternView) -> Keys {
+        let keys = Keys::of_the_step(ui);
+        match pattern {
+            PatternView::InPanel => keys,
+            PatternView::Large { .. } => Keys { cancel: keys.cancel, ..Keys::default() },
+        }
+    }
+
+    fn of_the_step(ui: &Ui) -> Keys {
         // A control the player clicked or tabbed to keeps the keys: the
         // arrows move a slider or the cursor in a field, Enter ends the
         // field. Escape takes the focus away first (egui does), so the next
