@@ -3,14 +3,22 @@
 #
 #   tools/in-slot 2 cargo test -p paper-fold
 #   tools/in-slot main tools/check
+#   tools/in-slot c3 cargo test -p paper-flight     (slot 3 on the cloud box)
+#
+# A slot named c1 to c8 is a remote build slot: the command runs on the rented
+# machine through `tools/cloud-box run` (see the skill `cloud-box`). It exits
+# with 75 when no box is up; run the command in the local slot then.
 #
 # It is `. tools/agent-env <slot>` followed by the command; see that file for
 # what a build slot is and what it sets.
 slot="${1:-}"
 shift || true
-. "$(dirname "$0")/agent-env" "$slot" || exit 2
 if [ $# -eq 0 ]; then
-  echo "usage: tools/in-slot <1 to 8 | main> COMMAND..." >&2
+  echo "usage: tools/in-slot <1 to 8 | c1 to c8 | main> COMMAND..." >&2
   exit 2
 fi
+case "$slot" in
+  c[1-8]) exec "$(dirname "$0")/cloud-box" run --slot "${slot#c}" -- "$@" ;;
+esac
+. "$(dirname "$0")/agent-env" "$slot" || exit 2
 exec "$@"

@@ -1,0 +1,1069 @@
+#!/usr/bin/env python3
+"""cloud-box: a rented CPU machine that works as remote build slots.
+
+One AWS spot instance with 64 vCPUs at a time, in Paris or Stockholm, for
+work that needs processors: clippy, the tests of the core crates, flight
+sweeps, flow simulations in Julia, the browser tests' software project.
+Pictures and GPU tests stay local. The skill `.claude/skills/cloud-box/SKILL.md`
+says who may run which command.
+
+    tools/cloud-box run --slot N [--pull PATH]... [--detach] -- COMMAND...
+    tools/cloud-box log JOB [--follow]       tools/cloud-box cancel JOB
+    tools/cloud-box pull --slot N PATH        tools/cloud-box ssh [COMMAND...]
+    tools/cloud-box status [--brief]          tools/cloud-box ledger
+    tools/cloud-box up [--hours 3]            (main session only)
+    tools/cloud-box extend HOURS              (main session only)
+    tools/cloud-box provision                 (main session only)
+    tools/cloud-box down                      (main session only)
+
+`run` is the remote twin of `tools/in-slot N COMMAND`: it copies the current
+worktree (uncommitted files included, `library/` never) to /work/slot-N,
+runs COMMAND in the same relative folder with the slot's own build folder,
+streams its output and exits with its exit code. The job runs detached on
+the box, so a dropped connection does not end it; `log JOB --follow`
+attaches again. Exit 75: no box is up or ready (use a local slot). Exit 76:
+another job holds the slot.
+
+Three things turn the box off, so that no one has to remember it:
+  1. `down` terminates it.
+  2. On the box, a timer powers it off when its lease ends, after 30 minutes
+     without a job and with a load below 1, and 12 hours after boot at the
+     latest. The instance was launched with "shutdown terminates", so power
+     off deletes it with its disk, and nothing bills afterwards.
+  3. A watcher on this machine (started by `up`) sends ntfy messages to the
+     topic `paperplane` when the box is up, 15 minutes before its lease ends
+     and when it is gone, and closes its row in the ledger.
+
+The ledger (~/.local/state/paperplane/cloud-box/ledger.jsonl) has one row per
+event. A session's cost is AWS's spot price history integrated over its
+lifetime, plus its disk and public IPv4 address. Costs are in USD; the budget
+compares them one to one with euros, which overstates the spend by the
+exchange rate and so errs on the safe side.
+
+What the box has installed is `tools/cloud-box-provision.sh`. Only Python's
+standard library and the `aws` command are used; AWS access is the owner's
+SSO session (`aws sso login`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import fcntl
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+import urllib.request
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+# --- Settings ------------------------------------------------------------
+
+# Paris and Stockholm only. Frankfurt (eu-central-1) holds another project's
+# machines; leaving the region out means this tool cannot touch them.
+REGIONS = ("eu-west-3", "eu-north-1")
+
+# Candidates with 64 vCPUs (the account's spot quota is 64 vCPUs per region)
+# and at least 128 GB of memory. The number weighs the type's vCPUs: on AMD a
+# vCPU is a whole core, on Intel one of two hyperthreads of a core, which
+# builds about 60 % as fast. `up` takes the lowest price per weighted vCPU.
+CANDIDATES = {
+    "c7a.16xlarge": 64,
+    "c8a.16xlarge": 64,
+    "c6a.16xlarge": 64,
+    "m7a.16xlarge": 64,
+    "c7i.16xlarge": 38,
+    "c8i.16xlarge": 38,
+    "c6i.16xlarge": 38,
+}
+# The highest spot price the box may ever bill per hour. AWS takes the box
+# away rather than charge more, so a price spike cannot run up the bill.
+MAX_PRICE_USD_H = 1.20
+
+DISK_GB = 250  # 8 slots of 10 to 15 GB build output each, plus caches and tools
+# gp3 per GB-month and public IPv4 per hour, from the AWS price list
+# (aws pricing get-products, read 2026-12-11).
+GP3_USD_GB_MONTH = {"eu-west-3": 0.0928, "eu-north-1": 0.0836}
+IPV4_USD_H = 0.005
+HOURS_PER_MONTH = 730
+
+DEFAULT_LEASE_H = 3.0
+HARD_CAP_H = 12.0  # after boot; the box powers off then, whatever the lease says
+IDLE_MIN = 30
+WARN_BEFORE_END_MIN = 15
+
+# Monthly budget in euros, set by the owner on 2026-12-11: 10 is the target,
+# 20 the limit that `up` and `extend` refuse to cross.
+BUDGET_TARGET = 10.0
+BUDGET_LIMIT = 20.0
+
+# Never copied to the box. `library/` is copyrighted material: the owner's
+# approval covers the repository's source only.
+SYNC_EXCLUDE_PREFIXES = ("library/", "target/", ".claude/", "web-tests/node_modules/", "dist/")
+SYNC_EXCLUDE_PARTS = ("node_modules",)
+# What `provision` copies to the box: the provisioning file and the files
+# that pin the versions it installs.
+PROVISION_FILES = ("tools/cloud-box-provision.sh", "mise.toml", "web-tests/package.json", "web-tests/pnpm-lock.yaml")
+
+TAG_KEY, TAG_VALUE = "paperplane-box", "1"
+NAME = "paperplane-box"
+USER = "admin"  # the login of the Debian images
+SLOTS = [str(n) for n in range(1, 9)]
+
+EXIT_NO_BOX = 75  # no box is up, ready or reachable: use a local slot
+EXIT_SLOT_BUSY = 76  # another job holds the slot on the box
+
+REPO = Path(__file__).resolve().parent.parent
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "paperplane/cloud-box"
+LEDGER = STATE / "ledger.jsonl"
+BOX_FILE = STATE / "box.json"
+KNOWN_HOSTS = STATE / "known_hosts"
+LOCK = STATE / "lock"
+WATCH_PID = STATE / "watch.pid"
+WATCH_LOG = STATE / "watch.log"
+SSH_KEY = Path.home() / ".ssh/id_ed25519"
+NTFY_CONFIG = Path.home() / ".config/ntfy/client.yml"
+NTFY_URL = "https://ntfy.peppert.de/paperplane"
+
+
+class Fail(Exception):
+    """An error with a message for the person or agent at the terminal."""
+
+    def __init__(self, message: str, code: int = 1):
+        super().__init__(message)
+        self.code = code
+
+
+# --- Small helpers -------------------------------------------------------
+
+
+def now() -> float:
+    return time.time()
+
+
+def iso(t: float) -> str:
+    return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def local_hm(t: float) -> str:
+    return dt.datetime.fromtimestamp(t).strftime("%H:%M")
+
+
+def parse_iso(s: str) -> float:
+    return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+
+def duration(seconds: float) -> str:
+    m = max(0, int(seconds // 60))
+    return f"{m // 60}h{m % 60:02d}m"
+
+
+def aws(region: str | None, *args: str) -> dict:
+    cmd = ["aws", *args, "--output", "json"]
+    if region:
+        cmd += ["--region", region]
+    out = subprocess.run(cmd, capture_output=True, text=True)
+    if out.returncode != 0:
+        err = out.stderr.strip()
+        if "Token has expired" in err or ("sso" in err.lower() and "token" in err.lower()):
+            raise Fail("the AWS session has expired: the owner runs `aws sso login`")
+        raise Fail(f"aws {' '.join(args[:2])}: {err[-500:]}")
+    return json.loads(out.stdout) if out.stdout.strip() else {}
+
+
+def tag_filter() -> str:
+    return f"Name=tag:{TAG_KEY},Values={TAG_VALUE}"
+
+
+class Lock:
+    """Serialises the commands that change the box record or the ledger."""
+
+    def __enter__(self):
+        STATE.mkdir(parents=True, exist_ok=True)
+        self.f = open(LOCK, "w")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self.f, fcntl.LOCK_UN)
+        self.f.close()
+
+
+def ntfy(title: str, body: str, priority: str = "default") -> None:
+    try:
+        token = next(
+            line.split(":", 1)[1].strip()
+            for line in NTFY_CONFIG.read_text().splitlines()
+            if line.strip().startswith("default-token:")
+        )
+        req = urllib.request.Request(
+            NTFY_URL,
+            data=body.encode(),
+            headers={"Authorization": f"Bearer {token}", "Title": title, "Priority": priority, "Tags": "cloud"},
+        )
+        urllib.request.urlopen(req, timeout=15).read()
+    except Exception as e:  # an alert that fails must not stop the tool
+        print(f"cloud-box: ntfy failed: {e}", file=sys.stderr)
+
+
+# --- The box record and the ledger ---------------------------------------
+
+
+@dataclass
+class Box:
+    session: str
+    instance: str
+    region: str
+    az: str
+    type: str
+    ip: str
+    launched_at: float
+    price_at_launch: float
+    disk_gb: int
+    hard_end: float
+    lease_end: float  # as last set or read; the box's own file is the authority
+    last_seen: float
+
+    @property
+    def rate(self) -> float:
+        """USD per hour at the launch price, disk and address included."""
+        return self.price_at_launch + storage_rate(self.region, self.disk_gb) + IPV4_USD_H
+
+    @property
+    def end(self) -> float:
+        return min(self.lease_end, self.hard_end)
+
+
+def storage_rate(region: str, disk_gb: int) -> float:
+    return disk_gb * GP3_USD_GB_MONTH[region] / HOURS_PER_MONTH
+
+
+def load_box() -> Box | None:
+    if not BOX_FILE.exists():
+        return None
+    return Box(**json.loads(BOX_FILE.read_text()))
+
+
+def save_box(box: Box | None) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    if box is None:
+        BOX_FILE.unlink(missing_ok=True)
+        return
+    tmp = BOX_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(asdict(box), indent=1))
+    tmp.replace(BOX_FILE)
+
+
+def ledger_append(row: dict) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(LEDGER, "a") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def sessions() -> dict[str, dict]:
+    """Each session's `up` row merged with its later rows."""
+    out: dict[str, dict] = {}
+    if LEDGER.exists():
+        for line in LEDGER.read_text().splitlines():
+            if line.strip():
+                row = json.loads(line)
+                out.setdefault(row["session"], {}).update({k: v for k, v in row.items() if k != "event"})
+    return out
+
+
+def month_spend() -> float:
+    """This month's spend in USD: closed sessions, and open ones up to now."""
+    month = dt.datetime.now().strftime("%Y-%m")
+    total = 0.0
+    for s in sessions().values():
+        if not iso(s["launched_at"]).startswith(month):
+            continue
+        if "cost_usd" in s:
+            total += s["cost_usd"]["total"]
+        else:
+            rate = s["price_at_launch"] + storage_rate(s["region"], s["disk_gb"]) + IPV4_USD_H
+            total += rate * (now() - s["launched_at"]) / 3600
+    return total
+
+
+def spot_cost(box: Box, end: float) -> float:
+    """The spot price integrated over [launch, end], from AWS's price history.
+
+    Linux spot instances bill per second, one minute at least. Falls back to
+    the launch price when the history cannot be read.
+    """
+    start, end = box.launched_at, max(end, box.launched_at + 60)
+    try:
+        hist = aws(
+            box.region, "ec2", "describe-spot-price-history",
+            "--availability-zone", box.az, "--instance-types", box.type,
+            "--product-descriptions", "Linux/UNIX",
+            "--start-time", iso(start - 86400), "--end-time", iso(end),
+        )["SpotPriceHistory"]
+    except Fail:
+        hist = []
+    points = sorted((parse_iso(h["Timestamp"]), float(h["SpotPrice"])) for h in hist)
+    total, t, price = 0.0, start, box.price_at_launch
+    for ts, p in points:
+        if ts <= start:
+            price = p
+            continue
+        if ts >= end:
+            break
+        total += price * (ts - t) / 3600
+        t, price = ts, p
+    return total + price * (end - t) / 3600
+
+
+def close_session(box: Box, end: float, end_source: str) -> dict:
+    hours = max(end - box.launched_at, 60) / 3600
+    cost = {
+        "spot": round(spot_cost(box, end), 4),
+        "disk": round(storage_rate(box.region, box.disk_gb) * hours, 4),
+        "ipv4": round(IPV4_USD_H * hours, 4),
+    }
+    cost["total"] = round(sum(cost.values()), 4)
+    row = {"event": "down", "session": box.session, "ended_at": end, "end_source": end_source, "cost_usd": cost}
+    ledger_append(row)
+    return row
+
+
+# --- Talking to the box --------------------------------------------------
+
+
+def ssh_opts() -> list[str]:
+    return [
+        "-i", str(SSH_KEY), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+        "-o", f"UserKnownHostsFile={KNOWN_HOSTS}", "-o", "StrictHostKeyChecking=accept-new",
+        "-o", "ControlMaster=auto", "-o", f"ControlPath={STATE}/ssh-%C", "-o", "ControlPersist=10m",
+        "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=10",
+    ]
+
+
+def ssh_cmd(box: Box, script: str) -> list[str]:
+    return ["ssh", *ssh_opts(), f"{USER}@{box.ip}", "bash -c " + shlex.quote(script)]
+
+
+def rsync_cmd(box: Box) -> list[str]:
+    return ["rsync", "-a", "-e", shlex.join(["ssh", *ssh_opts()])]
+
+
+def remote(box: Box, script: str, *, check: bool = True, stdin: bytes | None = None):
+    out = subprocess.run(ssh_cmd(box, script), input=stdin, capture_output=True)
+    if check and out.returncode != 0:
+        raise Fail(f"on the box: exit {out.returncode}: {out.stderr.decode(errors='replace').strip()[-500:]}")
+    return out
+
+
+def read_lease(box: Box) -> float | None:
+    out = remote(box, "cat /etc/paperplane-box/lease", check=False)
+    try:
+        return float(out.stdout.decode().strip()) if out.returncode == 0 else None
+    except ValueError:
+        return None
+
+
+def require_box() -> Box:
+    box = load_box()
+    if box is None:
+        raise Fail("no box is up; use a local slot (only the main session starts the box)", EXIT_NO_BOX)
+    return box
+
+
+# --- On the box: the guard, the first boot, jobs ---------------------------
+
+GUARD = r"""#!/bin/bash
+# Powers the box off when its lease or its hard end is reached, or after
+# IDLE seconds without a running job and with a load below 1. The instance
+# was launched with "shutdown terminates", so power-off deletes it.
+D=/etc/paperplane-box; S=/var/lib/paperplane-box
+now=$(date +%s)
+lease=$(cat $D/lease 2>/dev/null || echo 0); hard=$(cat $D/hard-end)
+end=$(( lease < hard ? lease : hard ))
+if (( now >= end )); then logger -t box-guard "lease over, powering off"; systemctl poweroff; exit 0; fi
+busy=0
+for f in /work/.jobs/*.pid; do
+  [ -e "$f" ] || continue
+  if kill -0 "$(cat "$f")" 2>/dev/null; then busy=1; else rm -f "$f"; fi
+done
+awk -v l="$(cut -d' ' -f1 /proc/loadavg)" 'BEGIN { exit !(l >= 1.0) }' && busy=1
+if (( busy )); then echo "$now" > $S/last-busy; exit 0; fi
+last=$(cat $S/last-busy 2>/dev/null || echo "$now")
+if (( now - last >= IDLE )); then logger -t box-guard "idle, powering off"; systemctl poweroff; fi
+"""
+
+
+def user_data(lease_end: float, hard_end: float) -> str:
+    """The first boot installs the guard only; `provision` installs the tools."""
+    guard = GUARD.replace("IDLE", str(IDLE_MIN * 60))
+    return f"""#!/bin/bash
+exec > /var/log/box-boot.log 2>&1
+set -x
+mkdir -p /etc/paperplane-box /var/lib/paperplane-box /work/.jobs /work/.locks /work/logs
+echo {int(lease_end)} > /etc/paperplane-box/lease
+echo {int(hard_end)} > /etc/paperplane-box/hard-end
+date +%s > /var/lib/paperplane-box/last-busy
+shutdown -P +{int(HARD_CAP_H * 60)} "paperplane-box: hard end"
+cat > /usr/local/sbin/box-guard <<'GUARD_EOF'
+{guard}GUARD_EOF
+chmod 755 /usr/local/sbin/box-guard
+cat > /etc/systemd/system/box-guard.service <<'EOF'
+[Unit]
+Description=Power the paperplane box off at lease end or when idle
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/box-guard
+EOF
+cat > /etc/systemd/system/box-guard.timer <<'EOF'
+[Unit]
+Description=Check the paperplane box's lease every minute
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now box-guard.timer
+chown -R {USER}:{USER} /work
+# rsync carries the files; everything else comes from provisioning.
+DEBIAN_FRONTEND=noninteractive apt-get update -q && apt-get install -yq rsync
+touch /var/lib/paperplane-box/booted
+"""
+
+
+def slot_env(slot: str, commit: str) -> dict[str, str]:
+    """What `tools/agent-env` sets for a local slot, for the same slot on the box."""
+    n = int(slot)
+    return {
+        "CARGO_TARGET_DIR": f"/work/target/slot-{slot}",
+        "RUSTC_WRAPPER": "sccache",
+        "SCCACHE_DIR": "/work/sccache",
+        "SCCACHE_CACHE_SIZE": "60G",
+        "XDG_STATE_HOME": f"/work/target/slot-{slot}/home/state",
+        "XDG_DATA_HOME": f"/work/target/slot-{slot}/home/data",
+        "APP_PORT": str(4174 + 10 * n),
+        "PROBE_PORT": str(4173 + 10 * n),
+        "JULIA_DEPOT_PATH": "/work/julia-depot",
+        "MISE_TRUSTED_CONFIG_PATHS": "/work",
+        # mise keeps its tools under XDG_DATA_HOME, which the slot moves.
+        "MISE_DATA_DIR": f"/home/{USER}/.local/share/mise",
+        "PAPERPLANE_COMMIT": commit,
+        "CLOUD_BOX_SLOT": slot,
+    }
+
+
+def job_script(job: str, workdir: str, command: str, env: dict[str, str], lock: str | None) -> str:
+    """A job on the box: registered for the idle guard, its exit code kept beside its log."""
+    exports = "\n".join(f"export {k}={shlex.quote(v)}" for k, v in env.items())
+    release = f"; rm -rf {lock}" if lock else ""
+    owner = f"echo {job} $$ > {lock}/job" if lock else ":"
+    return f"""echo $$ > /work/.jobs/{job}.pid
+{owner}
+trap 'rm -f /work/.jobs/{job}.pid{release}' EXIT
+export PATH="$HOME/.local/share/mise/shims:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+{exports}
+cd {shlex.quote(workdir)} && {command}
+echo $? > /work/logs/{job}.exit
+"""
+
+
+def start_job(box: Box, job: str, script: str, *, sudo: bool = False) -> None:
+    runner = "sudo bash" if sudo else "bash"
+    remote(box, f"rm -f /work/logs/{job}.exit; setsid nohup {runner} -c {shlex.quote(script)} "
+                f"> /work/logs/{job}.log 2>&1 < /dev/null & echo started")
+
+
+def follow(box: Box, job: str) -> int:
+    """Streams a job's log until it ends; returns its exit code.
+
+    The job does not depend on this connection: if it drops, the job goes
+    on, and `log JOB --follow` attaches again.
+    """
+    j = shlex.quote(job)
+    script = f"""
+for i in $(seq 100); do [ -e /work/.jobs/{j}.pid ] || [ -e /work/logs/{j}.exit ] && break; sleep 0.1; done
+pid=$(cat /work/.jobs/{j}.pid 2>/dev/null)
+if [ -n "$pid" ]; then tail -n +1 -f --pid="$pid" /work/logs/{j}.log; else cat /work/logs/{j}.log; fi
+while [ -e /work/.jobs/{j}.pid ]; do sleep 1; done
+[ -e /work/logs/{j}.exit ] || {{ echo "cloud-box: job {j} ended without an exit code (cancelled?)" >&2; exit 254; }}
+exit $(cat /work/logs/{j}.exit)
+"""
+    rc = subprocess.run(ssh_cmd(box, script), stdin=subprocess.DEVNULL).returncode
+    if rc == 255:
+        print(f"cloud-box: the connection dropped; job {job} goes on. Attach again: "
+              f"tools/cloud-box log {job} --follow", file=sys.stderr)
+        return EXIT_NO_BOX
+    return rc
+
+
+# --- Commands: the box's life ------------------------------------------------
+
+
+def choose_offers(only_type: str | None, only_region: str | None) -> list[tuple[float, float, str, str, str]]:
+    """Current spot offers as (USD per weighted vCPU, USD/h, region, az, type), best first."""
+    types = [only_type] if only_type else list(CANDIDATES)
+    offers = set()
+    for region in [only_region] if only_region else REGIONS:
+        for h in aws(region, "ec2", "describe-spot-price-history", "--product-descriptions", "Linux/UNIX",
+                     "--start-time", iso(now()), "--instance-types", *types)["SpotPriceHistory"]:
+            price = float(h["SpotPrice"])
+            if price <= MAX_PRICE_USD_H:
+                offers.add((price / CANDIDATES[h["InstanceType"]], price, region, h["AvailabilityZone"],
+                            h["InstanceType"]))
+    return sorted(offers)
+
+
+def ensure_network(region: str) -> str:
+    """The key pair, and a security group that admits SSH from this machine's address only."""
+    if not aws(region, "ec2", "describe-key-pairs", "--filters", f"Name=key-name,Values={NAME}")["KeyPairs"]:
+        aws(region, "ec2", "import-key-pair", "--key-name", NAME, "--public-key-material", f"fileb://{SSH_KEY}.pub")
+    vpc = aws(region, "ec2", "describe-vpcs", "--filters", "Name=is-default,Values=true")["Vpcs"][0]["VpcId"]
+    groups = aws(region, "ec2", "describe-security-groups", "--filters",
+                 f"Name=group-name,Values={NAME}", f"Name=vpc-id,Values={vpc}")["SecurityGroups"]
+    if groups:
+        gid, perms = groups[0]["GroupId"], groups[0]["IpPermissions"]
+    else:
+        gid = aws(region, "ec2", "create-security-group", "--group-name", NAME, "--vpc-id", vpc,
+                  "--description", "SSH to the paperplane box from the owner machine")["GroupId"]
+        perms = []
+    my_ip = urllib.request.urlopen("https://checkip.amazonaws.com", timeout=10).read().decode().strip()
+    want = f"{my_ip}/32"
+    if [r["CidrIp"] for p in perms for r in p.get("IpRanges", [])] != [want]:
+        if perms:
+            aws(region, "ec2", "revoke-security-group-ingress", "--group-id", gid, "--ip-permissions", json.dumps(perms))
+        aws(region, "ec2", "authorize-security-group-ingress", "--group-id", gid,
+            "--protocol", "tcp", "--port", "22", "--cidr", want)
+    return gid
+
+
+def launch(region: str, az: str, itype: str, gid: str, lease_end: float, hard_end: float) -> dict:
+    ami = aws(region, "ssm", "get-parameter", "--name", "/aws/service/debian/release/13/latest/amd64")["Parameter"]["Value"]
+    root = aws(region, "ec2", "describe-images", "--image-ids", ami)["Images"][0]["RootDeviceName"]
+    ud = STATE / "user-data.sh"
+    ud.write_text(user_data(lease_end, hard_end))
+    tags = [{"Key": TAG_KEY, "Value": TAG_VALUE}, {"Key": "Name", "Value": NAME}]
+    return aws(
+        region, "ec2", "run-instances",
+        "--image-id", ami, "--instance-type", itype, "--count", "1",
+        "--key-name", NAME, "--security-group-ids", gid,
+        "--placement", json.dumps({"AvailabilityZone": az}),
+        "--instance-initiated-shutdown-behavior", "terminate",
+        "--instance-market-options", json.dumps({
+            "MarketType": "spot",
+            "SpotOptions": {"MaxPrice": str(MAX_PRICE_USD_H), "SpotInstanceType": "one-time",
+                            "InstanceInterruptionBehavior": "terminate"},
+        }),
+        "--block-device-mappings", json.dumps([{
+            "DeviceName": root, "Ebs": {"VolumeSize": DISK_GB, "VolumeType": "gp3", "DeleteOnTermination": True},
+        }]),
+        "--metadata-options", "HttpTokens=required",
+        "--tag-specifications",
+        json.dumps({"ResourceType": "instance", "Tags": tags}),
+        json.dumps({"ResourceType": "volume", "Tags": tags}),
+        "--user-data", f"file://{ud}",
+    )["Instances"][0]
+
+
+def budget_check(extra_hours: float, rate: float, what: str) -> None:
+    spent = month_spend()
+    projected = spent + extra_hours * rate
+    if projected > BUDGET_LIMIT:
+        raise Fail(f"{what} refused: this month has spent ${spent:.2f}; {extra_hours:.1f} h more at ${rate:.2f}/h "
+                   f"makes ${projected:.2f}, over the limit of {BUDGET_LIMIT:.0f}. Ask the owner.")
+    if projected > BUDGET_TARGET:
+        print(f"cloud-box: note: the month reaches ${projected:.2f}, past the target of {BUDGET_TARGET:.0f}",
+              file=sys.stderr)
+
+
+def describe(box: Box) -> dict | None:
+    res = aws(box.region, "ec2", "describe-instances", "--instance-ids", box.instance)["Reservations"]
+    return res[0]["Instances"][0] if res else None
+
+
+def find_instances() -> list[tuple[str, str, str, str]]:
+    """Every live instance with this tool's tag, as (region, id, type, state)."""
+    out = []
+    for region in REGIONS:
+        for r in aws(region, "ec2", "describe-instances", "--filters", tag_filter(),
+                     "Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down")["Reservations"]:
+            out += [(region, i["InstanceId"], i["InstanceType"], i["State"]["Name"]) for i in r["Instances"]]
+    return out
+
+
+def cmd_up(a) -> int:
+    if not 0 < a.hours <= HARD_CAP_H:
+        raise Fail(f"--hours must be above 0 and at most {HARD_CAP_H:.0f}", 2)
+    with Lock():
+        box = load_box()
+        if box is not None:
+            print(f"cloud-box: a box is already up: {box.instance} ({box.type}, {box.ip}); "
+                  f"`extend` it or `down` it")
+            start_watcher()
+            return 0
+        found = find_instances()
+        if found:
+            raise Fail(f"instances tagged {TAG_KEY} exist without a box record: {found}; see `status`")
+        offers = choose_offers(a.type, a.region)
+        if not offers:
+            raise Fail(f"no spot offer at or below ${MAX_PRICE_USD_H}/h")
+        _, price, region, _, _ = offers[0]
+        budget_check(a.hours, price + storage_rate(region, DISK_GB) + IPV4_USD_H, "up")
+        last_err = ""
+        for _, price, region, az, itype in offers[:6]:
+            gid = ensure_network(region)
+            t0 = now()
+            lease_end, hard_end = t0 + a.hours * 3600, t0 + HARD_CAP_H * 3600
+            print(f"cloud-box: launching {itype} in {az} at ${price:.4f}/h", flush=True)
+            try:
+                inst = launch(region, az, itype, gid, lease_end, hard_end)
+            except Fail as e:
+                last_err = str(e)
+                print(f"cloud-box:   not launched: {last_err[:200]}", file=sys.stderr)
+                continue
+            session = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+            box = Box(session, inst["InstanceId"], region, az, itype, "", t0, price, DISK_GB, hard_end, lease_end, t0)
+            ledger_append({"event": "up", **asdict(box)})
+            save_box(box)
+            break
+        else:
+            raise Fail(f"no candidate could be launched; last error: {last_err[:300]}")
+    try:
+        wait_booted(box)
+    except BaseException:
+        print("cloud-box: the box did not come up; terminating it", file=sys.stderr)
+        cmd_down(argparse.Namespace())
+        raise
+    start_watcher()
+    provision(box)
+    ntfy("Cloud box up", f"{box.type} in {box.az}, ${box.rate:.2f}/h, lease until {local_hm(box.end)}")
+    print(f"cloud-box: up: {box.type} in {box.az}, ip {box.ip}, ${box.rate:.2f}/h, lease until "
+          f"{local_hm(box.end)}, hard end {local_hm(box.hard_end)}. Provisioning runs (about 5 to 10 min); "
+          f"`tools/cloud-box log provision --follow` shows it. `run` answers 75 until it is done.")
+    return 0
+
+
+def wait_booted(box: Box) -> None:
+    deadline = now() + 10 * 60
+    while now() < deadline:
+        inst = describe(box)
+        state = inst["State"]["Name"] if inst else "gone"
+        if state in ("shutting-down", "terminated", "gone"):
+            raise Fail(f"the instance went {state} while starting: {(inst or {}).get('StateReason', {})}")
+        if state == "running" and inst.get("PublicIpAddress"):
+            if box.ip != inst["PublicIpAddress"]:
+                box.ip = inst["PublicIpAddress"]
+                KNOWN_HOSTS.unlink(missing_ok=True)
+                save_box(box)
+            if remote(box, "test -e /var/lib/paperplane-box/booted", check=False).returncode == 0:
+                return
+        time.sleep(10)
+    raise Fail("the box had not booted after 10 minutes")
+
+
+def provision(box: Box) -> None:
+    """Copies the provisioning file and its version files to the box and runs it as a job."""
+    subprocess.run([*rsync_cmd(box), "--relative", *PROVISION_FILES, f"{USER}@{box.ip}:/work/provision/"],
+                   cwd=REPO, check=True)
+    script = job_script("provision", "/work/provision", "bash tools/cloud-box-provision.sh", {}, None)
+    start_job(box, "provision", script, sudo=True)
+
+
+def cmd_provision(a) -> int:
+    box = require_box()
+    if remote(box, "test -e /work/.jobs/provision.pid", check=False).returncode == 0:
+        raise Fail("provisioning runs already; `tools/cloud-box log provision --follow`")
+    provision(box)
+    return follow(box, "provision")
+
+
+def cmd_down(a) -> int:
+    with Lock():
+        box = load_box()
+        if box is None:
+            print("cloud-box: no box record")
+        else:
+            inst = describe(box)
+            tags = {t["Key"]: t["Value"] for t in (inst or {}).get("Tags", [])}
+            if inst and tags.get(TAG_KEY) != TAG_VALUE:
+                raise Fail(f"{box.instance} does not carry the tag {TAG_KEY}; refusing to terminate it")
+            if inst and inst["State"]["Name"] != "terminated":
+                aws(box.region, "ec2", "terminate-instances", "--instance-ids", box.instance)
+            end = now()
+            for _ in range(60):
+                inst = describe(box)
+                if not inst or inst["State"]["Name"] == "terminated":
+                    break
+                time.sleep(5)
+            else:
+                raise Fail(f"{box.instance} is not terminated after 5 minutes; check `status` again")
+            row = close_session(box, end, "down")
+            save_box(None)
+            stop_watcher()
+            msg = f"session ${row['cost_usd']['total']:.2f}, month ${month_spend():.2f}"
+            ntfy("Cloud box down", msg)
+            print(f"cloud-box: down: {box.instance} terminated; {msg}")
+        left = find_instances()
+        vols = [v["VolumeId"] for r in REGIONS for v in aws(r, "ec2", "describe-volumes", "--filters", tag_filter())["Volumes"]]
+        if left or vols:
+            raise Fail(f"still in AWS: instances {left}, volumes {vols}")
+        print("cloud-box: nothing of the box is left in AWS")
+    return 0
+
+
+def cmd_extend(a) -> int:
+    with Lock():
+        box = require_box()
+        lease = read_lease(box)
+        if lease is None:
+            raise Fail("the box does not answer", EXIT_NO_BOX)
+        start = max(lease, now())
+        new = min(start + a.hours * 3600, box.hard_end)
+        budget_check((new - start) / 3600, box.rate, "extend")
+        remote(box, f"echo {int(new)} | sudo tee /etc/paperplane-box/lease >/dev/null")
+        box.lease_end = new
+        save_box(box)
+        ledger_append({"event": "extend", "session": box.session, "lease_end": new})
+        print(f"cloud-box: lease until {local_hm(new)}{' (the hard end)' if new >= box.hard_end else ''}")
+    return 0
+
+
+def cmd_status(a) -> int:
+    box = load_box()
+    month = f"month ${month_spend():.2f} (target {BUDGET_TARGET:.0f}, limit {BUDGET_LIMIT:.0f})"
+    if box is None:
+        print(f"cloud-box: down; {month}")
+        if a.brief:
+            return 0
+        try:
+            left = find_instances()
+        except Fail as e:
+            print(f"cloud-box: cannot check AWS: {e}")
+            return 2
+        if left:
+            print(f"cloud-box: WARNING: tagged instances without a record: {left}")
+            return 1
+        return 0
+    lease = read_lease(box)
+    if lease:
+        with Lock():
+            box.lease_end, box.last_seen = lease, now()
+            save_box(box)
+    print(f"cloud-box: up {duration(now() - box.launched_at)}, {box.type} {box.az}, "
+          f"{'reachable' if lease else 'NOT reachable'}; lease until {local_hm(box.end)} "
+          f"(in {duration(box.end - now())}); ${box.rate:.2f}/h, session "
+          f"${box.rate * (now() - box.launched_at) / 3600:.2f}; {month}")
+    if a.brief or not lease:
+        return 0
+    out = remote(box, """
+cd /work/logs 2>/dev/null || exit 0
+if [ -e /work/.jobs/provision.pid ]; then echo "provisioning: runs"
+elif [ -e provision.exit ]; then echo "provisioning: exit $(cat provision.exit)"; fi
+for f in /work/.jobs/*.pid; do [ -e "$f" ] || continue; j=$(basename "$f" .pid)
+  [ "$j" = provision ] || echo "job $j: runs $(( ($(date +%s) - $(stat -c %Y "$j.log")) / 60 )) min since its last output"
+done
+echo "load $(cut -d' ' -f1-3 /proc/loadavg), disk $(df -h --output=used,size /work | tail -1)"
+""", check=False)
+    print(out.stdout.decode().rstrip())
+    return 0
+
+
+def cmd_ledger(a) -> int:
+    months: dict[str, float] = {}
+    for s in sorted(sessions().values(), key=lambda s: s["launched_at"]):
+        cost = s.get("cost_usd", {}).get("total")
+        hours = (s.get("ended_at", now()) - s["launched_at"]) / 3600
+        print(f"{iso(s['launched_at'])}  {s['type']:13s} {s['az']:11s} {hours:5.2f} h  "
+              f"{f'${cost:7.2f}' if cost is not None else '   open'}  {s.get('end_source', 'running')}")
+        m = iso(s["launched_at"])[:7]
+        months[m] = months.get(m, 0.0) + (cost or 0.0)
+    for m, total in sorted(months.items()):
+        print(f"{m}: ${total:.2f} closed (target {BUDGET_TARGET:.0f}, limit {BUDGET_LIMIT:.0f})")
+    return 0
+
+
+# --- Commands: work on the box -------------------------------------------------
+
+CLAIM = r"""
+L=/work/.locks/slot-SLOT
+if ! mkdir "$L" 2>/dev/null; then
+  # A claim is stale when its job has ended, or when no job started within
+  # 15 minutes of the claim (a copy that died).
+  if [ -f "$L/job" ]; then
+    read -r job pid < "$L/job"
+    if kill -0 "$pid" 2>/dev/null; then echo "job $job runs"; exit 3; fi
+  elif [ $(( $(date +%s) - $(stat -c %Y "$L") )) -lt 900 ]; then
+    echo "$(cat "$L/owner" 2>/dev/null) copies files"; exit 3
+  fi
+  rm -rf "$L" && mkdir "$L"
+fi
+echo OWNER > "$L/owner"
+"""
+
+
+def claim_slot(box: Box, slot: str) -> None:
+    owner = f"{os.uname().nodename}:{os.getpid()} {iso(now())}"
+    out = remote(box, CLAIM.replace("SLOT", slot).replace("OWNER", shlex.quote(owner)), check=False)
+    if out.returncode == 3:
+        raise Fail(f"slot {slot} is in use on the box ({out.stdout.decode().strip()})", EXIT_SLOT_BUSY)
+    if out.returncode != 0:
+        raise Fail(f"the box does not answer: {out.stderr.decode().strip()[-300:]}", EXIT_NO_BOX)
+
+
+def sync_files(src: Path) -> list[str]:
+    listed = subprocess.run(["git", "-C", str(src), "ls-files", "-co", "--exclude-standard", "-z"],
+                            capture_output=True, check=True).stdout.decode()
+    files = [
+        f for f in listed.split("\0")
+        if f and not f.startswith(SYNC_EXCLUDE_PREFIXES)
+        and not any(part in SYNC_EXCLUDE_PARTS for part in f.split("/"))
+        and os.path.lexists(src / f)
+    ]
+    if any(f.startswith("library/") for f in files):
+        raise Fail("refusing to copy library/ to the box")
+    return files
+
+
+def sync(box: Box, slot: str, src: Path) -> None:
+    """Makes /work/slot-N an exact copy of the worktree's files, excludes left out."""
+    files = sync_files(src)
+    dest = f"/work/slot-{slot}"
+    remote(box, f"mkdir -p {dest}")
+    subprocess.run([*rsync_cmd(box), "--from0", "--files-from=-", f"{src}/", f"{USER}@{box.ip}:{dest}/"],
+                   input="\0".join(files).encode(), check=True)
+    have = remote(box, f"cd {dest} && find . \\( -type f -o -type l \\) -printf '%P\\0'").stdout.decode()
+    extra = sorted(set(have.split("\0")) - set(files) - {""})
+    if extra:
+        remote(box, f"cd {dest} && xargs -0 rm -f --", stdin="\0".join(extra).encode())
+
+
+def commit_of(src: Path) -> str:
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(src), *args], capture_output=True, text=True).stdout.strip()
+
+    dirty = "-dirty" if git("status", "--porcelain", "--untracked-files=no") else ""
+    return (git("rev-parse", "--short=12", "HEAD") or "unknown") + dirty
+
+
+def require_ready(box: Box) -> None:
+    out = remote(box, "cat /etc/paperplane-box/lease; cat /work/logs/provision.exit 2>/dev/null || echo none",
+                 check=False)
+    if out.returncode != 0:
+        raise Fail("the box does not answer; use a local slot (`status` shows why)", EXIT_NO_BOX)
+    lease, provisioned = out.stdout.decode().split()[:2]
+    if provisioned == "none":
+        raise Fail("the box is still being provisioned; use a local slot for now", EXIT_NO_BOX)
+    if provisioned != "0":
+        raise Fail(f"provisioning failed (exit {provisioned}); the main session reads "
+                   f"`tools/cloud-box log provision`", EXIT_NO_BOX)
+    left = min(float(lease), box.hard_end) - now()
+    if left < WARN_BEFORE_END_MIN * 60:
+        print(f"cloud-box: warning: the box powers off in {duration(left)}; ask the main session to extend it",
+              file=sys.stderr)
+
+
+def cmd_run(a) -> int:
+    if a.slot not in SLOTS:
+        raise Fail(f"--slot must be one of {', '.join(SLOTS)}", 2)
+    if not a.command:
+        raise Fail("no command: tools/cloud-box run --slot N -- COMMAND...", 2)
+    box = require_box()
+    require_ready(box)
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode != 0:
+        raise Fail("run it inside a git worktree", 2)
+    src = Path(top.stdout.strip()).resolve()
+    rel = os.path.relpath(Path.cwd().resolve(), src)
+    claim_slot(box, a.slot)
+    lock = f"/work/.locks/slot-{a.slot}"
+    try:
+        if not a.no_sync:
+            sync(box, a.slot, src)
+        job = f"slot-{a.slot}-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        workdir = os.path.normpath(f"/work/slot-{a.slot}/{rel}")
+        start_job(box, job, job_script(job, workdir, shlex.join(a.command), slot_env(a.slot, commit_of(src)), lock))
+    except BaseException:
+        remote(box, f"rm -rf {lock}", check=False)
+        raise
+    if a.detach:
+        print(f"cloud-box: job {job} runs; `tools/cloud-box log {job} --follow` waits for it")
+        return 0
+    print(f"cloud-box: job {job}", file=sys.stderr)
+    rc = follow(box, job)
+    if rc == EXIT_NO_BOX:
+        return rc
+    for path in a.pull:
+        if pull(box, a.slot, path, src) != 0:
+            print(f"cloud-box: could not pull {path}", file=sys.stderr)
+            rc = rc or 1
+    return rc
+
+
+def pull(box: Box, slot: str, path: str, src: Path) -> int:
+    """Copies /work/slot-N/PATH back to the same path in the worktree."""
+    local = (src / path).resolve()
+    if not local.is_relative_to(src):
+        raise Fail(f"{path} is outside the worktree", 2)
+    local.parent.mkdir(parents=True, exist_ok=True)
+    remote_path = os.path.normpath(f"/work/slot-{slot}/{path}")
+    return subprocess.run([*rsync_cmd(box), f"{USER}@{box.ip}:{remote_path}", f"{local.parent}/"]).returncode
+
+
+def cmd_pull(a) -> int:
+    box = require_box()
+    src = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                              check=True).stdout.strip()).resolve()
+    return pull(box, a.slot, a.path, src)
+
+
+def cmd_log(a) -> int:
+    box = require_box()
+    if a.follow:
+        return follow(box, a.job)
+    return subprocess.run(ssh_cmd(box, f"cat /work/logs/{shlex.quote(a.job)}.log")).returncode
+
+
+def cmd_cancel(a) -> int:
+    box = require_box()
+    j = shlex.quote(a.job)
+    out = remote(box, f"pid=$(cat /work/.jobs/{j}.pid) && sudo kill -TERM -- -$pid && echo cancelled", check=False)
+    print(out.stdout.decode().strip() or f"cloud-box: no running job {a.job}")
+    return 0 if out.returncode == 0 else 1
+
+
+def cmd_ssh(a) -> int:
+    box = require_box()
+    return subprocess.run(["ssh", *ssh_opts(), f"{USER}@{box.ip}", *a.command]).returncode
+
+
+# --- The watcher ---------------------------------------------------------------
+
+
+def start_watcher() -> None:
+    try:
+        os.kill(int(WATCH_PID.read_text()), 0)
+        return  # it runs
+    except (OSError, ValueError):
+        pass
+    with open(WATCH_LOG, "a") as log:
+        p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "_watch"],
+                             stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+    WATCH_PID.write_text(str(p.pid))
+
+
+def stop_watcher() -> None:
+    try:
+        pid = int(WATCH_PID.read_text())
+        if pid != os.getpid():
+            os.kill(pid, 15)
+    except (OSError, ValueError):
+        pass
+    WATCH_PID.unlink(missing_ok=True)
+
+
+def cmd_watch(a) -> int:
+    """Runs detached while a box is up: warns before the lease ends, closes the ledger row when the box is gone."""
+    warned_for = None
+    unreachable_since = None
+    while True:
+        time.sleep(60)
+        box = load_box()
+        if box is None:
+            return 0
+        lease = read_lease(box)
+        if lease is not None:
+            unreachable_since = None
+            with Lock():
+                current = load_box()
+                if current is None or current.session != box.session:
+                    return 0
+                current.lease_end, current.last_seen = lease, now()
+                save_box(current)
+            if current.end - now() <= WARN_BEFORE_END_MIN * 60 and warned_for != current.end:
+                warned_for = current.end
+                ntfy("Cloud box: lease ends soon",
+                     f"powers off at {local_hm(current.end)}; `tools/cloud-box extend HOURS` keeps it", "high")
+            continue
+        unreachable_since = unreachable_since or now()
+        try:
+            inst = describe(box)
+        except Fail as e:
+            if now() - unreachable_since > 600:
+                ntfy("Cloud box unreachable",
+                     f"{e}. It powers itself off by {local_hm(box.end)} at the latest.", "high")
+                unreachable_since = now()  # once per 10 minutes at most
+            continue
+        state = inst["State"]["Name"] if inst else "gone"
+        if state in ("shutting-down", "terminated", "gone"):
+            with Lock():
+                current = load_box()
+                if current is None or current.session != box.session:
+                    return 0
+                reason = (inst or {}).get("StateReason", {}).get("Message", "unknown")
+                # The box was last seen up to a minute before it went; count that minute.
+                row = close_session(current, current.last_seen + 60, f"self: {reason}"[:120])
+                save_box(None)
+            ntfy("Cloud box down", f"it turned itself off ({reason}); session ${row['cost_usd']['total']:.2f}")
+            WATCH_PID.unlink(missing_ok=True)
+            return 0
+
+
+# --- Command line ------------------------------------------------------------------
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(prog="cloud-box", description=__doc__.split("\n\n")[0],
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("run", help="copy this worktree to a slot on the box and run a command there")
+    s.add_argument("--slot", required=True, help="1 to 8, like the local build slots")
+    s.add_argument("--pull", action="append", default=[], metavar="PATH",
+                   help="afterwards, copy PATH (relative to the worktree) back; repeatable")
+    s.add_argument("--detach", action="store_true", help="return at once; print the job's name")
+    s.add_argument("--no-sync", action="store_true", help="run on the files already in the slot")
+    s.add_argument("command", nargs=argparse.REMAINDER)
+    s = sub.add_parser("log", help="a job's output; with --follow, until it ends, with its exit code")
+    s.add_argument("job")
+    s.add_argument("--follow", action="store_true")
+    s = sub.add_parser("cancel", help="stop a running job")
+    s.add_argument("job")
+    s = sub.add_parser("pull", help="copy a path of a slot back into this worktree")
+    s.add_argument("--slot", required=True)
+    s.add_argument("path")
+    s = sub.add_parser("ssh", help="a shell or one command on the box")
+    s.add_argument("command", nargs=argparse.REMAINDER)
+    s = sub.add_parser("status", help="up or down, lease, cost so far, jobs")
+    s.add_argument("--brief", action="store_true", help="one line")
+    sub.add_parser("ledger", help="every session with its cost, and the monthly totals")
+    s = sub.add_parser("up", help="start the box (main session only)")
+    s.add_argument("--hours", type=float, default=DEFAULT_LEASE_H, help="lease in hours (default 3, at most 12)")
+    s.add_argument("--type", choices=list(CANDIDATES), help="this instance type instead of the best offer")
+    s.add_argument("--region", choices=REGIONS, help="this region instead of both")
+    s = sub.add_parser("extend", help="lengthen the lease (main session only)")
+    s.add_argument("hours", type=float)
+    sub.add_parser("provision", help="install tools/cloud-box-provision.sh again (main session only)")
+    sub.add_parser("down", help="terminate the box, close its ledger row (main session only)")
+    sub.add_parser("_watch")
+    a = p.parse_args()
+    if getattr(a, "command", None) and a.command[:1] == ["--"]:
+        a.command = a.command[1:]
+    handlers = {
+        "run": cmd_run, "log": cmd_log, "cancel": cmd_cancel, "pull": cmd_pull, "ssh": cmd_ssh,
+        "status": cmd_status, "ledger": cmd_ledger, "up": cmd_up, "extend": cmd_extend,
+        "provision": cmd_provision, "down": cmd_down, "_watch": cmd_watch,
+    }
+    try:
+        return handlers[a.cmd](a)
+    except Fail as e:
+        print(f"cloud-box: {e}", file=sys.stderr)
+        return e.code
+    except subprocess.CalledProcessError as e:
+        print(f"cloud-box: {shlex.join(e.cmd[:1])} failed with exit {e.returncode}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
