@@ -318,4 +318,90 @@ mod tests {
         // A point and a segment.
         assert!((segment_distance(y, y, -x, x) - 1.0).abs() < 1e-12);
     }
+
+    /// A flat triangle with these corners, given as (x, z) in the plane
+    /// y = 0.05.
+    fn upright_triangle(body: usize, corners: [(f64, f64); 3]) -> Sheet {
+        Sheet::new(body, corners.map(|(x, z)| DVec3::new(x, 0.05, z)).to_vec())
+    }
+
+    /// The floor from x = 0.02 to 0.12, y = 0 to 0.1, at z = 0.002. A
+    /// triangle stands across its middle, y = 0.05, with one corner 4 mm
+    /// below it and two corners 34 mm above it. Two edges of the triangle go
+    /// through the floor at x = 0.1096 and x = 0.1193, 0.7 mm and more inside
+    /// its edge: no corner and no edge of one sheet comes near the other, so
+    /// only the check for an edge through the inside of a sheet sees it.
+    #[test]
+    fn an_edge_through_the_middle_of_a_sheet_collides() {
+        let ground = floor(0, 0.02, 0.002);
+        let pierce = upright_triangle(1, [(0.118, -0.002), (0.03, 0.036), (0.13, 0.036)]);
+        assert_eq!(find_collision(&[ground.clone(), pierce.clone()], T), Some((0, 1)));
+        assert_eq!(find_collision(&[pierce.clone(), ground.clone()], T), Some((0, 1)));
+        // With a sheet far away between them, the pair is the first and third.
+        assert_eq!(find_collision(&[ground.clone(), floor(2, 0.5, 0.0), pierce], T), Some((0, 2)));
+        // A slanted triangle through the floor, its corners at least 7 mm
+        // from the floor's plane and its edges 5.9 mm from the floor's
+        // edges. The edges cross the planes obliquely, so the crossing point
+        // must be found where the edge meets the plane: one taken a wrong
+        // fraction along the edge lies outside the other sheet. (Corners
+        // from a search over a 1 mm grid with an independent model.)
+        let corners = [(0.141, 0.041, 0.034), (0.06, -0.021, 0.009), (0.001, -0.011, -0.017)];
+        let slanted = Sheet::new(1, corners.map(|(x, y, z)| DVec3::new(x, y, z)).to_vec());
+        assert_eq!(find_collision(&[ground, slanted], T), Some((0, 1)));
+    }
+
+    /// The same triangle moved 2 cm to the right: its edges now cross the
+    /// floor's plane at x = 0.1288 and 0.1393, outside the floor, and the
+    /// nearer edge passes 3.5 mm from the floor's edge at x = 0.12. Nothing
+    /// collides.
+    #[test]
+    fn an_edge_that_passes_beside_a_sheet_does_not_collide() {
+        let floor = floor(0, 0.02, 0.002);
+        let beside = upright_triangle(1, [(0.138, -0.002), (0.05, 0.036), (0.15, 0.036)]);
+        assert_eq!(find_collision(&[floor, beside], T), None);
+    }
+
+    /// A small triangle lying a third of a thickness above the middle of a
+    /// floor that does not lie at the origin: only its corners come near the
+    /// floor, measured from the floor's own plane.
+    #[test]
+    fn a_corner_a_third_of_a_thickness_above_a_sheet_collides() {
+        let small = [(0.06, 0.04), (0.08, 0.04), (0.07, 0.06)].map(|(x, y)| DVec3::new(x, y, 0.002 + T / 3.0));
+        assert_eq!(find_collision(&[floor(0, 0.02, 0.002), Sheet::new(1, small.to_vec())], T), Some((0, 1)));
+    }
+
+    /// A wall in the plane y = 0.05 whose bottom edge passes the floor's
+    /// edge x = 0.1 crosswise, `gap` beyond it and `gap` above it, without
+    /// reaching over the floor. Only the two edges come near each other:
+    /// they collide when the edges are closer than half a thickness.
+    #[test]
+    fn edges_that_pass_each_other_closer_than_half_a_thickness_collide() {
+        let wall = |gap: f64| {
+            let corners = [(0.1 + gap, gap), (0.2, gap), (0.2, 0.1), (0.1 + gap, 0.1)];
+            Sheet::new(1, corners.map(|(x, z)| DVec3::new(x, 0.05, z)).to_vec())
+        };
+        // The edges are √2 · gap apart: 0.42 and 0.57 thicknesses.
+        assert_eq!(find_collision(&[floor(0, 0.0, 0.0), wall(0.3 * T)], T), Some((0, 1)));
+        assert_eq!(find_collision(&[floor(0, 0.0, 0.0), wall(0.4 * T)], T), None);
+    }
+
+    /// The closest points of two segments where the closest point of the
+    /// infinite lines lies past an end: the end is the closest point.
+    #[test]
+    fn segment_distances_at_the_clamped_ends() {
+        let (x, y, z) = (DVec3::X, DVec3::Y, DVec3::Z);
+        let half = x * 0.5;
+        // The second segment points away from the first, then toward it: its
+        // near end lies 1 above the middle of the first.
+        assert!((segment_distance(-x, x, half + y, half + y * 2.0) - 1.0).abs() < 1e-12);
+        assert!((segment_distance(-x, x, half + y * 2.0, half + y) - 1.0).abs() < 1e-12);
+        // A point above the inside of a segment, beyond its end, and before
+        // its start.
+        assert!((segment_distance(-x, x, half + y, half + y) - 1.0).abs() < 1e-12);
+        let beyond = x * 2.0 + y;
+        assert!((segment_distance(-x, x, beyond, beyond) - 2.0_f64.sqrt()).abs() < 1e-12);
+        assert!((segment_distance(-x, x, -beyond, -beyond) - 2.0_f64.sqrt()).abs() < 1e-12);
+        // Two segments at 45° to each other, crossing 1 apart above the origin.
+        assert!((segment_distance(-x, x, z - x - y, z + x + y) - 1.0).abs() < 1e-12);
+    }
 }
