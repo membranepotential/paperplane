@@ -213,13 +213,19 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             widgets::live_readout(ui, text::ANGLE, &Unit::Degrees.format(state.aim.elevation.degrees()));
             widgets::live_readout(ui, text::DIRECTION, &text::direction(state.aim.heading));
             widgets::note(ui, &text::speeds(handling, state.paper));
-            let marked = state.mark_angles();
-            if session.can_fold_from(marked, state.paper).is_some() {
-                widgets::note(ui, &text::fold_mark_for(marked.elevation));
-            }
-            if session.airframe.seeks_mark(marked, state.paper) {
-                widgets::note(ui, text::SEEKING_MARK);
-            }
+            // What is known of the mark "can fold up": the gauge shows it
+            // only while it charges (D77, D80).
+            let (marked, paper) = (state.mark_angles(), state.paper);
+            let (mark, no_mark) = (text::fold_mark_for(marked.elevation), text::no_fold_for(marked.elevation));
+            let airframe = &session.airframe;
+            let shown = match (airframe.seeks_mark(marked, paper), airframe.can_fold_from(marked, paper)) {
+                (true, _) => Some(text::SEEKING_MARK),
+                (false, Some(_)) => Some(mark.as_str()),
+                (false, None) if airframe.scanned(marked, paper) => Some(no_mark.as_str()),
+                // A plane that cannot bend never folds up: nothing is sought.
+                (false, None) => None,
+            };
+            note_in_place(ui, shown, &[text::SEEKING_MARK, &mark, &no_mark]);
             widgets::note(ui, &text::release_error(handling.yaw_stability(), state.paper));
             refused(ui);
             widgets::separator(ui);
@@ -235,12 +241,15 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             widgets::separator(ui);
             let folds = session.can_fold_from(state.mark_angles(), state.paper);
             speed_slider(ui, &mut state.speed, handling.throw_speeds().as_ref(), folds);
-            if session.airframe.seeks_mark(state.mark_angles(), state.paper) {
-                widgets::note(ui, text::SEEKING_MARK);
-            }
             // Right under the band it explains.
             widgets::note(ui, &text::speeds(handling, state.paper));
-            widgets::note(ui, &text::release_error(handling.yaw_stability(), state.paper));
+            // A panel 800 points high has no line to spare above the
+            // balance, so while the scan for the mark runs, its line stands
+            // in the place of the release error's (D80).
+            let release = text::release_error(handling.yaw_stability(), state.paper);
+            let seeks = session.airframe.seeks_mark(state.mark_angles(), state.paper);
+            let shown = if seeks { text::SEEKING_MARK } else { release.as_str() };
+            note_in_place(ui, Some(shown), &[text::SEEKING_MARK, &release]);
             let angles = &mut state.angles;
             angle_slider(ui, "throw-angle", text::ANGLE, &mut angles.elevation, range::ELEVATION);
             refused(ui);
@@ -253,6 +262,26 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             throw.then_some(Command::Throw)
         }
     }
+}
+
+/// A note of `shown`, or none, in a place as high as the tallest of `texts`
+/// at the panel's width: when it shows another of them, or none, nothing
+/// below it moves (D80). `shown` is one of `texts`.
+fn note_in_place(ui: &mut Ui, shown: Option<&str>, texts: &[&str]) {
+    let width = ui.available_width();
+    let height = texts
+        .iter()
+        .map(|text| {
+            let text = egui::WidgetText::from(*text);
+            text.into_galley(ui, Some(egui::TextWrapMode::Wrap), width, egui::FontSelection::Default).size().y
+        })
+        .fold(0.0, f32::max);
+    ui.allocate_ui(Vec2::new(width, height), |ui| {
+        ui.set_min_height(height);
+        if let Some(shown) = shown {
+            widgets::note(ui, shown);
+        }
+    });
 }
 
 /// The line under the switch "Paper bends" (D73, test name `throw-bends`):

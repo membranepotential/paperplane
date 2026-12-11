@@ -19,8 +19,18 @@ const FOLDER: &str = "src/throw_stage/snapshots";
 
 /// Lets the plane of `player` handle by fixed values: it balances, glides
 /// at 8 m/s and stalls at 12°. Only the places of its nose and its tail are
-/// the plane's own.
-fn pinned(mut player: Player) -> Player {
+/// the plane's own. The scan for the mark "can fold up" is done.
+fn pinned(player: Player) -> Player {
+    let mut player = pinned_in_scan(player);
+    // A reference shows the panel after the scan for the mark "can fold
+    // up", not at the moment of it that its frames reached.
+    let paper = player.state().paper;
+    player.until_marked(paper);
+    player
+}
+
+/// [`pinned`] while the scan for the mark runs.
+fn pinned_in_scan(mut player: Player) -> Player {
     let real = player.handling();
     let Balance { nose, tail, .. } = real.balance;
     let at = |share: f64| tail + (nose - tail) * share;
@@ -40,10 +50,6 @@ fn pinned(mut player: Player) -> Player {
     assert!(handling.throw_speeds().is_some(), "the gauge has its band");
     player.session().airframe.handles_as(handling);
     player.app.advance(FRAME);
-    // A reference shows the panel after the scan for the mark "can fold
-    // up", not at the moment of it that its frames reached.
-    let paper = player.state().paper;
-    player.until_marked(paper);
     player
 }
 
@@ -95,6 +101,18 @@ fn the_exact_values_on_a_desktop() {
     player.app.advance(0.2);
     assert_eq!(player.state().mode, ThrowMode::Exact);
     golden::check(FOLDER, "exact-desktop", &mut player.app);
+}
+
+/// The exact values while the scan for the mark "can fold up" runs: its
+/// line stands in the place of the line about the error of the release,
+/// and the balance shows whole (D80).
+#[test]
+fn the_exact_values_during_the_scan_on_a_desktop() {
+    let mut player = pinned_in_scan(Player::desktop());
+    player.app.click("throw-exact").expect("the throw panel has the switch");
+    let angles = player.state().mark_angles();
+    assert!(player.session().airframe.seeks_mark(angles, Paper::Stiff), "the scan runs");
+    golden::check(FOLDER, "scan-desktop", &mut player.app);
 }
 
 #[test]

@@ -8,7 +8,7 @@ use crate::graphics::{Api, Graphics};
 use crate::headless::Headless;
 use crate::state::Step;
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
-use crate::throw_stage::settings::ThrowMode;
+use crate::throw_stage::settings::{Paper, ThrowMode};
 use crate::throw_stage::{release_point, text};
 use crate::ui::layout::Form;
 
@@ -278,5 +278,64 @@ fn the_exact_values_show_speed_angle_and_balance_without_scrolling() {
     for name in ["throw-direction", "throw-tilt", "throw-bank"] {
         assert!(!player.app.control(name).unwrap_or_else(|| panic!("{name} shows after scrolling")).is_cut());
         assert!(player.app.is_visible(&format!("{name}-number")), "{name} has its field");
+    }
+}
+
+/// Every control and every piece of text on screen with its place, but
+/// those that the end of the scan for the mark "can fold up" may change:
+/// the ticks of the speed slider and `changing`.
+fn places(player: &Player, changing: &[&str]) -> Vec<String> {
+    let controls = player.app.core().controls().iter().filter(|(id, _)| !id.as_str().starts_with("throw-speed-mark-"));
+    let controls = controls.map(|(id, control)| format!("control {} at {:?}", id.as_str(), control.rect));
+    let texts = player.app.texts().iter().filter(|shown| !changing.contains(&shown.text.as_str()));
+    controls.chain(texts.map(|shown| format!("text {:?} at {:?}", shown.text, shown.pos))).collect()
+}
+
+/// While the scan for the mark "can fold up" runs, a line under the speeds
+/// says so. Its place keeps its height when the line goes, so no control
+/// and no text moves or leaves the visible part of the panel, in either way
+/// to throw (D80). The Classic dart holds at every speed, so the speed
+/// slider keeps its marks; by aim and hold the place then says so.
+#[test]
+fn the_line_of_the_scan_for_the_mark_moves_nothing() {
+    let windows = [
+        ("desktop", Headless::new(1280.0, 800.0)),
+        ("phone on its side", Headless::new(844.0, 390.0).scale(2.0).touch(true)),
+    ];
+    let modes = [ThrowMode::Exact, ThrowMode::AimAndHold];
+    for (name, app) in windows {
+        // The sheet of the phone opens before the scan, which is short.
+        let mut player = Player::at_first_sight(app);
+        player.app.core_mut().set_sheet_open(true);
+        player.app.advance(0.5);
+        player.bend_now();
+        let release = text::release_error(player.handling().yaw_stability(), Paper::Stiff);
+        let elevation = player.state().mark_angles().elevation;
+        let (mark, no_mark) = (text::fold_mark_for(elevation), text::no_fold_for(elevation));
+        let changing = [text::SEEKING_MARK, &release, &mark, &no_mark];
+        let shown = |player: &mut Player, mode: ThrowMode| {
+            player.state().mode = mode;
+            player.app.advance(FRAME);
+            player.app.advance(FRAME);
+            places(player, &changing)
+        };
+        let during = modes.map(|mode| shown(&mut player, mode));
+        let angles = player.state().mark_angles();
+        assert!(player.session().airframe.seeks_mark(angles, Paper::Stiff), "{name}: the scan runs");
+        if name == "desktop" {
+            player.state().mode = ThrowMode::Exact;
+            player.app.advance(FRAME);
+            let glides = text::steady_flight(player.handling().balance.verdict());
+            for words in [text::SEEKING_MARK, glides] {
+                assert!(player.app.shows_text(words), "{name}: the panel shows {words:?} during the scan");
+            }
+        }
+        player.until_marked(Paper::Stiff);
+        assert_eq!(player.session().can_fold_from(angles, Paper::Stiff), None, "{name}: no mark");
+        let after = modes.map(|mode| shown(&mut player, mode));
+        assert!(player.app.shows_text(&no_mark) || name != "desktop", "{name}: by aim and hold the place says so");
+        for (mode, (during, after)) in modes.iter().zip(during.iter().zip(&after)) {
+            assert_eq!(during, after, "{name}, {mode:?}: nothing moves when the scan ends");
+        }
     }
 }
