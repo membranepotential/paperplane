@@ -133,10 +133,12 @@ At the top of the slider the release load is five times or more the load of any 
 
 | Plane and paper | Mark at 10°, 30°, 45° up | Test throws | Frames natively | At 60 frames a second | Scan per frame natively, mean (slowest) |
 |---|---|---|---|---|---|
-| Six planes with both papers, The Stable with bending paper | none | 3 | 16 to 153 | 0.3 to 2.6 s | 5 to 10 ms (at most 31 ms under load) |
+| Six planes with both papers, The Stable with bending paper | none | 3 | 16 to 153 (at the top of 25 m/s up to 153, see below) | 0.3 to 2.6 s | 5 to 10 ms (at most 31 ms under load) |
 | The Basic, stiff | 9.5, 9.0, 11.0 m/s | 27 to 36 | 940 to 1,269 | 16 to 21 s | 9 to 10 ms (51 ms) |
 | The Basic, bending | 10.0, 9.5, 5.0 m/s | 14 to 33 | 381 to 1,064 | 6 to 18 s | 3 ms (9 ms) |
 | The Stable, stiff | 17.0, 17.5, 18.0 m/s | 50 to 57 | 1,739 to 1,946 | 29 to 32 s | 7 to 20 ms (70 ms under load average 43) |
+
+Since the top is 25 m/s the three test throws of a plane that holds there fly the full 2.5 s more often: measured natively on 2026-12-11, the Classic dart takes 153 frames at 10°, 30° and 45° up with both papers, the Nakamura lock 139 to 153, the most three test throws can take (51 frames each); at the old top many ended sooner. On entering the Throw step the screen takes the bending model after its first second of frames, so the Classic dart's first visit comes to rest after 211 frames natively, against 116 at the old top: the mark comes about 1.6 s later at 60 frames a second. In software rendering the same visit drew 150 to 153 frames in 65.8 to 91.9 s (load average 5 to 21), so the browser tests' wait for rest is now 140 s, a third of their 420 s timeout (`web-tests/playwright.config.ts`; it was 80 s).
 
 The means above 4 ms include the work of the plane's throw speeds, which the scan did in every frame when this was measured; it now does it only when it starts a test throw. Measured in the browser (Chromium, WebGL2, `PAPERPLANE_MEASURE=1` and the test "The Stable's mark can fold up costs the browser this much" in `web-tests/tests/throw-bending.spec.ts`, load average 11): The Stable, stiff paper, 10° up, takes 29.5 s and 1,745 frames from entering the Throw step until its mark stands, with frames of 14.4 ms on average, drawing included. The longest frame, 389 ms, is very likely the one that works out the bending model on entering (D73 measured 300 to 970 ms for it); the measurement does not tell the frames apart. With 25 steps a frame in the browser it took 149 s and 6,870 frames, and a plane that holds kept a software-drawn page from resting for over 80 s, so the browser runs 100 steps a frame too.
 
@@ -269,7 +271,7 @@ Tests compare the rectangles of the controls before and after: the switch, the b
 
 **Limits.**
 
-- A window 800 points high now shows the balance drawing and its verdict without scrolling, but not the readout "Glides at" under them, which the reserved lines push below the edge.
+- By aim and hold a window 800 points high shows the balance drawing and its verdict without scrolling, but not the readout "Glides at" under them, which the reserved lines push below the edge; the player scrolls the panel for it. With the exact values it fits, since the release error's line stands at the end of the panel ([D80](#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)).
 - The bending model, when it comes in the first second of a visit, takes away the line "Working out how this paper bends." if the switch was turned on before: that moves the panel once, without the player's doing.
 - The switch between the two ways to throw changes what stands under it: that is what it is for.
 

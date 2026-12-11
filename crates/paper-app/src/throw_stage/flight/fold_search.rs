@@ -49,7 +49,14 @@ pub(super) const WATCH: f64 = 2.5;
 /// The browser computes a step about six times slower, but fewer steps
 /// there stretch the scan past what a slow device can wait: with 25, the
 /// three test throws of a plane that holds took 600 frames, over 80 s in
-/// software rendering. A frame that starts a test throw does only that
+/// software rendering. With 100 and the top of the slider at 25 m/s, a
+/// plane that holds there takes up to 153 frames, three test throws of the
+/// full [`WATCH`] (measured natively on 2026-12-11: the Classic dart 153
+/// at 10°, 30° and 45° up with both papers, the Nakamura lock 139 to 153);
+/// at the old top of 35 m/s many of them ended sooner. In software
+/// rendering that is 150 to 153 frames and up to 92 s on a loaded machine,
+/// which the browser tests' wait for rest allows for
+/// (`web-tests/playwright.config.ts`). A frame that starts a test throw does only that
 /// (`Stepper::new`, 1 to 6 ms natively). Like a series, the scan is worked
 /// out in frames, never on a thread: a session then replays to the same
 /// states (D64).

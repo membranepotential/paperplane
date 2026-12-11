@@ -63,7 +63,12 @@ const chromiumWebGpu = [...chromiumGpu, "--enable-features=Vulkan,VulkanFromANGL
  * a frame of the program in about a second when other work shares the CPU.
  */
 const GPU_TIMEOUT = 90_000;
-const SOFTWARE_TIMEOUT = 240_000;
+// Software rendering: the first visit of the Throw step draws until the
+// scan for the mark "can fold up" is done (D77). Measured on 2026-12-11
+// (load average 5 to 21): 150 to 153 frames, 65.8 to 91.9 s, at most 0.61 s
+// a frame. `settle` waits a third of this, 140 s: that wait with half again
+// as margin. The longest test took 4.0 min.
+const SOFTWARE_TIMEOUT = 420_000;
 
 export default defineConfig({
   testDir: "tests",
