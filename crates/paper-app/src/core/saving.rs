@@ -266,18 +266,18 @@ impl Core {
                     Err(error) => self.not_done(&shown, error, Change::SaveToFile),
                 }
             }
-            Choice::OpenFile => match {
+            Choice::OpenFile => {
                 shelf(self, ShelfAction::ChooseFile);
-                self.keeping.files.offer()
-            } {
-                Ok(Offered::Picker) => {}
-                Ok(Offered::Listed(files)) if files.is_empty() => {
-                    let text = words::no_files(&folder_name(&self.keeping.files.place()));
-                    self.tell_problem(text);
+                match self.keeping.files.offer() {
+                    Ok(Offered::Picker) => {}
+                    Ok(Offered::Listed(files)) if files.is_empty() => {
+                        let text = words::no_files(&folder_name(&self.keeping.files.place()));
+                        self.tell_problem(text);
+                    }
+                    Ok(Offered::Listed(files)) => self.shell.choosing_file = Some(files),
+                    Err(error) => self.failed(Tried::ListFiles, &error),
                 }
-                Ok(Offered::Listed(files)) => self.shell.choosing_file = Some(files),
-                Err(error) => self.failed(Tried::ListFiles, &error),
-            },
+            }
         }
         self.ctx.request_repaint();
     }
