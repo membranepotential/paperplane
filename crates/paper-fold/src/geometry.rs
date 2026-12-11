@@ -66,7 +66,8 @@ impl Panel {
         }
         // Newell's method: the area vector of a closed polygon in space.
         let area_vector: DVec3 = (0..n).map(|i| outline[i].cross(outline[(i + 1) % n])).sum::<DVec3>() / 2.0;
-        let normal = area_vector.try_normalize().filter(|_| area_vector.length() > AREA_EPS).ok_or(PanelError::NoArea)?;
+        let normal =
+            area_vector.try_normalize().filter(|_| area_vector.length() > AREA_EPS).ok_or(PanelError::NoArea)?;
         for (corner, point) in outline.iter().enumerate() {
             let distance = normal.dot(*point - outline[0]).abs();
             if distance > PANEL_TOLERANCE {
