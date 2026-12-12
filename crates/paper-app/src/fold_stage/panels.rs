@@ -359,7 +359,7 @@ pub fn sheet(ui: &mut Ui, state: &FoldState, plane: &Plane, measured: Measured) 
             None => widgets::verdict(ui, text::SYMMETRIC, Tone::Guide),
             Some(broken) => {
                 // Entries are numbered as the step list numbers them.
-                let entry = |step: usize| entry_of(entries, step).map_or(step, |at| at) + 1;
+                let entry = |step: usize| entry_of(entries, step).unwrap_or(step) + 1;
                 widgets::verdict(ui, &text::not_symmetric(broken, entry), Tone::Problem);
                 let step = match broken {
                     Asymmetry::Step { step } | Asymmetry::Hinges { step, .. } => Some(step),

@@ -117,7 +117,9 @@ fn the_dart_is_drawn_lit_and_casts_a_shadow() {
     // Not blank: the hall alone is neither black nor white, and has structure.
     let lums: Vec<f64> = empty_hall
         .pixels()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| luminance([p[0], p[1], p[2]].map(|c| f64::from(c) / 255.0)))
         .collect();
     let mean = lums.iter().sum::<f64>() / lums.len() as f64;
@@ -128,8 +130,10 @@ fn the_dart_is_drawn_lit_and_casts_a_shadow() {
     // The plane and its shadow change a plausible share of the picture.
     let changed = with_plane
         .pixels()
-        .chunks_exact(4)
-        .zip(empty_hall.pixels().chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(empty_hall.pixels().as_chunks::<4>().0.iter())
         .filter(|(a, b)| (0..3).any(|c| a[c].abs_diff(b[c]) > 25))
         .count();
     let share = changed as f64 / f64::from(SIZE[0] * SIZE[1]);

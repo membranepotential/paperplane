@@ -702,7 +702,7 @@ fn compose(header: &RgbaImage, tiles: &[(RgbaImage, RgbaImage)]) -> RgbaImage {
     let tile_height = tiles.iter().map(|(view, label)| view.height() + label.height()).max().unwrap_or(0);
     let height = header.height() + tile_height + GAP;
     let mut pixels = vec![0u8; (width * height * 4) as usize];
-    pixels.chunks_exact_mut(4).for_each(|pixel| pixel.copy_from_slice(&PAPER));
+    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.copy_from_slice(&PAPER));
     let mut blit = |image: &RgbaImage, at_x: u32, at_y: u32| {
         for y in 0..image.height() {
             for x in 0..image.width() {

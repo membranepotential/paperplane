@@ -401,7 +401,7 @@ impl Renderer {
         let mut pixels =
             targets::read_back(gpu, &texture).map_err(|error| gpu.take_error().map_or(error, ImageError::Gpu))?;
         if swap_red_blue {
-            pixels.chunks_exact_mut(4).for_each(|pixel| pixel.swap(0, 2));
+            pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
         }
         Ok(crate::RgbaImage::new(width, height, pixels).expect("four bytes per pixel by construction"))
     }

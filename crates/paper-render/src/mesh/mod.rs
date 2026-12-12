@@ -437,14 +437,14 @@ fn rim_parts(from: f64, to: f64, along: &[(f64, f64, f64)]) -> Vec<(f64, f64, f6
 }
 
 /// True for a triangle of [`PaperVertex::padding`].
-fn is_padding(triangle: &[PaperVertex]) -> bool {
+fn is_padding(triangle: &[PaperVertex; 3]) -> bool {
     triangle[0].position == triangle[1].position && triangle[1].position == triangle[2].position
 }
 
 /// The box around the triangles of `vertices`, padding left out; without a
 /// triangle it is a box without content, its low corner above its high one.
 fn box_around(vertices: &[PaperVertex]) -> (DVec3, DVec3) {
-    let shown = vertices.chunks_exact(3).filter(|triangle| !is_padding(triangle)).flatten();
+    let shown = vertices.as_chunks::<3>().0.iter().filter(|triangle| !is_padding(triangle)).flatten();
     let points = shown.map(|vertex| glam::Vec3::from(vertex.position).as_dvec3());
     points.fold((DVec3::MAX, DVec3::MIN), |(low, high), point| (low.min(point), high.max(point)))
 }

@@ -57,7 +57,9 @@ impl Paper {
         let mesh = PaperMesh::build(geometry, Exaggeration::new(FACTOR).expect("a valid factor"));
         let triangles: Vec<Triangle> = mesh
             .vertices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|corners| Triangle {
                 corners: [0, 1, 2].map(|k| pose.transform_point(glam::Vec3::from(corners[k].position).as_dvec3())),
                 panel: corners[0].panel as usize,

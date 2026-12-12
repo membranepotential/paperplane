@@ -486,7 +486,7 @@ impl Headless {
         let mut textures = std::mem::take(&mut self.textures);
         textures.append(std::mem::take(&mut frame.ui.textures_delta));
         let ui = UiFrame {
-            primitives: frame.ui.primitives.drain(..).collect(),
+            primitives: std::mem::take(&mut frame.ui.primitives),
             textures_delta: textures,
             pixels_per_point: frame.ui.pixels_per_point,
         };

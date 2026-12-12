@@ -267,7 +267,7 @@ pub(crate) fn hall_mesh(shape: &Hall) -> Vec<HallVertex> {
 /// the picture (D93).
 pub fn hall_triangles() -> Vec<[DVec3; 3]> {
     let position = |v: &HallVertex| DVec3::from(v.position.map(f64::from));
-    hall_mesh(&HALL).chunks_exact(3).map(|t| [position(&t[0]), position(&t[1]), position(&t[2])]).collect()
+    hall_mesh(&HALL).as_chunks::<3>().0.iter().map(|t| [position(&t[0]), position(&t[1]), position(&t[2])]).collect()
 }
 
 /// The workbench of `bench` as a triangle list in the world frame: a table
@@ -296,7 +296,13 @@ pub(crate) fn bench_mesh(bench: &BenchShape) -> Vec<HallVertex> {
 /// The triangles of `mesh` that cast shadows: arches and purlins. The shell
 /// does not cast, since the sun stands in for the light of the skylights.
 pub(crate) fn casters(mesh: &[HallVertex]) -> Vec<HallVertex> {
-    mesh.chunks_exact(3).filter(|triangle| triangle[0].material == Material::Beam.code()).flatten().copied().collect()
+    mesh.as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|triangle| triangle[0].material == Material::Beam.code())
+        .flatten()
+        .copied()
+        .collect()
 }
 
 fn floor(builder: &mut Builder, shape: &Hall) {
@@ -447,7 +453,7 @@ mod tests {
     fn every_triangle_faces_its_normal_and_stays_inside_the_hall() {
         let vertices = hall_mesh(&HALL);
         assert_eq!(vertices.len() % 3, 0);
-        for triangle in vertices.chunks_exact(3) {
+        for triangle in vertices.as_chunks::<3>().0.iter() {
             let [a, b, c] = [0, 1, 2].map(|i| position(&triangle[i]));
             let winding = (b - a).cross(c - a);
             assert!(winding.length() > 1e-9, "degenerate triangle {triangle:?}");
@@ -469,7 +475,9 @@ mod tests {
         let vertices = hall_mesh(&HALL);
         let area_at = |x: f64, material: Material| -> f64 {
             vertices
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .filter(|triangle| triangle.iter().all(|v| v.material == material.code()))
                 .map(|triangle| [0, 1, 2].map(|i| position(&triangle[i])))
                 .filter(|corners| corners.iter().all(|p| (p.x - x).abs() < 1e-6))
@@ -496,7 +504,7 @@ mod tests {
     fn the_bench_is_closed_boxes_that_face_outward_and_hold_the_mat_on_top() {
         let vertices = bench_mesh(&BENCH);
         let mut mat_top_area = 0.0;
-        for triangle in vertices.chunks_exact(3) {
+        for triangle in vertices.as_chunks::<3>().0.iter() {
             let [a, b, c] = [0, 1, 2].map(|i| position(&triangle[i]));
             let normal = DVec3::from(triangle[0].normal.map(f64::from));
             assert!((b - a).cross(c - a).normalize().dot(normal) > 0.99, "{triangle:?}");

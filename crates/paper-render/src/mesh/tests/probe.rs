@@ -79,7 +79,7 @@ fn probe_sizes_and_times() {
         let runs = if geometry.panels().len() > 500 { 3 } else { 11 };
         let (stacking, analyse) = timed(runs, || Stacking::analyse(&geometry, exaggeration));
         let (mesh, build) = timed(runs, || PaperMesh::with_stacking(&geometry, exaggeration, &stacking));
-        let drawn = mesh.vertices.chunks_exact(3).filter(|t| !is_padding(t)).count();
+        let drawn = mesh.vertices.as_chunks::<3>().0.iter().filter(|t| !is_padding(t)).count();
         println!(
             "{name:28} panels {:5} triangles {:7} vertices {:8} analyse {:9.2?} mesh {:9.2?}",
             geometry.panels().len(),
@@ -172,7 +172,7 @@ fn probe_before() {
 /// panel of their triangle.
 fn section(mesh: &PaperMesh, at: f64) -> Vec<(DVec3, DVec3, f32)> {
     let mut cut = Vec::new();
-    for triangle in mesh.vertices.chunks_exact(3) {
+    for triangle in mesh.vertices.as_chunks::<3>().0.iter() {
         let p: Vec<DVec3> = triangle.iter().map(|v| glam::Vec3::from(v.position).as_dvec3()).collect();
         let crossing: Vec<DVec3> = (0..3)
             .filter_map(|i| {

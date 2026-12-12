@@ -280,7 +280,9 @@ pub fn compare_pictures(picture: &RgbaImage, reference: &RgbaImage, strict: &[bo
     }
     let image: Vec<u8> = reference
         .pixels()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .zip(&marked)
         .flat_map(
             |(pixel, &marked)| if marked { [255, 0, 0, 255] } else { [pixel[0] / 3, pixel[1] / 3, pixel[2] / 3, 255] },

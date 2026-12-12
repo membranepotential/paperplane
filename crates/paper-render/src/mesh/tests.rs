@@ -13,8 +13,8 @@ fn mesh(geometry: &PlaneGeometry) -> PaperMesh {
 }
 
 /// The triangles that draw something: the padding of joints left out.
-fn triangles(mesh: &PaperMesh) -> impl Iterator<Item = &[PaperVertex]> {
-    mesh.vertices.chunks_exact(3).filter(|triangle| !is_padding(triangle))
+fn triangles(mesh: &PaperMesh) -> impl Iterator<Item = &[PaperVertex; 3]> {
+    mesh.vertices.as_chunks::<3>().0.iter().filter(|triangle| !is_padding(triangle))
 }
 
 /// The vertices of [`triangles`].
@@ -24,9 +24,11 @@ fn vertices(mesh: &PaperMesh) -> impl Iterator<Item = &PaperVertex> {
 
 /// The vertices of [`triangles`] with their shading.
 fn shaded(mesh: &PaperMesh) -> impl Iterator<Item = (&PaperVertex, &FoldShading)> {
-    let shading = mesh.shading.chunks_exact(3);
+    let shading = mesh.shading.as_chunks::<3>().0.iter();
     mesh.vertices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .zip(shading)
         .filter(|(triangle, _)| !is_padding(triangle))
         .flat_map(|(triangle, shading)| triangle.iter().zip(shading))
@@ -63,7 +65,7 @@ fn plate_layer(geometry: &PlaneGeometry, j: u32) -> f64 {
 }
 
 /// Face triangles that lie flat at height `y`, with a normal along `±Y`.
-fn flat_faces_at(mesh: &PaperMesh, y: f64) -> Vec<&[PaperVertex]> {
+fn flat_faces_at(mesh: &PaperMesh, y: f64) -> Vec<&[PaperVertex; 3]> {
     triangles(mesh)
         .filter(|t| t.iter().all(|v| is_face(v) && (position(v).y - y).abs() < 1e-7 && normal(v).y.abs() > 0.999))
         .collect()
@@ -138,7 +140,7 @@ fn a_panel_facing_down_shows_the_other_side_upward_and_stands_on_its_lower_face(
     assert!(!lower.is_empty() && !upper.is_empty());
     // Reversing both outlines keeps the paper's side along the normal: the
     // face that looks down shows the back, so the front looks up.
-    let side_of = |faces: &[&[PaperVertex]]| faces[0][0].surface;
+    let side_of = |faces: &[&[PaperVertex; 3]]| faces[0][0].surface;
     assert_eq!(side_of(&lower), Surface::Face(down_facing(&geometry)).code());
     assert_ne!(side_of(&upper), side_of(&lower));
     assert!(upper.iter().flat_map(|t| t.iter()).all(|v| normal(v).y > 0.999));
@@ -271,8 +273,10 @@ fn worst_reach_miss(geometry: &PlaneGeometry, exaggeration: Exaggeration) -> (f6
     let mesh = PaperMesh::build(geometry, exaggeration);
     let moved = mesh.moved_vertices();
     let flat: Vec<Flat> = moved
-        .chunks_exact(3)
-        .zip(mesh.vertices.chunks_exact(3))
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(mesh.vertices.as_chunks::<3>().0.iter())
         .filter(|(_, kept)| kept[0].stack_reach[0] >= 0.0 && is_face(&kept[0]))
         .filter(|(_, kept)| kept.iter().all(|v| normal(v).distance(normal(&kept[0])) < 1e-6))
         .map(|(triangle, kept)| {
@@ -449,8 +453,10 @@ fn a_turning_fold_moves_panels_and_patches_only_its_joints() {
             // on where the paper lies, so the triangles do not pair up.
             let placed: Vec<(PaperVertex, FoldShading)> = mesh
                 .moved_vertices()
-                .chunks_exact(3)
-                .zip(mesh.vertices.chunks_exact(3).zip(mesh.shading.chunks_exact(3)))
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(mesh.vertices.as_chunks::<3>().0.iter().zip(mesh.shading.as_chunks::<3>().0.iter()))
                 .filter(|(_, (kept, _))| !is_padding(kept))
                 .flat_map(|(moved, (_, shading))| moved.iter().copied().zip(shading.iter().copied()))
                 .collect();
@@ -458,7 +464,7 @@ fn a_turning_fold_moves_panels_and_patches_only_its_joints() {
             let built: Vec<(PaperVertex, FoldShading)> = shaded(&fresh).map(|(v, s)| (*v, *s)).collect();
             for (these, those) in [(&placed, &built), (&built, &placed)] {
                 let mut grid = Grid::new(2e-3);
-                for triangle in those.chunks_exact(3) {
+                for triangle in those.as_chunks::<3>().0.iter() {
                     grid.insert(box3(&[0, 1, 2].map(|i| position(&triangle[i].0)), 2e-6), triangle);
                 }
                 for (vertex, shading) in these.iter().step_by(every) {
@@ -905,7 +911,7 @@ fn a_symmetric_plane_gives_a_symmetric_mesh() {
             let cell = 2e-3;
             let pairs: Vec<(PaperVertex, FoldShading)> = shaded(&mesh).map(|(v, s)| (*v, *s)).collect();
             let mut grid = Grid::new(cell);
-            for triangle in pairs.chunks_exact(3) {
+            for triangle in pairs.as_chunks::<3>().0.iter() {
                 grid.insert(box3(&[0, 1, 2].map(|i| position(&triangle[i].0)), APART), triangle);
             }
             // The values of a face that are the same all over its piece.
@@ -1076,7 +1082,7 @@ pub(super) fn keel_walls(geometry: &PlaneGeometry) -> Option<(usize, usize)> {
 fn crossings_along_z(mesh: &PaperMesh, panel: usize, (x, y): (f64, f64)) -> Vec<f64> {
     let moved = mesh.moved_vertices();
     let mut hits = Vec::new();
-    for (triangle, kept) in moved.chunks_exact(3).zip(mesh.vertices.chunks_exact(3)) {
+    for (triangle, kept) in moved.as_chunks::<3>().0.iter().zip(mesh.vertices.as_chunks::<3>().0.iter()) {
         if kept[0].panel as usize != panel || !kept.iter().all(is_face) {
             continue;
         }
@@ -1307,7 +1313,7 @@ fn a_plane_of_many_steps_stays_within_the_bounds_of_its_breaking_test() {
     let stacking = Stacking::analyse(&geometry, exaggeration);
     let mesh = PaperMesh::with_stacking(&geometry, exaggeration, &stacking);
     let taken = start.elapsed();
-    let drawn = mesh.vertices.chunks_exact(3).filter(|triangle| !is_padding(triangle)).count();
+    let drawn = mesh.vertices.as_chunks::<3>().0.iter().filter(|triangle| !is_padding(triangle)).count();
     assert!(drawn <= 2 * 828_912, "{drawn} triangles");
     assert!(mesh.vertices.len() <= 2 * 2_516_328, "{} vertices", mesh.vertices.len());
     assert!(taken.as_secs_f64() <= 2.0 * 3.02, "analysis and mesh took {taken:?}");
