@@ -31,9 +31,10 @@ How a brief for an agent looks, and how a bundle is merged: the project skill `a
 
 ## The plan from 2026-12-11
 
-This is the plan. It replaces the milestones of the first plan, which are [in the archive](archive/roadmap-milestones-2026-12-09.md); every item of them that is not built and still wanted is in a step below or under [Later](#later-wanted-but-in-no-step-yet). The owner set the aims on 2026-12-11 ([request 122](REQUESTS.md)) and left the order to Claude. The plan was revised on the evening of the same day ([request 135](REQUESTS.md)), after his requests 123 to 134. The aims now:
+This is the plan. It replaces the milestones of the first plan, which are [in the archive](archive/roadmap-milestones-2026-12-09.md); every item of them that is not built and still wanted is in a step below or under [Later](#later-wanted-but-in-no-step-yet). The owner set the aims on 2026-12-11 ([request 122](REQUESTS.md)) and left the order to Claude. The plan was revised on the evening of the same day ([request 135](REQUESTS.md)), after his requests 123 to 134, and its order again on the evening of 2026-12-12 ([request 178](REQUESTS.md)), after his test of bundle 11. The aims now:
 
-- Polish the product that exists before adding to it: work through the owner's test of 2026-12-11 ([rows 74 to 110](REQUESTS.md#the-owners-test-of-2026-12-11)).
+- Polish the product that exists before adding to it: work through the owner's tests of 2026-12-11 ([rows 74 to 110](REQUESTS.md#the-owners-test-of-2026-12-11)) and of the evening of 2026-12-12 ([rows 159 to 177](REQUESTS.md#the-owners-test-of-2026-12-12-evening)).
+- One way to handle all three screens (requests 162, 165, 166): what a player changes, he changes on the plane in the view by dragging, with the result shown at once; a press on the paper acts, a press beside it moves the camera. Panels stay for exact numbers.
 - Use the research he fetched ([pages 13 to 17](README.md#research)), add planes from it, and test whether the flight model holds for planes it was not set up on (request 128).
 - Make the paper bend in flight, so that a blank sheet falls as a real one does, by a model that also holds for folded planes.
 - Fold as with real paper (request 134): the squash fold and the fold lines of all seven axioms are added, each correct by how it is built, without a solver. Tape, cuts and a weight are not decided ([step 6](#step-6-more-folds)).
@@ -58,6 +59,8 @@ State on 2026-12-12, 17:00, after bundle 11.
 - Since bundle 11 (95353b2, 2026-12-12): the Zero Fighter, Takuo Toda's record plane of 29.2 s, is a fold program of the corpus, folded from A5 in 29 steps ([folding/zero-fighter.md](folding/zero-fighter.md)); the program opens it with `--program`. It is no plane of the gallery yet, and its nose lock is an approximation (weaknesses 145 to 148).
 - Checks: all ten parts of `tools/check` passed on each merge, the last with 1,538 tests, 950 of them again on OpenGL, and the browser tests, in 24 minutes on a quiet machine.
 
+**The owner's test of this state** (evening of 2026-12-12, [requests 159 to 177](REQUESTS.md#the-owners-test-of-2026-12-12-evening)): he likes the flight of the dart. He wants the controls on the plane in the view in the Shape step and on the throw screen, no bottom bar, a fold made by dragging a corner onto a crease, and the system's file dialog. A stiff blank sheet thrown at 18° and 7.5 m/s ends vertical, which he finds unreal; with bending paper the fall looks better to him, but no bend is seen. [The order from here](#the-order-from-here) is built on these remarks.
+
 **On `main`, but not repaired:**
 
 | Round | What it changes | State |
@@ -78,20 +81,43 @@ No row of rank 1A is left in [the ranked list](WEAKNESSES.md); one row of rank 1
 
 ### The order from here
 
-One rule is new: **landing comes before building.** A crate or a screen's folder with an unmerged branch gets no new building round. A branch that has had its review and its fix round and waits only for its bundle's check counts as landed for this rule: the next round builds on top of it. Designs, research and measurements may run beside it.
+Revised on the evening of 2026-12-12 ([request 178](REQUESTS.md)), after the owner's test of bundle 11 ([requests 159 to 177](REQUESTS.md#the-owners-test-of-2026-12-12-evening)). The five items that stood first before are done: bundles 4 to 11 are on `main` ([Where the project stands](#where-the-project-stands)). What they left open is in the rows below.
 
-| # | Work | Step | Why here | Done when |
+Three rules set the order:
+
+- **Landing comes before building.** A crate or a screen's folder with an unmerged branch gets no new building round. A branch that has had its review and its fix round and waits only for its bundle's check counts as landed for this rule: the next round builds on top of it. Designs, research and measurements may run beside it.
+- **What the owner asked for last comes first**, where a player sees it in normal use. His evening test asks for one thing in all three screens: the controls sit on the plane in the view, and a press means the same everywhere (on the paper it acts, beside it it moves the camera).
+- **A change to the flight waits for its cause, and a constant waits for its measurement** ([How the plan chooses its work](#how-the-plan-chooses-its-work)). The owner measures on 2026-12-13 ([request 177](REQUESTS.md)).
+
+**Lanes.** A lane is one folder that only one builder may change at a time. Inside a lane the rounds run one after the other; the lanes run side by side, with at most four builders at once. The names (T4, S8 and so on) are the rounds of [STATUS.md](../STATUS.md).
+
+| Lane | First | Then | After that |
+|---|---|---|---|
+| Throw screen (`throw_stage/`, the shell's layout) | T4: the throw's controls in the view, no bottom bar | T5: what the flight shows (the bend drawn, the arrows for weight, lift and drag) | The camera views ([Later](#later-wanted-but-in-no-step-yet)) |
+| Fold and shape screen (`fold_stage/`) | S8: the fold screen's four remarks | S9: handles in the view of the Shape step | The Zero Fighter in the gallery; then the fold animation with bending paper |
+| Flight (`paper-flight`) | P1: the blank sheet, an investigation | Tests for the gaps of the mutation run | What the owner's measurements decide |
+| Saving (`storage/`) | F1: the system's file dialog | | |
+| Designs and docs (no code) | The design of the fold animation with bending paper | The page of all stored pictures, the rest of the docs audit | |
+
+**The order.** A row starts when its lane is free and the rows it names are done.
+
+| # | Work | Requests and weakness rows | Why here | Done when |
 |---|---|---|---|---|
-| 1 | Bundle 4 onto `main` | 2 | The owner's test is answered only by what he can run | On `main` (f636207). [TRY-IT.md](TRY-IT.md) says what to try |
-| 2 | Bundle 5 onto `main`: flight N1 and N2, and the throw loop | 2, 4 | Closes the other four rows of rank 1A | The throw loop has had its review and fix round; the flight's cost is measured on a quiet machine; ten checks pass; new builds **Done 2026-12-12** (9868640): all ten checks passed |
-| 3 | Layers that meet: merge, cut back or drop | 2 | The owner's condition: the branch may show nothing in the usual views that `main` does not, except a real layer edge | Every picture pair is looked at. If the condition fails, only the part that is better merges (the keel's walls touch), or none **Done 2026-12-12:** merged as it is (9e67bdc). On `main` at the program's thickness factor 4 The Champ's outer wing panels were drawn as separate sheets; the branch draws every fold on its line. What stays weak: weakness rows 47, 122, 123 |
-| 4 | More folds | 6 | Decided by the owner; 14 of the 56 surveyed planes need a squash fold | The design passes its breaking test; then the engine, then the fold screen, then the first record plane folds **Engine done 2026-12-12** (ba980fe, D108 to D110). **Fold screen done 2026-12-12** (bundle 8, D112 and D113). The points that fix round found in its own work are fixed too (bundle 9, 7a6391c: fix rounds F32 and F33 with review R32). **The first record plane, in part (2026-12-12, bundle 11):** the engine folds the Zero Fighter from A5 in 29 steps; the fold screen makes all but three steps of its click list by hand (weakness 145); the gallery plane waits on a side branch (weakness 146) |
-| 5 | Does the flight model hold? | 4, 5 | The model's largest unknown, and cheap to ask | The exact solver is the tests' reference (N3); the corpus test has run with its expectations committed before the first flight; misses are reported, not tuned away; experiments E1 to E3 name a method for bending inside a part, or say that none passes **State 2026-12-12:** N3 and the corpus flights are on `main`; the corpus neither confirms nor refutes the model (see above); E2 and E3 name no method that passes; E1 is reported ([research page 18](research/18-flow-simulation.md)): its tool needs repairs before it can serve as a reference; no measured free flight checks the sideways motion (weakness 134) |
-| 6 | The interface, second pass | 2 | What bundles 4 and 5 left open | Throw controls in the scene, arrows for lift and drag, the bend picked on the plane, one page that shows every stored picture; then one review of what a player sees **State 2026-12-12** (bundle 10): the bend picked on the plane is done; the arrows are designed (D115); the throw controls in the scene need a design; the page of pictures is not started |
-| 7 | Quality and release | 7 | Before any work on the look | See step 7 |
-| 8 | The look of the interface | 8 | Last (owner, request 136): the interface is functional, which is what it has to be now; the look is easy to add later | See step 8 |
+| 1 | Bundle 12: rounds T4, S8 and F1 | Requests 159 to 161, 165 to 168, 173, 175, 176; weaknesses 11, 13, 31 | The owner's newest remarks, each seen in normal use; three lanes, so they are built side by side | Each round has had its review and its fix round; all ten checks pass; the owner has new builds and [TRY-IT.md](TRY-IT.md) says what to try |
+| 2 | P1: why the stiff sheet ends vertical, why the bending sheet dives at 14 m/s, why no bend is seen | Requests 170 to 172 | It changes no screen and runs beside row 1; its answer decides rows 4 and 6 | The three questions are answered with numbers in `docs/flight/`; it names what the owner should measure |
+| 3 | S9: hinge angles and bends are dragged on the plane in the Shape step; a key for "Bend a corner" | Requests 162 to 164 | The owner's largest remark on the Shape step; it waits for S8 only because both change `fold_stage/` | A drag on a handle changes the plane at once; a picture lets the owner decide about the left panel (request 164) |
+| 4 | T5: what the flight shows. The bend of the paper is drawn; the arrows for weight, lift and drag ([D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does)) | Requests 172, 82; weakness 33 | Both draw on the flying plane, in the folder that T4 frees; the bend needs P1's answer first | A bending sheet is seen to bend by as much as the model computes; the arrows are as D115 says |
+| 5 | One review of what a player sees, on the built program, across the three screens; with it the random player's long hunt and the Firefox run | | Depth before features ([request 125](REQUESTS.md)): all three screens change how a press is read | The review's findings are fixed, one fix round per screen |
+| 6 | The blank sheet's flight, the fix | Requests 170, 171, 74 | Only when the cause is known (row 2) and, where a constant decides, the owner's measurement is there | The owner's two throws are tests with targets from a source; the validation table and the corpus flights are not worse; the darts he likes fly as before or the change is stated |
+| 7 | The owner's measurements, read and used | Request 177; [measurements](flight/measurements.md) 1 to 7 | They decide what no run of the model can: whether a dropped sheet turns over, whether the model holds for the Very Easy, the paper's stiffness, the keel's rest angle (slice 4d) | Each measurement is written up with what it changes |
+| 8 | The fold animation with bending paper: the flap curves while it turns, the turn-over looks like a page turned | Requests 174, 9, 101 | Asked for as "nice to have"; a design first, because how a flap of several layers bends and what the renderer pays for it is open | The design has passed a review; then it is built in the fold lane after row 3 |
+| 9 | The Zero Fighter as a plane of the gallery | Weaknesses 145, 146 | The first record plane; its fold screen part needs the fold lane after row 3 | It is in the gallery and its click list folds by hand |
+| 10 | Tests for the ten gaps of the flight mutation run | | Cheap, files of its own; whenever the flight lane is free | The gaps the report names are caught |
+| 11 | The flow simulation's repairs | Requests 127, 149 | They need a rented machine, which the owner decides | The tool passes the three checks of its review |
+| 12 | Quality and release | | Before any work on the look; see [step 7](#step-7-quality-and-release), with the page of all stored pictures and the rest of the docs audit | See step 7 |
+| 13 | The look of the interface | Request 136 | Last: the interface is functional, which is what it has to be now | See [step 8](#step-8-the-look-of-the-interface) |
 
-Items 4, 5 and 6 own different crates (`paper-fold`, `paper-flight`, `paper-app`) and run side by side once items 1 and 2 are on `main`. The fold screen's part of item 4 and item 6 share `fold_stage/` and run one after the other. The camera views (requests 129, 130) have low priority and take a free slot after item 2 ([Later](#later-wanted-but-in-no-step-yet)).
+In the night to 2026-12-13 rows 1 and 2 run. Row 3 starts when S8 hands back. Row 4 and the design of row 8 start if the weekly usage allows it (the owner's budget for the night is 98 %; the reset is Sunday 12:00). The rest follows after the reset.
 
 ### How the plan chooses its work
 
@@ -121,8 +147,11 @@ Each round has its own folder of `paper-app` or its own paths.
 | Fold screen tools | Tools as free buttons over the view, the four line tools on the keys 1 to 4, Enter folds, reverse fold and tuck can be found, the crease pattern can be magnified, the plane shows which fold a slider moves | 95 to 100, 102 | `fold_stage/` | On `main` (f636207) |
 | Throw loop | Set up, fly, timeline and "throw again" in one place; a button that repeats the last throw; turn and zoom the camera; the camera no longer makes a climbing plane look faster; the rule that no control moves under the pointer, written into [interface](interface/README.md); "balanced" reworded | 78, 81, 83, 84, 86 to 89, 104 | `throw_stage/` | Built; bundle 5 |
 | Layers that meet | The keel's two walls touch, and wing and keel stay joined at the tail | 105, 106 | `paper-render/src/mesh/` | On `main` (9e67bdc) |
-| Throw controls in the scene | Speed and angle set on the plane in the view, not in a panel | 85 | `throw_stage/` | Not built; after bundle 5 |
-| Flight insight | Arrows for weight, lift and drag on the flying plane and in the replay | 82 | `throw_stage/`, one function in `paper-flight` | Designed ([D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does), bundle 10), not built; the renderer needs no change |
+| Throw controls in the scene (round T4) | A press on the plane throws, a press beside it moves the camera; an arrow at the plane sets angle and strength by dragging and replaces the blue line; Shift and drag scrubs the replay; no bottom bar in any screen, the timeline floats over the view | 85, 165 to 168, 175 | `throw_stage/`, `core/screens.rs`, `ui/layout.rs` | In work since 2026-12-12, 21:10 |
+| The fold screen after the evening test (round S8) | One key press per mirrored pair in "Folded step by step"; "Other folds" explains itself; the "Advanced" list opens at its button; a corner dragged onto a crease or an edge folds | 159 to 161, 173 | `fold_stage/` without the Shape step | In work since 2026-12-12, 21:10 |
+| Handles in the Shape step (round S9) | Hinge angles and bends are dragged on the plane, with the result shown at once; a key for "Bend a corner"; a recommendation on the left panel | 162 to 164 | `fold_stage/shaping.rs`, `bench.rs` | After S8 |
+| The system's file dialog (round F1) | "Save to a file" and opening a file ask the system for its dialog in the native program | 176 | `storage/`, `core/saving.rs` | In work since 2026-12-12, 21:10 |
+| What the flight shows (round T5) | Arrows for weight, lift and drag on the flying plane and in the replay; the bend of the paper is drawn (request 172) | 82, 172 | `throw_stage/`, one function in `paper-flight` | After T4. The arrows are designed ([D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does), bundle 10), not built; the renderer needs no change |
 | The bend picked on the plane | The corner bend of the Shape step is marked on the plane in its shape | 103 | `fold_stage/` | On `main` (bundle 10, 25d4705; [D114](interface/README.md#d114-a-bend-line-is-marked-on-the-shaped-plane)) |
 | A page of all stored pictures | One docs page that shows the 65 pictures the tests compare, as the base for mock-ups (request 134) | 134 | `docs/interface/` | Not built; bundle 4 redrew many of the pictures |
 
@@ -214,7 +243,7 @@ Items that are not built and that the owner still wants. None has a step; each g
 | Item | What it needs | Rows |
 |---|---|---|
 | Camera views on the throw screen, and a calmer follow camera: the thrower's own view, a follow view that does not react to every small move, a view fixed at the place of the throw, a view that waits where the plane lands; more slow motion. Low priority (owner, 2026-12-11) | The throw loop on `main` (it adds zoom and turning); then one round in `throw_stage/camera.rs` that measures and tries the algorithms of [research page 17](research/17-camera.md) on recorded throws | 129, 130 |
-| Bending paper in the fold animation: the flap curves as real paper while it turns, and the turn-over looks like a page turned from its corner | A spring mesh for the paper while it folds ([folding, D5](folding/README.md#d5-step-by-step-folds-with-physical-behaviour-on-top)); the mesh of slice 4c may serve | 9, 101 |
+| Bending paper in the fold animation: the flap curves as real paper while it turns, and the turn-over looks like a page turned from its corner. Asked for again on 2026-12-12 (request 174): it is row 8 of [the order](#the-order-from-here) now, with a design first | The owner's view: a bending model of its own, made to look right, apart from the flight's ([folding, D5](folding/README.md#d5-step-by-step-folds-with-physical-behaviour-on-top) names a spring mesh) | 9, 101, 174 |
 | An air model for thick folded fronts | First the two measurements of step 5 (the corpus listed by front thickness; the folded plate in the flow simulation); a model only if they show a miss that grows with thickness | 131 |
 | Ground effect: more lift and less drag near the floor | A formula with a source ([research page 14](research/14-dart-aerodynamics.md) reads Phillips and Hunsaker) | |
 | Wind and an outdoor scene | Wind in the flight model, a second scene in the renderer | |
@@ -235,11 +264,11 @@ What it needs, measured against `main`:
 
 ### What the owner does
 
-The one list of what waits for the owner, written at the close of the session of 2026-12-12 ([request 158](REQUESTS.md)).
+The one list of what waits for the owner, written at the close of the session of 2026-12-12 ([request 158](REQUESTS.md)) and revised that evening after his test.
 
 **To test**
 
-1. The builds of the evening of 2026-12-12 (bundles 9 to 11): [TRY-IT.md](TRY-IT.md) items 7.4 (the fold tools), 7.6 (the bend on the shaped plane and six smaller points) and 7.7 (the Zero Fighter).
+1. The builds of the night to 2026-12-13 (bundle 12 and what lands after it): [TRY-IT.md](TRY-IT.md) names the items once the bundle is on `main`. The builds of bundles 9 to 11 he tested on the evening of 2026-12-12.
 
 **To measure or to make**
 
@@ -252,9 +281,9 @@ The one list of what waits for the owner, written at the close of the session of
 
 **To decide**
 
-8. The Rust update ([request 152](REQUESTS.md)): possible since 2026-12-12 17:00. After it, the first thing the next session does is one full `tools/check`.
+8. Whether the Shape step keeps its left panel with the list of steps once angles and bends are dragged on the plane ([request 164](REQUESTS.md)); round S9 brings a picture and a recommendation. Whether the "Advanced" tools stay a list ([request 161](REQUESTS.md)).
 9. Whether anything is pushed. `main` is ahead of `origin/main` (5122dbc) by more than 350 commits; the CI workflow has never run. The reports in `.claude/reports/`, the library and `tools/flow-sim/out/` (3.2 GB) exist on the laptop only: whether the flow simulation's runs get a backup.
-10. Whether builders may start before the usage reset of Sunday 2026-12-13 12:00 ([request 156](REQUESTS.md)). First in line: the arrows for weight, lift and drag (D115).
+10. What a real blank sheet does in the two throws that looked wrong ([requests 170, 171](REQUESTS.md)): round P1 writes the short measurement to make, in [flight/measurements.md](flight/measurements.md).
 11. Whether a machine is rented again: the deciding runs of the flow simulation's repairs and the rest of the flight mutation run need one.
 12. Whether `PaperStiffness` takes the plate value (1.7 against 1.9·10⁻⁴ N·m).
 13. Where our own calculation scripts go: `library/scripts/` (291 files, 25 MB, none in git) moves to `tools/` by the rule of [request 149](REQUESTS.md); which of their outputs go into git.
