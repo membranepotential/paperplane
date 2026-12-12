@@ -18,9 +18,9 @@
 //! A card that floats over the view, such as the result of a flight, is
 //! never cut. While one shows, the sheet pulled up from the bottom opens
 //! only so far that the view keeps the card's height
-//! (`widgets::take_card_height`), and its body scrolls in the rest. On an
-//! upright phone of 320 by 480 points with the sheet open the view is
-//! otherwise 51 points high, too low for any card with a button.
+//! (`widgets::take_card_height`), and its body scrolls in the rest.
+//! Otherwise the open sheet of a phone held upright leaves only a strip of
+//! view, too low for a card with a button (D37).
 //!
 //! A notice of the shell, such as the warning about a software renderer,
 //! has its own strip below the top bar. Everything a screen fills starts
