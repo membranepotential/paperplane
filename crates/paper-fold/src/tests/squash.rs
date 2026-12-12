@@ -200,28 +200,41 @@ fn on_the_keel(packet: &Packet, spines: &[PaperPoint], on_keel: DVec2, along: DV
 
 /// The Sky King folds through its squash fold, and does so with the hinge
 /// 4 mm to either side: the source's numbers are read off photos and good
-/// to about that. Beyond 166.6 mm the corner flaps of the first two folds
-/// reach into the tip, joined to it only through the body.
+/// to about that.
 ///
 /// The nose is folded on the keel and on two slanted lines, so it can open
-/// at three places. With the corner flaps in the tip, they lie in the
-/// opening at the slanted lines, and the keel is the one place left to
-/// name. The squash names the keel.
+/// at three places, and up to 166.6 mm each of them squashes: the paper
+/// does not decide, and the squash names the keel.
+///
+/// Beyond 166.6 mm the corner flaps of the first two folds reach into the
+/// tip, joined to it only through the body. They lie in the opening at the
+/// slanted lines, and the keel is the one place that squashes. The paper
+/// decides, and the squash needs no name (finding 2 of the review R26):
+/// it gives the paper that the name of the keel gives.
 #[test]
 fn the_sky_king_squashes_with_its_hinge_four_millimetres_to_either_side() {
-    let unnamed =
-        [(162.55, WhyNoSpine::Several, 3), (166.55, WhyNoSpine::Several, 3), (170.55, WhyNoSpine::LooseLayer, 1)];
-    for (kx, why, places_to_open) in unnamed {
+    let keel_of =
+        |before: &Packet, spines: &[PaperPoint]| on_the_keel(before, spines, DVec2::new(0.0, 0.105), DVec2::X);
+    // The nose, the far end of the spine, lands on the hinge.
+    let nose_lies_on_the_hinge = |made: &SquashFold, kx: f64| {
+        let nose = places(&made.after, DVec2::new(0.1358, 0.105));
+        assert!(nose.iter().all(|place| (place.x - kx / 1000.0).abs() < 1e-9), "at {kx} mm the nose lies at {nose:?}");
+    };
+    for kx in [162.55, 166.55] {
         let before = sky_king_before_its_squash(kx);
         let hinge = free_mm(kx, 105.0, 90.0);
         let (refused, spines) = spines_to_choose(&before, &hinge, &FlapChoice::All);
-        assert_eq!((refused, spines.len()), (why, places_to_open), "at {kx} mm the nose can open at {spines:?}");
-        let keel = on_the_keel(&before, &spines, DVec2::new(0.0, 0.105), DVec2::X);
-        let made = squashed(&before, &hinge, FlapChoice::All, Direction::Valley, Some(keel));
-        // The nose, the far end of the spine, lands on the hinge.
-        let nose = places(&made.after, DVec2::new(0.1358, 0.105));
-        assert!(nose.iter().all(|place| (place.x - kx / 1000.0).abs() < 1e-9), "at {kx} mm the nose lies at {nose:?}");
+        assert_eq!((refused, spines.len()), (WhyNoSpine::Several, 3), "at {kx} mm the nose can open at {spines:?}");
+        let keel = keel_of(&before, &spines);
+        nose_lies_on_the_hinge(&squashed(&before, &hinge, FlapChoice::All, Direction::Valley, Some(keel)), kx);
     }
+    let before = sky_king_before_its_squash(170.55);
+    let hinge = free_mm(170.55, 105.0, 90.0);
+    let made = squashed(&before, &hinge, FlapChoice::All, Direction::Valley, None);
+    let named = made.steps[0].spine().expect("the reverse fold of a squash names its spine");
+    assert_eq!(keel_of(&before, &[named]), named);
+    assert_eq!(squashed(&before, &hinge, FlapChoice::All, Direction::Valley, Some(named)), made);
+    nose_lies_on_the_hinge(&made, 170.55);
 }
 
 /// Collins' Boomerang up to its squash fold (steps 6A and 6B): US Letter

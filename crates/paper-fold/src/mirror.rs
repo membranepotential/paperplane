@@ -12,7 +12,7 @@ use crate::cut::{Cut, Part, cut_bend, cut_for, flaps_holding};
 use crate::detail::FINEST_DETAIL;
 use crate::guide::GuideLine;
 use crate::joined::joined_pairs;
-use crate::motion::{directions, halves};
+use crate::motion::{Ways, directions, halves};
 use crate::packet::{CreasePiece, StepRecord};
 use crate::paper::Paper;
 use crate::program::Motion;
@@ -353,12 +353,13 @@ pub fn fold_pair(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Pa
 /// The crease of a cut along the line of a fold or bend that moves its
 /// paper by `motion`. `None` if the paper cannot move so: the moved paper
 /// of a reverse fold does not open at the spine that `spine` names, or at
-/// one place without a name.
+/// one place without a name. Also `None` if the tip of a reverse fold can
+/// open in several ways: only the fold itself tells which of them it takes.
 fn crease_of_cut(cut: &Cut, motion: Motion, spine: Option<DVec2>) -> Option<Vec<CreasePiece>> {
     let pieces: Vec<(&Facet, bool)> =
         cut.pieces.iter().enumerate().map(|(index, piece)| (&piece.facet, cut.moving.contains(&index))).collect();
     let joined = joined_pairs(pieces.iter().map(|(facet, _)| &facet.outline));
-    let halves = halves(&pieces, &joined, &cut.line, motion, spine).ok()?;
+    let Ways::One(halves) = halves(&pieces, &joined, &cut.line, motion, spine).ok()? else { return None };
     let turns = directions(&halves, pieces.len());
     let turns: Vec<(&Facet, Option<Direction>)> =
         pieces.iter().zip(turns).map(|(&(facet, _), turn)| (facet, turn)).collect();

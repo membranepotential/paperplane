@@ -25,6 +25,7 @@
 //! Paper unrelated to the paper of every half goes to one side of all
 //! halves, the side the lower half gives it (D44).
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use paper_geom::{ConvexPolygon, DVec2, Line2, Side};
@@ -72,7 +73,8 @@ pub(crate) fn directions(halves: &[Half], count: usize) -> Vec<Option<Direction>
 
 /// Why the moved paper of a reverse fold cannot be reversed (D110): the
 /// reason, the piece where it shows, a place on it on the sheet, and a
-/// point of the sheet on each fold at which the tip can open.
+/// point of the sheet on each fold at which the tip can open, in the order
+/// of [`in_sheet_order`].
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NoSpineAt {
     pub why: WhyNoSpine,
@@ -81,7 +83,65 @@ pub(crate) struct NoSpineAt {
     pub candidates: Vec<DVec2>,
 }
 
-/// The halves of the moved paper, the lower one first.
+/// The ways in which the moved paper of a step can land, as far as the
+/// paper as it lies decides it.
+#[derive(Debug, Clone)]
+pub(crate) enum Ways<T> {
+    /// The paper leaves one way.
+    One(T),
+    /// The tip of a reverse fold can open at each of these places by the
+    /// rule of D110, and at each place in each of its ways: more than one
+    /// where a layer in the opening can go with either side. The other
+    /// rules of a step decide, see [`Ways::fold`]; if they do not, the
+    /// step is refused for this reason.
+    OneOf(Vec<Vec<T>>, NoSpineAt),
+}
+
+impl<T> Ways<T> {
+    pub fn map<U>(self, mut to: impl FnMut(T) -> U) -> Ways<U> {
+        match self {
+            Ways::One(way) => Ways::One(to(way)),
+            Ways::OneOf(places, otherwise) => {
+                let places = places.into_iter().map(|ways| ways.into_iter().map(&mut to).collect());
+                Ways::OneOf(places.collect(), otherwise)
+            }
+        }
+    }
+
+    /// Folds the paper the way it lands. The only way there is folds or
+    /// fails as `fold` says.
+    ///
+    /// Among several, a place folds if `fold` accepts exactly one of its
+    /// ways: if it accepts two, the paper does not say on which side a
+    /// layer in the opening goes. The paper decides if the places that fold
+    /// all give the same result. If none folds, or two give different
+    /// results, `refused` makes the refusal of the reason.
+    ///
+    /// The cost: `fold` runs once for every way of every place, but at a
+    /// place no further than its second way that folds.
+    pub fn fold<U: PartialEq, E>(
+        self,
+        mut fold: impl FnMut(T) -> Result<U, E>,
+        refused: impl FnOnce(NoSpineAt) -> E,
+    ) -> Result<U, E> {
+        match self {
+            Ways::One(way) => fold(way),
+            Ways::OneOf(places, otherwise) => {
+                let mut given = places.into_iter().filter_map(|ways| {
+                    let mut folded = ways.into_iter().filter_map(|way| fold(way).ok());
+                    folded.next().filter(|_| folded.next().is_none())
+                });
+                match given.next() {
+                    Some(first) if given.all(|other| other == first) => Ok(first),
+                    _ => Err(refused(otherwise)),
+                }
+            }
+        }
+    }
+}
+
+/// The halves of the moved paper, the lower one first, in each way the
+/// paper can land.
 ///
 /// `pieces` are the facets of the packet, cut along `line`, bottom to top,
 /// each with true if it moves; `joined` are the pairs of them that share an
@@ -93,16 +153,15 @@ pub(crate) fn halves(
     line: &Line2,
     motion: Motion,
     spine: Option<DVec2>,
-) -> Result<Vec<Half>, NoSpineAt> {
+) -> Result<Ways<Vec<Half>>, NoSpineAt> {
     let moving: Vec<usize> = (0..pieces.len()).filter(|&piece| pieces[piece].1).collect();
     match motion {
-        Motion::Fold(direction) => Ok(vec![Half { members: moving, direction, landing: Landing::Outside }]),
+        Motion::Fold(direction) => Ok(Ways::One(vec![Half { members: moving, direction, landing: Landing::Outside }])),
         Motion::Tuck(direction) => {
             let hangs_on = hangs_on(pieces, joined, line, &moving);
-            Ok(vec![Half { members: moving, direction, landing: Landing::Against { hangs_on } }])
+            Ok(Ways::One(vec![Half { members: moving, direction, landing: Landing::Against { hangs_on } }]))
         }
         Motion::Reverse(way) => {
-            let Opening { lower, upper, .. } = Tip::of(pieces, joined, line, &moving).opening(spine)?;
             let (lower_turns, upper_turns) = match way {
                 ReverseWay::Inside => (Direction::Valley, Direction::Mountain),
                 ReverseWay::Outside => (Direction::Mountain, Direction::Valley),
@@ -111,7 +170,8 @@ pub(crate) fn halves(
                 let hangs_on = hangs_on(pieces, joined, line, &members);
                 Half { members, direction, landing: Landing::Against { hangs_on } }
             };
-            Ok(vec![half(lower, lower_turns), half(upper, upper_turns)])
+            let opened = Tip::of(pieces, joined, line, &moving).opening(spine)?;
+            Ok(opened.map(|Opening { lower, upper, .. }| vec![half(lower, lower_turns), half(upper, upper_turns)]))
         }
     }
 }
@@ -147,8 +207,21 @@ fn distance_to_segment(point: DVec2, (from, to): (DVec2, DVec2)) -> f64 {
     point.distance(from + along * at)
 }
 
-/// A place between the layers of the tip of a reverse fold at which the
-/// tip can open (D110).
+/// The order of two points of the sheet: by x, then by y. What a refusal
+/// shows is chosen in this order, so that it does not depend on the order
+/// in which the facets of the packet are listed: two piles of the same
+/// paper differ in that order wherever two facets share no area.
+fn in_sheet_order(a: DVec2, b: DVec2) -> Ordering {
+    a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y))
+}
+
+/// The most layers in an opening, joined to neither side, for which every
+/// choice of sides is tried: eight choices at a place. A tip with more of
+/// them at a place is refused there ([`WhyNoSpine::LooseLayer`]).
+pub(crate) const MOST_LOOSE_LAYERS: usize = 3;
+
+/// A way in which the tip of a reverse fold can open at a place between
+/// its layers (D110).
 #[derive(Debug, Clone)]
 pub(crate) struct Opening {
     /// The moved pieces below the place, bottom to top.
@@ -157,15 +230,38 @@ pub(crate) struct Opening {
     pub upper: Vec<usize>,
     /// One fold of the spine, the folds that join the two sides: one that
     /// runs to the fold line. It is the fold that was read as the place
-    /// where the tip opens, if that one runs to the fold line.
+    /// where the tip opens, if that one runs to the fold line; if not, the
+    /// one whose middle comes first on the sheet.
     pub spine: Joined,
 }
 
 impl Opening {
-    /// A point of the sheet on the spine. Among the openings that
-    /// [`Tip::openings`] finds, it names this one in a step.
+    /// A point of the sheet on the spine. Among the places that
+    /// [`Tip::places`] finds, it names the place of this opening in a step.
     pub fn name(&self) -> DVec2 {
         (self.spine.edge.0 + self.spine.edge.1) / 2.0
+    }
+}
+
+/// A place between the layers of a tip at which it can open.
+#[derive(Debug, Clone)]
+struct Place {
+    /// The ways in which the tip opens here. One, if the rule gives every
+    /// layer to a side. If layers lie in the opening that are joined to
+    /// neither side, one for each choice of sides for them that keeps the
+    /// lower side under the upper one. Never empty.
+    ways: Vec<Opening>,
+    /// A piece of a layer in the opening that is joined to neither side.
+    loose: Option<usize>,
+}
+
+impl Place {
+    fn name(&self) -> DVec2 {
+        self.ways[0].name()
+    }
+
+    fn same_ways(&self, other: &Place) -> bool {
+        self.ways.iter().map(|way| &way.lower).eq(other.ways.iter().map(|way| &way.lower))
     }
 }
 
@@ -182,10 +278,16 @@ struct TipCrease {
     reaches_fold_line: bool,
 }
 
+impl TipCrease {
+    fn middle(&self) -> DVec2 {
+        (self.joined.edge.0 + self.joined.edge.1) / 2.0
+    }
+}
+
 /// What a crease of a tip is to the rule of D110.
 enum Reading {
-    /// The tip opens here, and that fixes the two sides.
-    Opens(Opening),
+    /// The tip opens here.
+    Opens(Place),
     /// The paper on its two sides does not part: it is joined elsewhere
     /// too, or the crease is no fold, or no fold between the two sides
     /// runs to the fold line.
@@ -193,8 +295,9 @@ enum Reading {
     /// The tip would open here, but this piece would have to go with both
     /// sides: it holds the tip shut.
     Shut(usize),
-    /// The tip could open here, but this piece lies in the opening and
-    /// nothing says on which side of it.
+    /// The tip could open here, but more than [`MOST_LOOSE_LAYERS`] layers
+    /// lie in the opening that are joined to neither side. This piece is
+    /// one of them.
     Loose(usize),
     /// The tip would open here, but the side with this piece hangs on no
     /// paper that stays, so nothing turns it the other way.
@@ -202,12 +305,12 @@ enum Reading {
 }
 
 impl Reading {
-    /// The opening, or what keeps the tip from opening here: the reason
-    /// and the piece that shows it. `None` where the tip has no place to
-    /// open at all.
-    fn kept(self) -> Result<Opening, Option<(WhyNoSpine, usize)>> {
+    /// The place, or what keeps the tip from opening here: the reason and
+    /// the piece that shows it. `None` where the tip has no place to open
+    /// at all.
+    fn kept(self) -> Result<Place, Option<(WhyNoSpine, usize)>> {
         match self {
-            Reading::Opens(opening) => Ok(opening),
+            Reading::Opens(place) => Ok(place),
             Reading::Held => Err(None),
             Reading::Shut(piece) => Err(Some((WhyNoSpine::HeldShut, piece))),
             Reading::Loose(piece) => Err(Some((WhyNoSpine::LooseLayer, piece))),
@@ -226,7 +329,8 @@ impl Reading {
 ///
 /// It reads the paper as it lies and nothing else: the pieces, which of
 /// them are joined, and which lie on which. Never the order of the steps
-/// that folded them. Why these conditions and no more:
+/// that folded them, and never the order in which the pile lists pieces
+/// that share no area. Why these conditions and no more:
 ///
 /// - The two sides turn opposite ways about the fold line. Where they are
 ///   joined, the joint must be a hinge that both can turn about: folds on
@@ -244,10 +348,16 @@ impl Reading {
 /// - A side turns only because the paper that stays holds it along the
 ///   fold line. So each side hangs on paper that stays.
 ///
-/// A tip may open at several places. Then the paper does not decide, and
-/// the step names the spine by a point of the sheet on it. A layer in the
-/// opening that neither rule gives to a side could go with either: the
-/// paper does not decide that either, and the step cannot say it.
+/// **Where the rule leaves more than one way.** A tip may open at several
+/// places. A layer that lies in the opening and is joined to neither side
+/// may go with either, as long as the lower side stays under the upper
+/// one. Each such choice is a way to open the tip ([`Ways::OneOf`]), and
+/// the other rules of a fold step decide between them: paper that would
+/// pass through paper, or is blocked, does not fold. If exactly one way
+/// folds, the paper decides and the step needs no name. If more than one
+/// folds, the step is refused with the places; it can name the place by a
+/// point of the sheet on its spine. No step can name the side of a layer
+/// in the opening.
 pub(crate) struct Tip<'a> {
     pieces: &'a [(&'a Facet, bool)],
     joined: &'a [Joined],
@@ -299,6 +409,16 @@ impl<'a> Tip<'a> {
         self.moving.binary_search(&piece).unwrap_or_default()
     }
 
+    /// The middle of a piece on the sheet.
+    fn middle(&self, piece: usize) -> DVec2 {
+        self.pieces[piece].0.outline.centroid()
+    }
+
+    /// Of these pieces, the one whose middle comes first on the sheet.
+    fn first_on_sheet(&self, pieces: impl IntoIterator<Item = usize>) -> Option<usize> {
+        pieces.into_iter().min_by(|&a, &b| in_sheet_order(self.middle(a), self.middle(b)))
+    }
+
     /// Reads the crease at `at` as the place where the tip opens.
     ///
     /// Pieces that anything but a fold on the line of the crease joins stay
@@ -306,6 +426,7 @@ impl<'a> Tip<'a> {
     /// piece under the crease, and every group with a piece under a piece
     /// of the lower side. The upper side is the group of the piece on the
     /// crease, and every group with a piece on a piece of the upper side.
+    /// A group in neither is a layer in the opening.
     fn read(&self, at: usize) -> Reading {
         let crease = &self.creases[at];
         let Some(spine) = crease.folded else { return Reading::Held };
@@ -321,115 +442,190 @@ impl<'a> Tip<'a> {
         if group_of[under] == group_of[on] {
             return Reading::Held;
         }
-        // For each group, the pieces of other groups that lie on one of
-        // its pieces, and those that lie under one of them.
+        // For each group, the other groups with a piece on one of its
+        // pieces, and those with a piece under one of them.
         let (mut above, mut below) = (vec![Vec::new(); groups.len()], vec![Vec::new(); groups.len()]);
         for &(lower, upper) in &self.lies_under {
             if group_of[lower] != group_of[upper] {
-                above[group_of[lower]].push(upper);
-                below[group_of[upper]].push(lower);
+                above[group_of[lower]].push(group_of[upper]);
+                below[group_of[upper]].push(group_of[lower]);
             }
         }
-        // The groups of one side, each with the piece that brought it in.
         let reach = |from: usize, next: &[Vec<usize>]| {
-            let mut brought_by: Vec<Option<usize>> = vec![None; groups.len()];
-            brought_by[group_of[from]] = Some(from);
-            let mut todo = vec![group_of[from]];
+            let mut reached = vec![false; groups.len()];
+            reached[from] = true;
+            let mut todo = vec![from];
             while let Some(group) = todo.pop() {
-                for &piece in &next[group] {
-                    if brought_by[group_of[piece]].is_none() {
-                        brought_by[group_of[piece]] = Some(piece);
-                        todo.push(group_of[piece]);
+                for &further in &next[group] {
+                    if !reached[further] {
+                        reached[further] = true;
+                        todo.push(further);
                     }
                 }
             }
-            brought_by
+            reached
         };
-        let (lower, upper) = (reach(under, &below), reach(on, &above));
+        let (lower, upper) = (reach(group_of[under], &below), reach(group_of[on], &above));
+        let piece = |position: usize| self.moving[position];
         // Paper that would have to go with both sides holds them together.
-        // The piece that shows it is the one that lies on the wrong side:
-        // not the piece at the crease.
-        let in_both = (0..groups.len()).find_map(|group| lower[group].zip(upper[group]));
-        if let Some((by_lower, by_upper)) = in_both {
-            let shows = if by_upper == on { by_lower } else { by_upper };
-            return Reading::Shut(self.moving[shows]);
+        // The pieces that show it lie on the wrong side: a piece of such
+        // paper on a piece of the upper side, or, if it is the paper on the
+        // crease, under a piece of the lower side.
+        let both = |group: usize| lower[group] && upper[group];
+        if (0..groups.len()).any(both) {
+            let on_the_wrong_side = self.lies_under.iter().filter_map(|&(low, high)| {
+                let (low_group, high_group) = (group_of[low], group_of[high]);
+                if low_group == high_group {
+                    None
+                } else if both(high_group) && high_group != group_of[on] && upper[low_group] {
+                    Some(piece(high))
+                } else if both(low_group) && low_group == group_of[on] && lower[high_group] {
+                    Some(piece(low))
+                } else {
+                    None
+                }
+            });
+            return Reading::Shut(self.first_on_sheet(on_the_wrong_side).unwrap_or(piece(on)));
         }
-        if let Some(loose) = (0..groups.len()).find(|&group| lower[group].is_none() && upper[group].is_none()) {
-            return Reading::Loose(self.moving[groups[loose][0]]);
+        // The layers in the opening, each with its piece that comes first
+        // on the sheet, in the order of these pieces.
+        let mut loose: Vec<(usize, usize)> = (0..groups.len())
+            .filter(|&group| !lower[group] && !upper[group])
+            .filter_map(|group| Some((group, self.first_on_sheet(groups[group].iter().map(|&at| piece(at)))?)))
+            .collect();
+        loose.sort_by(|&(_, a), &(_, b)| in_sheet_order(self.middle(a), self.middle(b)));
+        let shown = loose.first().map(|&(_, piece)| piece);
+        if loose.len() > MOST_LOOSE_LAYERS {
+            return Reading::Loose(shown.unwrap_or_default());
         }
-        let pieces = |side: &[Option<usize>]| -> Vec<usize> {
-            let of_side = |position: &usize| side[group_of[*position]].is_some();
-            (0..self.moving.len()).filter(of_side).map(|at| self.moving[at]).collect()
-        };
-        let (lower, upper) = (pieces(&lower), pieces(&upper));
+        // One way for each choice of sides for the layers in the opening.
+        let (mut ways, mut kept) = (Vec::new(), None);
+        for choice in 0..1usize << loose.len() {
+            let below_the_opening = |position: usize| {
+                let group = group_of[position];
+                let chosen = |bit: usize| choice >> bit & 1 == 1;
+                lower[group] || loose.iter().position(|&(layer, _)| layer == group).is_some_and(chosen)
+            };
+            // Paper does not pass through paper: no piece of the upper
+            // side lies under a piece of the lower side.
+            if self.lies_under.iter().any(|&(low, high)| !below_the_opening(low) && below_the_opening(high)) {
+                continue;
+            }
+            match self.sides(crease, below_the_opening) {
+                Ok(opening) => ways.push(opening),
+                Err(reading) => kept = kept.or(Some(reading)),
+            }
+        }
+        if ways.is_empty() { kept.unwrap_or(Reading::Held) } else { Reading::Opens(Place { ways, loose: shown }) }
+    }
+
+    /// The opening at `crease` with the two sides that `below_the_opening`
+    /// gives, by the position of a piece among the moved ones; or why
+    /// these are no two sides of a tip.
+    fn sides(&self, crease: &TipCrease, below_the_opening: impl Fn(usize) -> bool) -> Result<Opening, Reading> {
+        let (lower, upper): (Vec<usize>, Vec<usize>) =
+            self.moving.iter().partition(|&&piece| below_the_opening(self.position(piece)));
         for side in [&lower, &upper] {
             if hangs_on(self.pieces, self.joined, self.line, side).is_empty() {
-                return Reading::Unhung(side.last().copied().unwrap_or_default());
+                return Err(Reading::Unhung(self.first_on_sheet(side.iter().copied()).unwrap_or_default()));
             }
         }
         // The folds that join the two sides all lie on the line of the
         // crease. One of them must run to the fold line: the two sides turn
         // about the point where it ends.
-        let joins = |other: &&TipCrease| lower.contains(&other.joined.lower) != lower.contains(&other.joined.upper);
-        let reaching = [crease].into_iter().chain(self.creases.iter().filter(joins));
-        match reaching.into_iter().find(|other| other.reaches_fold_line) {
-            Some(spine) => Reading::Opens(Opening { lower, upper, spine: spine.joined }),
-            None => Reading::Held,
+        let joins = |other: &&TipCrease| {
+            let below = |piece: usize| below_the_opening(self.position(piece));
+            other.reaches_fold_line && below(other.joined.lower) != below(other.joined.upper)
+        };
+        let reaching = self.creases.iter().filter(joins).min_by(|a, b| in_sheet_order(a.middle(), b.middle()));
+        match if crease.reaches_fold_line { Some(crease) } else { reaching } {
+            Some(spine) => Ok(Opening { lower, upper, spine: spine.joined }),
+            None => Err(Reading::Held),
         }
     }
 
-    /// Every place at which the tip can open, and for every other fold
-    /// that runs to the fold line what keeps the tip from opening there.
-    fn openings(&self) -> (Vec<Opening>, Vec<(WhyNoSpine, usize)>) {
-        let mut openings: Vec<Opening> = Vec::new();
+    /// Every place at which the tip can open, in the order of their names
+    /// on the sheet, and for every other fold that runs to the fold line
+    /// what keeps the tip from opening there. Folds that give the same
+    /// sides are one place, named by the one that comes first on the sheet.
+    fn places(&self) -> (Vec<Place>, Vec<(WhyNoSpine, usize)>) {
+        let mut places: Vec<Place> = Vec::new();
         let mut kept: Vec<(WhyNoSpine, usize)> = Vec::new();
         for at in (0..self.creases.len()).filter(|&at| self.creases[at].reaches_fold_line) {
             match self.read(at).kept() {
-                Ok(opening) if openings.iter().all(|known| known.lower != opening.lower) => openings.push(opening),
-                Ok(_) | Err(None) => {}
+                Ok(place) => match places.iter_mut().find(|known| known.same_ways(&place)) {
+                    Some(known) if in_sheet_order(place.name(), known.name()).is_lt() => *known = place,
+                    Some(_) => {}
+                    None => places.push(place),
+                },
+                Err(None) => {}
                 Err(Some(kept_here)) => kept.push(kept_here),
             }
         }
-        (openings, kept)
+        places.sort_by(|a, b| in_sheet_order(a.name(), b.name()));
+        (places, kept)
     }
 
-    /// The opening of the tip: the one that `spine` names, a point of the
-    /// sheet on a fold that opens, or without a name the only one there is.
-    pub fn opening(&self, spine: Option<DVec2>) -> Result<Opening, NoSpineAt> {
-        let (openings, kept) = self.openings();
-        let refused = |why: WhyNoSpine, piece: usize, on_sheet: Option<Mark>| NoSpineAt {
-            why,
-            piece,
-            on_sheet: on_sheet.unwrap_or(Mark::Point(self.pieces[piece].0.outline.centroid())),
-            candidates: openings.iter().map(Opening::name).collect(),
+    /// A refusal that shows `piece`, at `on_sheet` or at its middle, and
+    /// carries the names of `places`.
+    fn refused(&self, places: &[Place], why: WhyNoSpine, piece: usize, on_sheet: Option<Mark>) -> NoSpineAt {
+        let on_sheet = on_sheet.unwrap_or(Mark::Point(self.middle(piece)));
+        NoSpineAt { why, piece, on_sheet, candidates: places.iter().map(Place::name).collect() }
+    }
+
+    /// The ways in which the tip opens: at the place that `spine` names, a
+    /// point of the sheet on a fold that opens, or without a name at every
+    /// place there is.
+    pub fn opening(&self, spine: Option<DVec2>) -> Result<Ways<Opening>, NoSpineAt> {
+        let nowhere = |places: &[Place]| {
+            let piece = self.first_on_sheet(self.moving.iter().copied()).unwrap_or_default();
+            self.refused(places, WhyNoSpine::NoFold, piece, None)
         };
-        let nowhere = || refused(WhyNoSpine::NoFold, self.moving.last().copied().unwrap_or_default(), None);
+        let of_place = |Place { mut ways, loose }: Place, places: &dyn Fn() -> Vec<Place>| {
+            if ways.len() == 1 {
+                return Ways::One(ways.remove(0));
+            }
+            let layer = loose.unwrap_or(ways[0].spine.lower);
+            let otherwise = self.refused(&places(), WhyNoSpine::LooseLayer, layer, None);
+            Ways::OneOf(vec![ways], otherwise)
+        };
         let Some(point) = spine else {
-            // A loose layer shows a place where real paper opens too, with
-            // the layer on either side: then one opening is not the only one.
-            let kept_by = |why: WhyNoSpine| kept.iter().find(|&&(known, _)| known == why);
-            return match openings.as_slice() {
-                [only] if kept_by(WhyNoSpine::LooseLayer).is_none() => Ok(only.clone()),
-                [_, second, ..] => {
-                    let (from, to) = second.spine.edge;
-                    Err(refused(WhyNoSpine::Several, second.spine.lower, Some(Mark::Segment(from, to))))
-                }
-                [_] => {
-                    Err(kept_by(WhyNoSpine::LooseLayer).map_or_else(nowhere, |&(why, piece)| refused(why, piece, None)))
-                }
+            let (mut places, kept) = self.places();
+            return match places.as_slice() {
                 [] => {
-                    let first = [WhyNoSpine::HeldShut, WhyNoSpine::LooseLayer, WhyNoSpine::SideNotHeld]
+                    let kept_by = |why: WhyNoSpine| {
+                        self.first_on_sheet(kept.iter().filter(|&&(known, _)| known == why).map(|&(_, piece)| piece))
+                    };
+                    Err([WhyNoSpine::HeldShut, WhyNoSpine::LooseLayer, WhyNoSpine::SideNotHeld]
                         .into_iter()
-                        .find_map(kept_by);
-                    Err(first.map_or_else(nowhere, |&(why, piece)| refused(why, piece, None)))
+                        .find_map(|why| Some(self.refused(&places, why, kept_by(why)?, None)))
+                        .unwrap_or_else(|| nowhere(&places)))
+                }
+                [only] => Ok(of_place(only.clone(), &|| places.clone())),
+                [_, second, ..] => {
+                    let (from, to) = second.ways[0].spine.edge;
+                    let (from, to) = if in_sheet_order(from, to).is_le() { (from, to) } else { (to, from) };
+                    let on_sheet = Some(Mark::Segment(from, to));
+                    let several = self.refused(&places, WhyNoSpine::Several, second.ways[0].spine.lower, on_sheet);
+                    Ok(Ways::OneOf(places.drain(..).map(|place| place.ways).collect(), several))
                 }
             };
         };
-        let named = |crease: &TipCrease| distance_to_segment(point, crease.joined.edge) < FINEST_DETAIL;
-        match self.creases.iter().position(named).map(|at| self.read(at).kept()) {
-            Some(Ok(opening)) => Ok(opening),
-            Some(Err(Some((why, piece)))) => Err(refused(why, piece, None)),
-            Some(Err(None)) | None => Err(nowhere()),
+        // The name is a point of the sheet on a fold. A fold lies where the
+        // line of an earlier step lay, and a step may move its line by up to
+        // `FINEST_DETAIL` onto a corner. So a point this close to a fold
+        // means the fold, as a point of a line construction this close to a
+        // corner means the corner. Of several folds that close, the nearest.
+        let nearest = (0..self.creases.len())
+            .map(|at| (distance_to_segment(point, self.creases[at].joined.edge), at))
+            .filter(|&(distance, _)| distance < FINEST_DETAIL)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        // The other places are read only for a refusal.
+        let places = || self.places().0;
+        match nearest.map(|(_, at)| self.read(at).kept()) {
+            Some(Ok(place)) => Ok(of_place(place, &places)),
+            Some(Err(Some((why, piece)))) => Err(self.refused(&places(), why, piece, None)),
+            Some(Err(None)) | None => Err(nowhere(&places())),
         }
     }
 }

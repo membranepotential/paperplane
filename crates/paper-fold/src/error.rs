@@ -77,15 +77,20 @@ pub enum FoldError {
     /// refused. A screen points at `at`.
     #[error("facet {by} would pass through a fold")]
     PassesThrough { by: usize, at: Location },
-    /// The tip of a reverse fold does not open at exactly one place between
-    /// its layers (D110), or not at the spine that the step names.
+    /// The paper does not decide where the tip of a reverse fold opens
+    /// between its layers (D110): it opens nowhere, in more than one way,
+    /// or not at the spine that the step names.
     ///
     /// `why` is the reason, and says what `at` names: a place on the moved
     /// paper, named as for [`FoldError::PassesThrough`].
     ///
     /// `candidates` has a point of the paper on the spine of each place at
-    /// which the tip can open. A step that names one of them as its
-    /// `spine` folds there. It is empty if the tip opens nowhere.
+    /// which the rule of the spine lets the tip open, ordered by x, then by
+    /// y. It is empty if the tip opens nowhere. A step that names one of
+    /// them as its `spine` opens the tip there, and is then a step like
+    /// any other: the other rules can still refuse it, and so can a layer
+    /// in that opening ([`WhyNoSpine::LooseLayer`]). A screen that offers
+    /// the candidates previews each of them.
     #[error("the flap does not open at one spine at the line ({why:?}): it opens at {} places", candidates.len())]
     NoSpine { at: Location, why: WhyNoSpine, candidates: Vec<PaperPoint> },
 }
@@ -98,17 +103,21 @@ pub enum WhyNoSpine {
     /// that the step names lies on no such fold. The place is a point of
     /// the tip.
     NoFold,
-    /// The tip opens at several places and the step names none. The place
-    /// is the spine of the second one.
+    /// The tip can open at several places, the step names none, and the
+    /// other rules of a step do not decide: no place folds, or two places
+    /// fold to different paper. The place is the spine of the second
+    /// candidate.
     Several,
     /// Paper holds the tip shut: it would have to go with both sides. It
     /// is a flap of one side that is folded over the other side, or a
     /// side that wraps the other. The place is a point of that paper.
     /// With it unfolded, the tip opens.
     HeldShut,
-    /// A layer lies in the opening, and nothing says on which side of it:
-    /// it is joined to neither side and lies between them. The place is a
-    /// point of that layer.
+    /// A layer lies in the opening, joined to neither side, and the paper
+    /// does not say with which side it goes: the step folds with it on
+    /// either side or on neither, or more than three such layers lie there
+    /// and their sides are not tried. No step can name the side. The place
+    /// is a point of that layer.
     LooseLayer,
     /// One side of the opening is not joined to paper that stays along
     /// the line, so nothing turns it. The place is a point of that side.

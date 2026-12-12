@@ -124,18 +124,10 @@ struct FlapAtHinge {
 }
 
 impl FlapAtHinge {
-    fn read(
-        packet: &Packet,
-        hinge: &LineSpec,
-        flaps: &FlapChoice,
-        direction: Direction,
-        spine: Option<PaperPoint>,
-    ) -> Result<Self, FoldError> {
-        let cut = FoldCut::of(packet, hinge, flaps)?;
-        let (FoldCut { constructed, line, parts, joined }, (pieces, moving)) = (&cut, cut.pieces());
-        let opening = Tip::of(&pieces, joined, line, &moving)
-            .opening(spine.map(|PaperPoint(point)| point))
-            .map_err(|none| no_spine(parts, none))?;
+    /// The flap of `cut`, the packet cut along the hinge, as it opens at
+    /// `opening`. `spine` is the name that the caller gave to the spine.
+    fn of(cut: &FoldCut, opening: Opening, direction: Direction, spine: Option<PaperPoint>) -> Self {
+        let FoldCut { constructed, line, parts, .. } = cut;
         let named = spine.unwrap_or(PaperPoint(opening.name()));
         let Opening { lower, upper, spine } = opening;
         let under = &parts[spine.lower].facet;
@@ -148,20 +140,20 @@ impl FlapAtHinge {
         let along_spine = (far - corner).normalize();
         let paper_side = along_spine.perp_dot(under.packet_outline().centroid() - corner);
         let along_hinge = if along_spine.perp_dot(line.dir()) * paper_side > 0.0 { line.dir() } else { -line.dir() };
-        let outlines = |members: &[usize]| members.iter().map(|&part| parts[part].facet.outline.clone()).collect();
+        let outline = |part: &Part| part.facet.outline.clone();
         let side = match direction {
             Direction::Valley => &upper,
             Direction::Mountain => &lower,
         };
-        Ok(FlapAtHinge {
+        FlapAtHinge {
             hinge: *constructed,
             corner,
             along_spine,
             along_hinge,
             spine: named,
-            flap: outlines(&moving),
-            side: outlines(side),
-        })
+            flap: parts.iter().filter(|part| part.moving).map(outline).collect(),
+            side: side.iter().map(|&part| outline(&parts[part])).collect(),
+        }
     }
 
     /// The line of the reverse fold: through the corner, halfway between
@@ -169,9 +161,29 @@ impl FlapAtHinge {
     fn halfway(&self) -> LineSpec {
         let between = (self.along_spine + self.along_hinge).normalize();
         let direction = if between.perp_dot(self.along_spine) > 0.0 { between } else { -between };
-        let degrees = direction.y.atan2(direction.x).to_degrees().rem_euclid(360.0);
-        LineSpec::Free { point: self.corner, direction: Angle::from_degrees(degrees) }
+        LineSpec::Free { point: self.corner, direction: degrees_of(direction) }
     }
+
+    /// The two steps, folded.
+    fn squash(&self, packet: &Packet, hinge: &LineSpec, direction: Direction) -> Result<SquashFold, SquashError> {
+        let reverse =
+            |flaps| Step::Reverse { line: self.halfway(), way: ReverseWay::Inside, flaps, spine: Some(self.spine) };
+        let (open, opened) = make(packet, &self.halfway(), &self.flap, reverse).map_err(SquashError::Open)?;
+        let still_there = constructed_line(opened.paper(), opened.facets(), hinge);
+        if !still_there.is_ok_and(|line| same_line(&line, &self.hinge)) {
+            return Err(SquashError::HingeMoved { open: Box::new(open) });
+        }
+        let over = |flaps| Step::Fold { line: *hinge, direction, flaps };
+        match make(&opened, hinge, &self.side, over) {
+            Ok((flatten, after)) => Ok(SquashFold { steps: [open, flatten], after }),
+            Err(refused) => Err(SquashError::Flatten { open: Box::new(open), refused }),
+        }
+    }
+}
+
+/// The direction as the angle of a free line.
+fn degrees_of(direction: DVec2) -> Angle {
+    Angle::from_degrees(direction.y.atan2(direction.x).to_degrees().rem_euclid(360.0))
 }
 
 /// True if a piece with this outline on the sheet is part of the paper.
@@ -203,12 +215,16 @@ fn make(
 /// Squashes a flap: the two steps that do it, and the packet after them.
 ///
 /// `hinge` and `flaps` choose the flap as a fold does: the paper of the
-/// chosen flaps on the left of the hinge line. It must open at one spine
-/// that runs to the hinge, by the rule of the reverse fold (D110); `spine`
-/// names the spine by a point of the paper on it where the flap could open
-/// at several. `direction` says which side of the flap is laid over the
-/// hinge: with [`Direction::Valley`] the upper side, onto the packet; with
+/// chosen flaps on the left of the hinge line. It must open at a spine
+/// that runs to the hinge, by the rule of the reverse fold (D110).
+/// `direction` says which side of the flap is laid over the hinge: with
+/// [`Direction::Valley`] the upper side, onto the packet; with
 /// [`Direction::Mountain`] the lower side, under it.
+///
+/// Where the flap can open in several ways, it is squashed in the only way
+/// in which both steps fold. With none or more than one such way, the
+/// squash is refused with the spines to choose from, and `spine` names one
+/// by a point of the paper on it.
 ///
 /// Nothing is folded unless both steps fold. The steps can be put into a
 /// program as they are.
@@ -219,17 +235,10 @@ pub fn squash(
     direction: Direction,
     spine: Option<PaperPoint>,
 ) -> Result<SquashFold, SquashError> {
-    let flap = FlapAtHinge::read(packet, hinge, flaps, direction, spine).map_err(SquashError::Flap)?;
-    let reverse =
-        |flaps| Step::Reverse { line: flap.halfway(), way: ReverseWay::Inside, flaps, spine: Some(flap.spine) };
-    let (open, opened) = make(packet, &flap.halfway(), &flap.flap, reverse).map_err(SquashError::Open)?;
-    let still_there = constructed_line(opened.paper(), opened.facets(), hinge);
-    if !still_there.is_ok_and(|line| same_line(&line, &flap.hinge)) {
-        return Err(SquashError::HingeMoved { open: Box::new(open) });
-    }
-    let over = |flaps| Step::Fold { line: *hinge, direction, flaps };
-    match make(&opened, hinge, &flap.side, over) {
-        Ok((flatten, after)) => Ok(SquashFold { steps: [open, flatten], after }),
-        Err(refused) => Err(SquashError::Flatten { open: Box::new(open), refused }),
-    }
+    let cut = FoldCut::of(packet, hinge, flaps).map_err(SquashError::Flap)?;
+    let (pieces, moving) = cut.pieces();
+    let no_flap = |none| SquashError::Flap(no_spine(&cut.parts, none));
+    let named = spine.map(|PaperPoint(point)| point);
+    let ways = Tip::of(&pieces, &cut.joined, &cut.line, &moving).opening(named).map_err(no_flap)?;
+    ways.fold(|opening| FlapAtHinge::of(&cut, opening, direction, spine).squash(packet, hinge, direction), no_flap)
 }
