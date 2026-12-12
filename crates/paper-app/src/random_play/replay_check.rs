@@ -59,7 +59,8 @@ fn differences(seed: u64, length: usize) -> (Vec<String>, BTreeMap<String, usize
     // the runs that end count.
     let Ok(player) = play_recorded(seed, length, recording) else { return (Vec::new(), BTreeMap::new()) };
     let (again, replayed) = journal(Mode::Events);
-    let mut replay = Replay::recorded(recorded.feeds(), again).expect("the record begins with its opening");
+    let mut replay = Replay::recorded(recorded.feeds(), again, crate::journal::event::FORMAT)
+        .expect("the record begins with its opening");
     replay.core_mut().record_texts();
     replay.run();
 

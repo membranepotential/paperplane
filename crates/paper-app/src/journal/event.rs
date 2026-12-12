@@ -321,7 +321,8 @@ pub enum RefusedPart {
 /// 4 names the control a press ended on, and no control for a press beside
 /// a dialog or the menu; format 5 has no `too_small` and `large_enough`
 /// events, which a screen below the smallest size of D111 brings; format 6
-/// has no `squash` move (D113). This build reads them all.
+/// has no `squash` move (D113), and its key 4 chose "Free", which is 5 now
+/// (D112). This build reads them all.
 pub const FORMAT: u32 = 7;
 
 /// The commit this program was built from, as `build.rs` found it.

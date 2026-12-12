@@ -391,7 +391,8 @@ fn every_way_of_closing_a_dialog_or_the_menu_is_logged_and_replays() {
     app.journal().emit(Logged::Ended);
     let entries = log.entries();
     let (mut check, journal) = Check::new(&entries, &[]);
-    let mut replay = Replay::recorded(log.feeds(), journal).expect("the record begins with its opening");
+    let mut replay =
+        Replay::recorded(log.feeds(), journal, check.format()).expect("the record begins with its opening");
     while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
         check.after(&replay, &played);
         if let Played::Frame { output, .. } = &mut played {

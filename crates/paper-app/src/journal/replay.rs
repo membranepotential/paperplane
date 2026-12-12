@@ -53,6 +53,8 @@ pub struct Replay {
     misses: Vec<(u64, Miss)>,
     /// Input events the record could not keep, by frame.
     unrecorded: Vec<(u64, String)>,
+    /// The format of the record (see [`super::event::FORMAT`]).
+    format: u32,
 }
 
 /// What one step of a replay did.
@@ -65,15 +67,17 @@ pub enum Played {
 }
 
 impl Replay {
-    /// A replay of `feeds`, whose first is the opening.
+    /// A replay of `feeds` recorded by this build, whose first is the
+    /// opening.
     pub fn new(feeds: Vec<Feed>) -> Result<Replay, ReplayError> {
-        Replay::recorded(feeds, Journal::off())
+        Replay::recorded(feeds, Journal::off(), super::event::FORMAT)
     }
 
-    /// A replay of `feeds` that keeps its own `journal`, as the window
-    /// does: on the build that recorded the feeds it writes the same
-    /// events.
-    pub fn recorded(feeds: Vec<Feed>, journal: Journal) -> Result<Replay, ReplayError> {
+    /// A replay of `feeds`, recorded in `format`, that keeps its own
+    /// `journal`, as the window does: on the build that recorded the feeds
+    /// it writes the same events. The keys of an older format are played
+    /// as they meant there ([`as_this_build_reads`]).
+    pub fn recorded(feeds: Vec<Feed>, journal: Journal, format: u32) -> Result<Replay, ReplayError> {
         let mut feeds = feeds.into_iter();
         let Some(Feed::Opening(opening)) = feeds.next() else { return Err(ReplayError::NoOpening) };
         let core = opening.core()?;
@@ -89,6 +93,7 @@ impl Replay {
             job: None,
             misses: Vec::new(),
             unrecorded: Vec::new(),
+            format,
         })
     }
 
@@ -133,7 +138,7 @@ impl Replay {
                     _ => None,
                 });
                 self.unrecorded.extend(unrecorded);
-                let output = self.recorder.frame(&mut self.core, record.input());
+                let output = self.recorder.frame(&mut self.core, as_this_build_reads(record.input(), self.format));
                 self.job.clone_from(&output.pictures.job);
                 Played::Frame { number: self.frame, t: self.t, size: record.size, output: Box::new(output) }
             }
@@ -206,6 +211,27 @@ impl Replay {
 
 pub use super::read::Moment;
 
+/// The input of a frame recorded in `format`, as this build reads it.
+/// Format 7 gave the key 4 to "Align" and moved "Free" from 4 to 5 (D112):
+/// a key 4 of an older record is this build's 5, and its key 5, which did
+/// nothing there, is dropped. Keys with modifiers stay as they are.
+fn as_this_build_reads(mut input: crate::core::FrameInput, format: u32) -> crate::core::FrameInput {
+    if format < 7 {
+        input.raw.events.retain_mut(|event| match event {
+            egui::Event::Key { key, modifiers, .. } if modifiers.is_none() => match *key {
+                egui::Key::Num4 => {
+                    *key = egui::Key::Num5;
+                    true
+                }
+                egui::Key::Num5 => false,
+                _ => true,
+            },
+            _ => true,
+        });
+    }
+    input
+}
+
 /// Where a replay left the recorded session (D64): the first frame at
 /// which its events or its questions differ from the record's. From there
 /// on its pictures show another session.
@@ -249,8 +275,31 @@ fn compared(entry: &Entry, format: u32) -> Option<(u64, serde_json::Value)> {
     if CHANGED.iter().any(|(changed, since)| *changed == kind && format < *since) {
         return None;
     }
+    // Format 7 added the squash to the moves a line offers (D113).
+    if format < 7
+        && kind == "line_offered"
+        && let Some(moves) = value["moves"].as_array_mut()
+    {
+        moves.retain(|answer| answer["move"] != "squash");
+    }
     without_added(&mut value, format);
     Some((entry.frame(), value))
+}
+
+/// A recorded `key` event as the replay writes it again: the replay plays
+/// the keys of an older format as they meant there ([`as_this_build_reads`]),
+/// so a key 4 of a format before 7 is written as 5, and its key 5, which
+/// the replay drops, not at all.
+fn keys_as_played(mut value: serde_json::Value, format: u32) -> Option<serde_json::Value> {
+    if format < 7 && value["kind"] == "key" {
+        if value["key"] == "5" {
+            return None;
+        }
+        if value["key"] == "4" {
+            value["key"] = "5".into();
+        }
+    }
+    Some(value)
 }
 
 /// `value` without the fields formats after `format` added, at any depth:
@@ -333,7 +382,9 @@ impl Check {
                 }
                 notes.push(gap_note(recorded, gap));
             }
-            if let Some((frame, value)) = recorded.get(at).and_then(|entry| compared(entry, format)) {
+            let value = recorded.get(at).and_then(|entry| compared(entry, format));
+            if let Some((frame, value)) = value.and_then(|(frame, value)| Some((frame, keys_as_played(value, format)?)))
+            {
                 expected.push(Expected::Event(frame, value));
             }
         }
@@ -358,6 +409,12 @@ impl Check {
 
     /// Where the check cannot compare: the gaps of the recorded log, with
     /// their frames.
+    /// The format of the recorded log, which the replay plays its input
+    /// in ([`Replay::recorded`]).
+    pub fn format(&self) -> u32 {
+        self.format
+    }
+
     pub fn notes(&self) -> &[String] {
         &self.notes
     }
@@ -842,7 +899,7 @@ pub fn pictures(session: &Session, moments: &[Moment], out: &Path, go_on: bool) 
     let mut delta = egui::TexturesDelta::default();
     let (mut check, journal) = Check::new(session.last_load(), &session.last_load_gaps());
     let notes = check.notes().iter().cloned().chain(notes).collect();
-    let mut replay = Replay::recorded(session.feeds.clone(), journal)?;
+    let mut replay = Replay::recorded(session.feeds.clone(), journal, check.format())?;
     let mut written: Vec<(u64, PathBuf)> = Vec::new();
     let mut last = 0;
     loop {

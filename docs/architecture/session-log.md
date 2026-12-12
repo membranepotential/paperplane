@@ -43,6 +43,14 @@ Changed on 2026-12-11 with the plane page and saving ([D86](../interface/README.
 
 `FORMAT` stays 5: these are new values and new optional fields with defaults, which a reader of format 5 reads, and no event changed its meaning in a way the reader relies on. A replay of an older session differs at the first press on a changed control, as above.
 
+Changed on 2026-12-12 with the fold tools ([D112](../interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments), [D113](../interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which)); `FORMAT` is 7:
+
+- `line_offered` answers five moves: `squash` is new, after the tuck and the two reverse folds. `move_chosen` can name `squash`, and a squash adds two `fold_made` events in one row.
+- The key 4 chooses "Align", and 5 "Free"; in format 6 the key 4 chose "Free" and 5 did nothing.
+- `tool-free` stands behind `tool-advanced`, which opens the list `advanced-choice-0` ("Align") and `advanced-choice-1` ("Free"). On a narrow screen the tool list has five entries, `tool-choice-3` "Align" and `tool-choice-4` "Free" last. New controls: `step-choose-again` ("Choose the line again") in the step list, and `move-choice-4` ("Squash"). `fold-move` reads "Other folds".
+
+A replay of a format 6 session plays its key 4 as this build's 5 and drops its key 5, so that "Free" is chosen as it was; its `line_offered` events are compared without the `squash` answer (`journal/replay.rs`, test `a_session_of_format_6_replays_its_key_4_as_free`). A press on the old "Free" button of the top row now hits "Advanced": the replay leaves the session there, and the check says so at that frame.
+
 A downloaded browser log is one file with the three parts in sections: the events, the input record and the kept planes. The commands below read it as they read a folder. After a reload it holds the events of each page load, each from its own `session` line, but the input record and the kept planes of the last page load only. When the tab's log ran full, the oldest lines went; the file then says how many, and keeps the first line of the last page load.
 
 ## The three commands

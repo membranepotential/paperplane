@@ -167,6 +167,14 @@ impl Player {
     fn advance(&mut self, seconds: f64) {
         self.frames((seconds / FRAME_TIME).ceil() as usize);
     }
+
+    fn key(&mut self, key: egui::Key) {
+        for pressed in [true, false] {
+            let modifiers = Modifiers::NONE;
+            self.events.push(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+            self.frames(1);
+        }
+    }
 }
 
 /// Folds a blank sheet once, sets a hinge, throws, puts the plane back
@@ -293,7 +301,7 @@ fn diverges(
     gaps: &[Gap],
 ) -> Option<Divergence> {
     let (mut check, journal) = Check::new(recorded, gaps);
-    let mut replay = Replay::recorded(feeds, journal).expect("the record begins with its opening");
+    let mut replay = Replay::recorded(feeds, journal, check.format()).expect("the record begins with its opening");
     while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
         check.after(&replay, &played);
         if let Played::Frame { output, .. } = &mut played {
@@ -504,4 +512,83 @@ fn past_a_gap_a_real_difference_is_still_found() {
     let divergence = diverges(player.log.feeds(), &entries, &[gap]).expect("the landing differs");
     assert_eq!(divergence.frame, frame, "{divergence:?}");
     assert!(divergence.what.contains("landing.distance"), "{divergence:?}");
+}
+
+/// The bundle text of a session as a build of format 6 would have written
+/// it: the `session` line says format 6, every key 5 (this build's "Free")
+/// is the key 4 that chose "Free" there, in the events and in the input
+/// record, and a waiting line offers no squash.
+fn as_format_6(bundle: &str) -> String {
+    fn keys(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(fields) => {
+                if fields.get("key").and_then(|key| key.as_str()) == Some("5") {
+                    fields.insert("key".into(), "4".into());
+                }
+                fields.values_mut().for_each(keys);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(keys),
+            _ => {}
+        }
+    }
+    let line = |line: &str| {
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(line) else { return line.to_owned() };
+        keys(&mut value);
+        match value["kind"].as_str() {
+            Some("session") => value["format"] = 6.into(),
+            Some("line_offered") => {
+                if let Some(moves) = value["moves"].as_array_mut() {
+                    moves.retain(|answer| answer["move"] != "squash");
+                }
+            }
+            _ => {}
+        }
+        value.to_string()
+    };
+    bundle.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// Finding 4 of the review R30: a session of format 6 that chose "Free"
+/// with the key 4 and drew a line, which the list of moves answered
+/// without the squash, replays in this build without leaving the session:
+/// its key 4 chooses "Free" (key 5 here), not "Align", whose drag would
+/// offer no line or another, and its `line_offered` is compared without
+/// the squash. The session is recorded
+/// by this build and written as format 6 would have written it.
+#[test]
+fn a_session_of_format_6_replays_its_key_4_as_free() {
+    let mut player = Player::new(Watch::Nothing);
+    player.click("plane-blank_sheet");
+    player.click("gallery-fold");
+    player.key(egui::Key::Num5);
+    let mut landmarks: Vec<Pos2> = player
+        .core
+        .controls()
+        .marks()
+        .iter()
+        .filter(|(_, kind)| *kind == MarkKind::Landmark)
+        .map(|(at, _)| *at)
+        .collect();
+    landmarks.sort_by(|a, b| a.y.total_cmp(&b.y));
+    player.drag(landmarks[0], landmarks[landmarks.len() - 1]);
+    player.advance(0.5);
+    player.recorder.journal().flush();
+    let bundle = as_format_6(&player.recorder.journal().whole().expect("in memory"));
+    let session = read::bundle(&bundle).expect("the format 6 session reads");
+    let events = session.last_load();
+    let has = |kind: &dyn Fn(&Logged) -> bool| events.iter().any(|entry| kind(entry.event()));
+    assert!(has(&|event| matches!(event, Logged::Session(about) if about.format == 6)));
+    assert!(has(&|event| matches!(event, Logged::Key { key } if key == "4")), "the session pressed the key 4");
+    assert!(has(&|event| matches!(event, Logged::LineOffered { .. })), "a line waited");
+
+    let (mut check, journal) = Check::new(events, &session.last_load_gaps());
+    assert_eq!(check.format(), 6);
+    let mut replay = Replay::recorded(session.feeds.clone(), journal, check.format()).expect("replays");
+    while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
+        check.after(&replay, &played);
+        if let Played::Frame { output, .. } = &mut played {
+            output.ui.textures_delta.clear();
+        }
+    }
+    assert_eq!(check.divergence(), None, "the key 4 of format 6 chose \"Free\" again");
 }
