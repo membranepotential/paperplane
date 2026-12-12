@@ -8,6 +8,7 @@ use super::Player;
 use super::folding::{H, HALF, W, fold_the_dart};
 use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::shaping::{angle_of, signed_angle};
+use crate::fold_stage::steps::Role;
 use crate::fold_stage::{Action, ShapeControl, orient};
 use crate::plane::Origin;
 
@@ -212,4 +213,32 @@ fn a_hand_folded_dart_stands_upright_in_every_order_of_its_sliders() {
     player.slide("hinge-5", 90.0, WHOLE);
     assert_eq!(stands_wrong(player.program(), false), None, "the keel alone");
     assert!(player.plane().flight_ready().is_ok());
+}
+
+/// Weakness row 25: the keel of the Nakamura lock and of Suzanne, opened
+/// and set back, leaves the plane as it started. On the way the nose the
+/// screen finds turns by more than 0.1°, which stored another axis, and the
+/// name said ", changed".
+#[test]
+fn a_keel_opened_and_set_back_leaves_the_plane_unchanged() {
+    for preset in [Preset::NakamuraLock, Preset::Suzanne] {
+        let mut player = Player::desktop(Origin::Preset(preset));
+        player.push("step-shape");
+        // The screen names Suzanne's keel by its step only: the fold that
+        // opens alone.
+        let openings = &player.state().insight.openings;
+        let keel = openings.iter().find(|opening| opening.role == Role::Keel);
+        let keel = keel.or_else(|| openings.iter().find(|opening| opening.steps.len() == 1));
+        let step = keel.unwrap_or_else(|| panic!("{preset:?}: {openings:?}")).steps[0];
+        let (name, degrees) = (format!("hinge-{step}"), angle_of(player.program(), step));
+        let away = if degrees > 90.0 { degrees - 10.0 } else { degrees + 10.0 };
+        player.slide(&name, away, WHOLE);
+        assert_eq!(angle_of(player.program(), step), away, "{preset:?}: the keel opened");
+        player.slide(&name, degrees, WHOLE);
+        assert_eq!(angle_of(player.program(), step), degrees, "{preset:?}: the keel is back");
+        assert_eq!(player.program(), &preset.program(), "{preset:?}");
+        assert!(!player.plane().source().changed, "{preset:?}");
+        let named = format!("{}, changed", preset.name());
+        assert!(!player.app.texts().iter().any(|text| text.text.contains(&named)), "{preset:?}");
+    }
 }

@@ -231,6 +231,11 @@ impl Plane {
         &self.program
     }
 
+    /// The program the plane started with.
+    pub fn start_program(&self) -> &FoldProgram {
+        &self.start_program
+    }
+
     /// Replaces the program and derives what the change touches. A change
     /// of the shape alone, as every frame of a dragged slider is, keeps the
     /// folded packets and their flat pictures and shapes the plane anew;

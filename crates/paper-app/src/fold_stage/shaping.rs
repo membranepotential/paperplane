@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use egui::{Pos2, Ui};
 use paper_fold::{
-    Bend, BuildError, Direction, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner, Packet,
-    Shape, ShapeError, Up, ViewFrom, flaps, partner_bend, resolve_line, shape,
+    Bend, BuildError, Direction, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner,
+    Orientation, Packet, Shape, ShapeError, Up, ViewFrom, flaps, partner_bend, resolve_line, shape,
 };
 use paper_geom::{Angle, DVec2, DVec3, Line2};
 use paper_render::{Exaggeration, Pose};
@@ -79,8 +79,15 @@ pub fn angle_of(program: &FoldProgram, step: usize) -> f64 {
 /// The nose and the upper side are found again: they follow from the
 /// angles, whatever the order in which they were set. A slider set to the
 /// angle it has, or moved away and back, gives the program it started from.
-/// `folded` is the program's finished packet.
-pub fn with_hinges(program: &FoldProgram, folded: Folded<'_>, steps: &[usize], degrees: f64) -> FoldProgram {
+/// `folded` is the program's finished packet; `written` is the orientation
+/// the plane started with, see [`with_its_nose_found`].
+pub fn with_hinges(
+    program: &FoldProgram,
+    folded: Folded<'_>,
+    written: &Orientation,
+    steps: &[usize],
+    degrees: f64,
+) -> FoldProgram {
     let degrees = degrees.round().clamp(0.0, SHUT);
     let angle = Angle::from_degrees(degrees);
     let mut changed = program.clone();
@@ -99,7 +106,7 @@ pub fn with_hinges(program: &FoldProgram, folded: Folded<'_>, steps: &[usize], d
     if changed.shape.hinges == program.shape.hinges {
         return changed;
     }
-    with_its_nose_found(changed, folded)
+    with_its_nose_found(changed, folded, written)
 }
 
 /// The angle of a bend with its direction as a sign: a valley bend, which
@@ -135,17 +142,22 @@ pub fn with_bend_angle(program: &FoldProgram, bends: &[usize], degrees: f64) -> 
 /// `orient`. A plane that does not shape keeps the ones it has. A part that
 /// is found as the program has it stays as it is written: the axis while it
 /// points where the found nose points on the packet, the upper side while
-/// it is the same. So a preset or a saved plane keeps the axis it was
-/// written with, and its program does not change when its orientation
-/// does not. `folded` is the program's finished packet.
-pub fn with_its_nose_found(mut program: FoldProgram, folded: Folded<'_>) -> FoldProgram {
+/// it is the same. Else a part that is found as `written` has it is written
+/// as there: `written` is the orientation the plane started with, so a keel
+/// opened and set back, whose found nose turned by more than 0.1° on the
+/// way, gives the program the plane started with (weakness row 25). So a
+/// preset or a saved plane keeps the axis it was written with, and its
+/// program does not change when its orientation does not. `folded` is the
+/// program's finished packet.
+pub fn with_its_nose_found(mut program: FoldProgram, folded: Folded<'_>, written: &Orientation) -> FoldProgram {
     if let Some(found) = orientation_of(folded, program.mirror, &program.shape.hinges) {
         let orientation = &mut program.shape.orientation;
-        if !same_nose(folded.packet, &orientation.axis, &found.axis) {
-            orientation.axis = found.axis;
+        let nose = |axis: &LineSpec| same_nose(folded.packet, axis, &found.axis);
+        if !nose(&orientation.axis) {
+            orientation.axis = if nose(&written.axis) { written.axis } else { found.axis };
         }
         if !same_up(orientation.up, found.up) {
-            orientation.up = found.up;
+            orientation.up = if same_up(written.up, found.up) { written.up } else { found.up };
         }
     }
     program
@@ -290,16 +302,17 @@ impl FoldState {
     pub(super) fn apply_to_shape(&mut self, plane: &mut Plane, command: Command) {
         let program = plane.program();
         let folded = self.insight.folded(plane);
+        let written = &plane.start_program().shape.orientation;
         match command {
             Command::Hinge { steps, degrees } => {
                 let Some(&first) = steps.first() else { return };
-                let changed = with_hinges(program, folded, &steps, degrees);
+                let changed = with_hinges(program, folded, written, &steps, degrees);
                 self.reshape(plane, changed, ShapeControl::Hinge(first), Some(Drag::Hinge(first)));
             }
             Command::Apart { steps, apart } => {
                 let Some(&first) = steps.first() else { return };
                 if !apart {
-                    let together = with_hinges(program, folded, &steps, angle_of(program, first));
+                    let together = with_hinges(program, folded, written, &steps, angle_of(program, first));
                     self.reshape(plane, together, ShapeControl::Hinge(first), None);
                 }
                 self.apart = self.apart.with(&steps, apart);
@@ -933,12 +946,12 @@ mod tests {
         assert_eq!(angle_of(&dart, 6), 90.0);
         assert_eq!(angle_of(&dart, 5), SHUT);
         let folded = Folded::of(&packet);
-        let wider = with_hinges(&dart, folded, &[6, 7], 100.4);
+        let wider = with_hinges(&dart, folded, &dart.shape.orientation, &[6, 7], 100.4);
         assert_eq!((angle_of(&wider, 6), angle_of(&wider, 7)), (100.0, 100.0));
         assert_eq!(wider.shape.orientation.up, dart.shape.orientation.up, "the wings are still above the keel");
-        let shut = with_hinges(&dart, folded, &[6, 7], 180.0);
+        let shut = with_hinges(&dart, folded, &dart.shape.orientation, &[6, 7], 180.0);
         assert!(shut.shape.hinges.is_empty());
-        let one = with_hinges(&dart, folded, &[7], 30.0);
+        let one = with_hinges(&dart, folded, &dart.shape.orientation, &[7], 30.0);
         assert_eq!(angle_of(&one, 6), 90.0);
         assert!((angle_of(&one, 7) - 30.0).abs() < 1e-9);
     }
@@ -952,7 +965,10 @@ mod tests {
         bare.shape = Shape::default();
         let packet = fold(&bare).expect("the dart folds");
         let folded = Folded::of(&packet);
-        let set = |program: &FoldProgram, steps: &[usize], degrees: f64| with_hinges(program, folded, steps, degrees);
+        let written = bare.shape.orientation;
+        let set = |program: &FoldProgram, steps: &[usize], degrees: f64| {
+            with_hinges(program, folded, &written, steps, degrees)
+        };
         let keel_first = set(&set(&bare, &[5], 90.0), &[6, 7], 60.0);
         let wings_first = set(&set(&bare, &[6, 7], 60.0), &[5], 90.0);
         assert_eq!(keel_first, wings_first);
@@ -1044,23 +1060,23 @@ mod tests {
             let folded = Folded::of(plane.packet());
             // A plane whose axis is not the one the screen finds gets that
             // one with its first change, and keeps it from then on.
-            let found = with_its_nose_found(program.clone(), folded) == program;
+            let written = program.shape.orientation;
+            let found = with_its_nose_found(program.clone(), folded, &written) == program;
             for opening in &insight.openings {
                 let degrees = angle_of(&program, opening.steps[0]);
                 if opening.steps.iter().any(|&step| angle_of(&program, step) != degrees) {
                     continue;
                 }
-                let set = |from: &FoldProgram, degrees: f64| with_hinges(from, folded, &opening.steps, degrees);
+                let set =
+                    |from: &FoldProgram, degrees: f64| with_hinges(from, folded, &written, &opening.steps, degrees);
                 assert_eq!(set(&program, degrees), program, "{name}, steps {:?} set to {degrees}°", opening.steps);
                 if found && build(&program).is_ok() {
+                    // Also a slider that turns the nose found by more than
+                    // 0.1° on the way, as the keel of some presets does
+                    // (weakness row 25).
                     let away = if degrees > 90.0 { degrees - 10.0 } else { degrees + 10.0 };
-                    let moved = set(&program, away);
-                    // A slider that turns the nose on the packet, as the keel of
-                    // some presets does by 0.1°, writes the axis that is found.
-                    if moved.shape.orientation.axis == program.shape.orientation.axis {
-                        assert_eq!(set(&moved, degrees), program, "{name}, steps {:?}", opening.steps);
-                        checked += 1;
-                    }
+                    assert_eq!(set(&set(&program, away), degrees), program, "{name}, steps {:?}", opening.steps);
+                    checked += 1;
                 }
             }
         }

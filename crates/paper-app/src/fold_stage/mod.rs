@@ -762,7 +762,8 @@ impl FoldState {
             Command::MirrorLine(mirror) => {
                 // The two halves of the plane are other paper now.
                 let mirrored = FoldProgram { mirror, ..plane.program().clone() };
-                let mirrored = shaping::with_its_nose_found(mirrored, self.insight.folded(plane));
+                let written = &plane.start_program().shape.orientation;
+                let mirrored = shaping::with_its_nose_found(mirrored, self.insight.folded(plane), written);
                 self.edit_program(plane, mirrored);
             }
             shape @ (Command::Hinge { .. }
