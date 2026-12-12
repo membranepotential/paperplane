@@ -35,7 +35,7 @@ use std::sync::Arc;
 use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
-use crate::aero::{Flow, StripLoad, SurfaceLoad, air_load_and_kept, air_loads};
+use crate::aero::{Flow, StripLoad, SurfaceLoad, air_load_and_kept, air_loads, power, unpaid_share};
 use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};
 use crate::linalg::{Mat6, apply, inverse};
 use crate::structure::Member;
@@ -528,11 +528,15 @@ impl Simulation {
         // three rows of `ρ M_a (v, ω)`. It turns with the body frame as the
         // plane's own momentum does, which gives the force `−ω × p` of Li and
         // others (2022, eq. 4.1 and 4.2). Its partner in the torque, Munk's
-        // moment `−v × p`, stays out: the lattice carries it in attached flow.
+        // moment `−v × p`, stays out, as the torques of the strips stand in
+        // for it, except for the share that pays for what the force puts in
+        // beyond what the strip loads take out (`unpaid_share`).
         let of_air = apply(&self.model.added_mass(), &[v.x, v.y, v.z, omega.x, omega.y, omega.z]);
         let air_momentum = DVec3::new(of_air[0], of_air[1], of_air[2]) * flow.density;
+        let munk = -v.cross(air_momentum);
+        let unpaid = unpaid_share(-munk.dot(omega), power((force, torque), flow));
         let force = force + gravity - omega.cross(v * self.model.mass() + air_momentum);
-        let torque = torque - omega.cross(self.model.inertia() * omega);
+        let torque = torque + munk * unpaid - omega.cross(self.model.inertia() * omega);
         // Experiment E4, in tests only (`aero/probe.rs`): Munk's moment and
         // the braking torque of Andersen and others, if the switch asks.
         #[cfg(test)]

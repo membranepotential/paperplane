@@ -21,7 +21,7 @@ use paper_geom::DVec3;
 use crate::AeroParams;
 use crate::lattice::{DIRECTIONS, KeptVortex, Lattice, PaperMotion, PieceVortices, Strip, motion, products};
 
-pub(crate) use guard::{EnergyGuard, power};
+pub(crate) use guard::{EnergyGuard, power, unpaid_share};
 use guard::{energy_guard, group_sums};
 use strip::strip_load;
 

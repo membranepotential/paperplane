@@ -581,7 +581,7 @@ $$\mathbf{F}_{\text{turn}} = -\boldsymbol{\omega} \times \mathbf{p} \tag{30b}$$
 
 The sign and frame follow Li et al. (2022), equations (4.1) and (4.2): their plate in plane flow has the terms $+m_{22}\,\omega\,v_y^{CV}$ along the chord and $-m_{11}\,\omega\,v_x^{CV}$ across it. With $\boldsymbol{\omega} = \omega\,\hat{\mathbf{z}}$ and $\mathbf{p} = (m_{11} v_x, m_{22} v_y, 0)$, (30b) gives $(m_{22}\,\omega\,v_y, -m_{11}\,\omega\,v_x, 0)$, the same terms. Their velocity is that of the centre of volume, $\mathbf{v}^{CV} = \mathbf{v}_b + \boldsymbol{\omega} \times \mathbf{r}_{CV}$; (30a) holds the same through its rows $\mathbf{r} \times \hat{\mathbf{n}}$. Their equations (4.7) and (4.8) are the same equations written with the velocity of the centre of mass.
 
-Munk's moment stays out because the lattice carries it in attached flow: the lift of a plate at a small angle acts at its quarter chord, which is the place where Munk's moment of the ideal fluid puts it. In separated flow the moment comes from the measured centre of pressure (D11). Adding Munk's moment would count it twice. The reasons of [Added mass](README.md#added-mass) hold for Munk's moment and are kept there.
+Munk's moment stays out because the lattice carries it in attached flow: the lift of a plate at a small angle acts at its quarter chord, which is the place where Munk's moment of the ideal fluid puts it. In separated flow the moment comes from the measured centre of pressure (D11). Adding Munk's moment would count it twice. The reasons of [Added mass](README.md#added-mass) hold for Munk's moment and are kept there. One share of it stays in, since 2026-12-12: the share that pays for the work of (30b) where the torques of the strips do not, (30c) below.
 
 **The torque $-\boldsymbol{\omega} \times \mathbf{L}$ stays out, by an experiment.** Kirchhoff's torque row is $\boldsymbol{\tau} - \boldsymbol{\omega} \times (\mathbf{I}\boldsymbol{\omega} + \mathbf{L}) - \mathbf{v}_b \times \mathbf{p}$, with $\mathbf{L} = \rho\,[\mathbf{M}_a (\mathbf{v}_b, \boldsymbol{\omega})]_{4..6}$ the angular momentum of the air that moves with the plane. The reasons above speak against Munk's moment only. $-\boldsymbol{\omega} \times \mathbf{L}$ does no work, since $(\boldsymbol{\omega} \times \mathbf{L}) \cdot \boldsymbol{\omega} = 0$. It is zero in plane flow, where $\boldsymbol{\omega}$ and $\mathbf{L}$ both stand normal to the plane, which is why Li et al. have no such term. It acts when the plane turns about two axes at once: a wing that rolls and pitches gets a yaw torque. No measurement we know speaks against it. Review R20 (2026-12-11) asked for it to be decided by a run. The rule was set before the run: the term goes in if no class changes, no validation target is lost and the energy does not rise; it stays out if something measured gets worse. Nothing was tuned. The program was flown with the term and without it:
 
@@ -601,15 +601,23 @@ No class of a clean throw changes and the energy does not rise. But a measured t
 
 `Simulation::motion_rate` in `sim/mod.rs` adds (30b) for every flight: the stiff flight, the watched flight and the bending flight. The bending flight takes $\mathbf{M}_a$ of the stiff plane, as it takes the stiff plane's inertia ([D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)). That is an approximation: a wing turned up by $\theta$ turns its normals by $\theta$, and the share $\sin^2\theta$ of its added mass along $y$ moves to $z$, 3 % at 10° (our arithmetic from (30), not measured in the model).
 
-**What the force does to the energy.** Its power $P_{\text{turn}} = -(\boldsymbol{\omega} \times \mathbf{p}) \cdot \mathbf{v}_b = \boldsymbol{\omega} \cdot (\mathbf{v}_b \times \mathbf{p})$ is not zero. With Munk's moment the two together do no work, $-(\boldsymbol{\omega} \times \mathbf{p}) \cdot \mathbf{v}_b - (\mathbf{v}_b \times \mathbf{p}) \cdot \boldsymbol{\omega} = 0$; alone the force can raise the energy of plane and air, or lower it. In the flights of the tests the other air loads mostly take out more than the force puts in:
+**What the force does to the energy.** Its power $P_{\text{turn}} = -(\boldsymbol{\omega} \times \mathbf{p}) \cdot \mathbf{v}_b = \boldsymbol{\omega} \cdot (\mathbf{v}_b \times \mathbf{p})$ is not zero. With Munk's moment the two together do no work, $-(\boldsymbol{\omega} \times \mathbf{p}) \cdot \mathbf{v}_b - (\mathbf{v}_b \times \mathbf{p}) \cdot \boldsymbol{\omega} = 0$; alone the force can raise the energy of plane and air, or lower it. Since the torques of the strips stand in for Munk's moment, they must also pay for the force's work. The model adds the share $k$ of Munk's moment that they leave unpaid:
+
+$$\boldsymbol{\tau}_{\text{Munk}} = -k\,\mathbf{v}_b \times \mathbf{p}, \qquad k = \begin{cases} \max\left(0,\; 1 - \dfrac{0.98\,\max(-P_{\text{strips}}, 0)}{P_{\text{turn}}}\right) & P_{\text{turn}} > 0 \\ 0 & \text{else} \end{cases} \tag{30c}$$
+
+*In words: while the strip loads take out at least 98 % of what the force puts in, nothing is added. Beyond that, the part of Munk's moment that brings the sum of all air powers back to a loss of 2 % of what the strip loads take out (`GUARD_MARGIN`, as in (33)). $P_{\text{strips}}$ is the power of the strip loads after the guard of [section 9](#the-energy-guard). $k$ lies between 0 and 1, the whole moment of the ideal fluid.*
+
+(30c) does not limit the energy: the force keeps its full size, and what it puts into the path comes out of the spin, as in Kirchhoff's equations. It was added on 2026-12-12 for a random throw of the corpus test (`fold_and_unfold_back`, which flies as a blank A4 sheet): nearly edge-on to its path at 4.9 m/s, spun at 33 rad/s about its long axis. Without (30c) the force pushed the sheet along its path with 6 times its weight; it did work of up to 0.24 of the kinetic energy at release in the first 40 ms, while the strip loads took out less at the start, and the energy rose to 9.4·10⁻³ above its value at release within 12 ms. The gain was the same to four digits at a half, a quarter and an eighth of the step (not the integrator) and on the blank sheet (not the crease); without spin the force took energy out. `unpaid_share` in `aero/guard.rs`.
+
+In the flights of the tests the other air loads mostly take out more than the force puts in:
 
 - In the 120 drops of an A4 sheet from 2 m (`tests/turning_air.rs`), the energy of plane and air never rises above its lowest value before; the test holds it to 0.1 mm of height. With twice the force it rises by 8 mm (review R20), so the test also catches a doubled force. The air experiments measured the energy of the centre of mass alone, without the air and the spin, and saw it rise by at most 0.043 m of height; that energy also changes when the plane hands energy to the air that moves with it.
-- A single step can raise the energy by the work of (30b). On the 11 test planes with 5 wild throws each (`every_test_plane_flies_with_finite_numbers_and_without_gaining_energy` in `tests/robustness.rs`, which prints it), the largest such step is 1.7·10⁻³ of the kinetic energy at release, the weighted plate thrown tail first. Less the work of (30b), no step rises above rounding (10⁻⁹).
+- Without (30c) a single step could raise the energy by the work of (30b). On the 11 test planes with 5 wild throws each (`every_test_plane_flies_with_finite_numbers_and_without_gaining_energy` in `tests/robustness.rs`, which prints it), the largest such step was 1.7·10⁻³ of the kinetic energy at release, the weighted plate thrown tail first; with (30c) no step rises (largest −9.9·10⁻⁷). The test still allows a step to rise by the work of (30b); less that work, no step rises above rounding (10⁻⁹).
 - Over a flight the energy itself never rises above its value at release. The tests assert that without subtracting anything: the 11 test planes, the random planes and the random throws of the folded planes of the corpus (proptest), the folded sheet that spins (it ends 2.3·10⁻³ of its kinetic energy below), the flaps that open together (7.5·10⁻⁴ below) and the three flights of `without_wind_the_mechanical_energy_never_increases`.
 
 Before D103 the flight page gave a fourth reason to leave the force out: with the force but without Munk's moment, random planes in a pure spin had gained energy without bound in a test. The run behind that sentence is not recorded, and the build with the force does not show it: the energy of every flight above stays at or below its value at release. In place of that reason, the tests above assert that the energy does not rise, and they would fail if it did.
 
-The energy guard of [section 9](#the-energy-guard) does not limit (30b): it scales the loads of the strips, and (30b) is not one of them.
+The energy guard of [section 9](#the-energy-guard) does not limit (30b): it scales the loads of the strips, and (30b) is not one of them. (30c) pays for (30b) instead.
 
 **Assumptions and limits.** The two table values 0.58 and 0.76 behind the exponent 1.27 are quoted from memory in the code and are **unverified** ([note 06](../research/06-aerodynamic-data.md#added-mass)). The sum runs surface by surface, so it steps when a bend cuts a wing in two: by 0.5 % (classic dart) to 12 % (The Stable) in the largest force entry (`added_mass.rs`, module comment; ignored test `added_mass_at_a_bend` in `tests/trim.rs`). Stacked sheets that are not one surface each get their own added mass.
 
@@ -651,7 +659,7 @@ $$\chi = \min\left( 1,\; \frac{0.98\, \max\left( -P_{other},\, 0 \right)}{P} \ri
 
 *In words: the group's loads are multiplied by $\chi$, so a group may hand the plane at most 98 % of the power that the other group takes away at the same moment (`GUARD_MARGIN` 0.02).*
 
-The guard sees the loads of the strips only. The force of the turning air (30b) is not one of them and can feed power; its energy is in [section 8](#8-rotation-damping-rotational-lift-added-mass-yaw-and-roll).
+The guard sees the loads of the strips only. The force of the turning air (30b) is not one of them and can feed power; the share (30c) of Munk's moment takes out of the spin what it feeds beyond what the guarded strip loads take out ([section 8](#8-rotation-damping-rotational-lift-added-mass-yaw-and-roll)).
 
 The guard is a safety net, not physics. In the corpus of test flights it acts in 2 of 270 flights, both of `guides_and_folds_along_creases`, and never scales a group below 0.32 (the counts and their test: [README, "How often the guard acts"](README.md#how-often-the-guard-acts)). In a glide it does nothing.
 
@@ -1126,7 +1134,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `MAX_CENTRE_SHIFT` | 0.5 | chords | cap of the shift (25) | choice |
 | `BLASIUS` | 1.328 | – | laminar friction of one face | Blasius |
 | `TURNING_DRAG` | 1/64 | – | formula (20) | derived |
-| `GUARD_MARGIN` | 0.02 | – | energy guard (33) | choice |
+| `GUARD_MARGIN` | 0.02 | – | energy guard (33), share of Munk's moment (30c) | choice |
 | in `lattice_weights` | 0.5 | – | a lattice counts within 60° of its direction, formula (9) | choice |
 
 **Added mass** (`added_mass.rs`)
@@ -1234,7 +1242,7 @@ All are choices. The speeds lean on [note 08](../research/08-planes-and-throws.m
 | Throw without air | a parabola | within 2.8·10⁻¹³ m | `without_air_the_centre_of_mass_flies_an_exact_parabola` |
 | Flat sheet falling face-down | terminal speed $\sqrt{2W/(\rho\,C_{90}\,S)}$ | 1.054255 m/s, equal to the formula | `a_flat_sheet_falling_face_down_reaches_the_terminal_speed` |
 | Symmetric plane, symmetric throw | stays in the vertical plane | within 5.6·10⁻¹⁶ m | `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane` |
-| Energy in still air | never rises (with the energy of the added mass) | holds | `without_wind_the_mechanical_energy_never_increases`, `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy` |
+| Energy in still air | never rises (with the energy of the added mass) | holds | `without_wind_the_mechanical_energy_never_increases`, `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `sheets_that_tumble_fast_gain_no_energy` |
 | Half the time step | same flight | the dart moves by 2.5·10⁻⁶ m after 1.5 s | recorded in D13 |
 | A plane written in a turned frame | same flight | holds | `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset` |
 | Inertia of a flat sheet | $m(a^2 + b^2)/12$ | holds | `flat_sheet_has_the_textbook_inertia` |
