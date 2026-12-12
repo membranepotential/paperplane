@@ -64,11 +64,9 @@ impl Keys {
         }
         ui.input_mut(|input| {
             let mut pressed = |key: Key| pressed_anew(input, Modifiers::NONE, key);
-            let arrows = [Key::ArrowLeft, Key::ArrowUp, Key::ArrowRight, Key::ArrowDown].map(|key| pressed(key));
-            let arrow = [Key::ArrowLeft, Key::ArrowUp, Key::ArrowRight, Key::ArrowDown]
-                .into_iter()
-                .zip(arrows)
-                .find_map(|(key, pressed)| pressed.then_some(key));
+            let keys = [Key::ArrowLeft, Key::ArrowUp, Key::ArrowRight, Key::ArrowDown];
+            let arrows = keys.map(&mut pressed);
+            let arrow = keys.into_iter().zip(arrows).find_map(|(key, pressed)| pressed.then_some(key));
             let back = arrows[0] | arrows[1];
             let forward = arrows[2] | arrows[3];
             let walk = match (back, forward) {
