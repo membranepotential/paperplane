@@ -41,6 +41,15 @@ pub(super) fn after(
             Action::Aligning(Aligning::default())
         }
         Action::Line(Gesture::Idle) => Action::Aligning(Aligning::default()),
+        // So does a press on something to take hold of while the lines of a
+        // pair show, away from them: a finger has no other way out.
+        Action::Aligning(Aligning::Choosing(choice))
+            if input.pressed.is_some_and(|at| {
+                reach.grip_at(FoldTool::Align, at, None).is_some() && near_line(&choice, reach, at).is_none()
+            }) =>
+        {
+            Action::Aligning(Aligning::default())
+        }
         other => other,
     };
     let Action::Aligning(aligning) = action else { return (action, None) };

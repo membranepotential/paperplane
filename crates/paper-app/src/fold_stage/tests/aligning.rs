@@ -703,3 +703,40 @@ fn a_drag_let_go_behind_the_too_small_message_is_dropped() {
     player.drag_sheet((w, 0.0), (0.0, h / 3.0 + 0.01));
     waiting(&player);
 }
+
+/// While the lines of a pair show, the player can leave the choice on a
+/// phone as with a mouse: "Cancel" shows in the line's row, Escape works,
+/// and a press on a point away from the lines starts a new line.
+#[test]
+fn the_lines_of_a_pair_can_be_left_with_cancel_escape_or_a_new_press() {
+    for mut player in players() {
+        player.tool(FoldTool::Align);
+        let (acts, lines) = several_lines(&mut player);
+        let pair_up = |player: &mut Player| {
+            acts.into_iter().for_each(|act| player.act(act));
+            assert!(matches!(aligning(player), Aligning::Choosing(_)), "{:?}", player.action());
+        };
+        pair_up(&mut player);
+        player.app.advance(0.0);
+        let cancel = player.app.control("fold-cancel");
+        assert!(cancel.is_some_and(|cancel| cancel.enabled && !cancel.is_cut()), "{:?}: Cancel shows", player.device);
+        player.push("fold-cancel");
+        assert!(!matches!(player.action(), Action::Aligning(Aligning::Choosing(_))), "{:?}", player.action());
+
+        pair_up(&mut player);
+        player.key(Key::Escape);
+        assert!(!matches!(player.action(), Action::Aligning(Aligning::Choosing(_))), "{:?}", player.action());
+
+        pair_up(&mut player);
+        let (w, h) = size(&player);
+        let corners = [DVec2::ZERO, DVec2::new(w, 0.0), DVec2::new(w, h), DVec2::new(0.0, h)];
+        let apart = |at: &DVec2| {
+            let distances = lines.iter().filter_map(Draft::rough_line).map(|line| line.signed_distance(*at).abs());
+            distances.fold(f64::INFINITY, f64::min)
+        };
+        let corner = corners.into_iter().max_by(|a, b| apart(a).total_cmp(&apart(b))).expect("four corners");
+        player.click_sheet(corner.x, corner.y);
+        let Aligning::Half { first, .. } = aligning(&player) else { panic!("a new line: {:?}", player.action()) };
+        assert!(matches!(first, align::Said::Through(_)), "{:?}: the corner is the first action", player.device);
+    }
+}

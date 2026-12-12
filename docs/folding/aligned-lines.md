@@ -171,7 +171,7 @@ What the screen must show for each refusal, so that the player can act on it:
 | A pair that `Alignments::new` refuses | Nothing: `readings` leaves it out, so the tool never offers it. |
 | `Parallel` | The two segments, marked, with "these lines are parallel". |
 | `Dependent` | The features that lie on each other in the packet, marked. |
-| `NoLine` | The features of the pair, marked, with "no fold meets both". |
+| `NoLine` | The features of the pair, marked, with "no fold fits both picks". |
 | `NoneNear { nearest }` | After an edit of an earlier step: the step list offers "Choose the line again", which shows the paper before the step, the lines of the pair, and the stored landing and `nearest` marked. |
 | `TwoNear` | The same, with the two lines drawn, so that the player can choose one. |
 

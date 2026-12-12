@@ -5,6 +5,7 @@
 
 use egui::{Rect, Ui};
 
+use crate::fold_stage::align::Aligning;
 use crate::fold_stage::move_list;
 use crate::fold_stage::propose::{Choice, Draft, FlapPick, Kind, Move, Offered, Pick, Proposal};
 use crate::fold_stage::tools::{self, Glyph, Pressed, Rows, Tool};
@@ -265,7 +266,7 @@ fn line_row(
                 "fold-cancel",
                 text::CANCEL,
                 Glyph::Cancel,
-                on(line.is_some(), FreeLook::Plain),
+                on(line.is_some() || choosing_a_line(state), FreeLook::Plain),
                 text::CANCEL_TIP,
                 false,
             ),
@@ -294,6 +295,13 @@ fn line_row(
             Some(Does::Act(Act::Nearest)),
         ),
     ]
+}
+
+/// The lines of a pair of "Align" show for the player to take one (D112):
+/// the line's row shows, with "Cancel" alone on, where it will stay when a
+/// line is taken.
+fn choosing_a_line(state: &FoldState) -> bool {
+    matches!(state.action, Action::Aligning(Aligning::Choosing(_)))
 }
 
 /// The form of the top row in the view of `frame`: every tool if they fit.
@@ -334,7 +342,7 @@ pub(super) fn tool_row(
         note: text::tool_action(state.tool, state.kind),
         notes: &notes,
         line: below.iter().map(|(tool, _)| tool.clone()).collect(),
-        waits: waiting.is_some(),
+        waits: waiting.is_some() || choosing_a_line(state),
         open: open.map(|menu| menu.opener()),
         below: line.map_or(0.0, |line| room_below(ui, line.draft, frame.view.rect.width())),
     };

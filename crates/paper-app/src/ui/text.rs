@@ -321,11 +321,11 @@ pub fn fold_error(error: &FoldError) -> &'static str {
 /// where it did can be chosen again from the step list.
 pub fn unaligned(why: Unaligned) -> &'static str {
     match why {
-        Unaligned::Parallel => "These two lines are parallel, so no fold meets both. Choose another line.",
+        Unaligned::Parallel => "These two lines are parallel, so no fold fits both. Choose another line.",
         Unaligned::Dependent => {
             "The marked points and lines lie on each other here, so they fix no line. Choose another."
         }
-        Unaligned::NoLine => "No fold meets both of these. Choose another point or line.",
+        Unaligned::NoLine => "No fold fits both picks. Choose another point or line.",
         Unaligned::NoneNear { .. } => "This line no longer lands where it did. Choose it again, or delete it.",
         Unaligned::TwoNear => "Two lines land where this one did. Choose one again, or delete it.",
     }

@@ -419,6 +419,8 @@ The page sets `interactive-widget=resizes-visual` in its viewport: an on-screen 
 
 **Decision.** (Added 2026-12-12, round "fold tools": every fold the engine has gets a way on the screen, rows 97 and 98 of the requests.) A fold line has two freedoms. The tool "Align" takes them one action at a time, each action one alignment of [D108](../folding/aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each):
 
+The note under the tools says it in one line: "Pick twice: a point the fold passes through, a line it crosses square, or drag a point onto a line."
+
 - click a point: the fold goes through it;
 - click an edge or a crease: the fold crosses it at a right angle and lays it onto itself;
 - drag a point onto an edge or a crease, or an edge or a crease onto a point: what is dragged moves and lands on the other.
@@ -426,16 +428,16 @@ The page sets `interactive-widget=resizes-visual` in its viewport: an on-screen 
 Two actions fix the line. The pair comes from the engine: of the `readings` of the points and lines the two actions picked, the one whose two alignments are what the actions said. Two actions that give no reading are a pair the engine's type refuses (two points on the fold, two lines each onto itself, one point or line in both); the screen never builds such a pair. The second action then starts over as the first, and the hint says what it fixed. Two points on the fold are the tool "Two points".
 
 - **After the first action** the feature it took is marked in `marker` yellow, and the hint line says what is fixed and what may follow, naming only the actions that pair with it: "The fold goes through this point. One more: click an edge or a crease, or drag a point onto one."
-- **After the second action** `candidate_lines` gives the lines of the pair, at most three. Each is drawn in pencil. The one nearest the pointer is the strong one: it is drawn as a fold line with its ghost, the preview every waiting line has (`propose`). A click or Enter takes it; the key 4 makes the next one strong. A finger has no hover, so a tap makes the line nearest it strong, and a tap on the strong one takes it. One line, such as every line of O4 and O7, waits at once. A pair with a point or line that is dragged (O5, O6, O7) names the feature that moves, so its candidates are taken as the engine gives them: the dragged part of the paper moves, also where it is the larger part. Only O4, a point on the fold and a line onto itself, says nothing about which side moves: the engine gives the two sides of its line as two candidates, and the screen takes the one with the smaller side moving, as for "Two points".
+- **After the second action** `candidate_lines` gives the lines of the pair, at most three. Each is drawn in pencil. The one nearest the pointer is the strong one: it is drawn as a fold line with its ghost, the preview every waiting line has (`propose`). A click or Enter takes it; the key 4 makes the next one strong. A finger has no hover, so a tap makes the line nearest it strong, and a tap on the strong one takes it. The hint says "2 lines fit both picks. Click the one you want, or press 4 for the next and Enter." (on a touch screen: "Tap one to make it bold, then tap it again to take it."). While the lines show, the line's row is there with "Cancel" alone on, where it stays when a line is taken, so nothing moves under the pointer (D92); "Cancel" and Escape leave the choice, and a press on a point or a line away from the lines starts a new line, as it does while a line waits. One line, such as every line of O4 and O7, waits at once. A pair with a point or line that is dragged (O5, O6, O7) names the feature that moves, so its candidates are taken as the engine gives them: the dragged part of the paper moves, also where it is the larger part. Only O4, a point on the fold and a line onto itself, says nothing about which side moves: the engine gives the two sides of its line as two candidates, and the screen takes the one with the smaller side moving, as for "Two points".
 - **A line taken waits like any other.** Valley, Mountain and Crease, "Other side", "Flaps", "Mirror", the list of moves, "Fold", Enter and Escape act on it. "Other side" makes the other feature move (for O4, the other end of the line laid onto itself stays). The step stores `LineSpec::Aligned { pair, lands }` from the candidate taken.
 - **On layers.** Where layers lie on each other, the feature that moves is named on the paper that moves and the others on paper that stays, as "Point to point" does (`propose::on_the_paper_that_moves`); the landing is taken again from the engine for the pair so named.
 - **Refusals** show marks on the paper and one sentence, as the table "What the fold screen calls" in [aligned lines](../folding/aligned-lines.md#what-the-fold-screen-calls) asks:
 
 | Refusal | Marks | Sentence |
 |---|---|---|
-| `Parallel` | the two lines, red | "These two lines are parallel, so no fold meets both. Choose another line." |
+| `Parallel` | the two lines, red | "These two lines are parallel, so no fold fits both. Choose another line." |
 | `Dependent` | the points and lines of the pair, red | "The marked points and lines lie on each other here, so they fix no line. Choose another." |
-| `NoLine`, or no candidate | the points and lines of the pair, red | "No fold meets both of these. Choose another point or line." |
+| `NoLine`, or no candidate | the points and lines of the pair, red | "No fold fits both picks. Choose another point or line." |
 | `NoneNear`, after an edit of an earlier step | the step list says why and offers "Choose the line again": it shows the paper before the step, the lines of the pair, and the stored landing and the nearest landing marked | "This line no longer lands where it did. Choose it again, or delete it." |
 | `TwoNear`, after an edit | the same; the two lines drawn | "Two lines land where this one did. Choose one again, or delete it." |
 | the mirror image refused as `Unaligned` | the line, red | "The mirror image of this line finds no fold: this fold moves the paper it is built on. Switch Mirror off to fold one side only." |
@@ -744,9 +746,9 @@ How the code does it: [The Throw step](../../crates/paper-app/README.md#the-thro
 | `NoSpine`, `HeldShut` | "The marked flap holds the tip shut. Unfold it first." |
 | `NoSpine`, `LooseLayer` | "The marked layer lies loose inside the tip, and nothing says which side it goes with. Choose another line." |
 | `NoSpine`, `SideNotHeld` | "The marked part of the tip hangs on no paper beyond the line, so nothing turns it. Choose another line." |
-| `Unaligned`, `Parallel` | "These two lines are parallel, so no fold meets both. Choose another line." (D112) |
+| `Unaligned`, `Parallel` | "These two lines are parallel, so no fold fits both. Choose another line." (D112) |
 | `Unaligned`, `Dependent` | "The marked points and lines lie on each other here, so they fix no line. Choose another." |
-| `Unaligned`, `NoLine` | "No fold meets both of these. Choose another point or line." |
+| `Unaligned`, `NoLine` | "No fold fits both picks. Choose another point or line." |
 | `Unaligned`, `NoneNear` | "This line no longer lands where it did. Choose it again, or delete it." |
 | `Unaligned`, `TwoNear` | "Two lines land where this one did. Choose one again, or delete it." |
 

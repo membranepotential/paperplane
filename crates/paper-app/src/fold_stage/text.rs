@@ -413,7 +413,7 @@ pub fn tool_tip(tool: FoldTool) -> &'static str {
         FoldTool::EdgeToEdge => "The fold lays one edge onto another edge or crease. Key: 2.",
         FoldTool::TwoPoints => "The fold runs through two points. Key: 3.",
         FoldTool::Align => {
-            "The fold meets two things you choose: it runs through a point, crosses a line square, or lays a point onto a line. Click or drag twice. Key: 4."
+            "Two picks fix the fold. Click a point: the fold passes through it. Click a line: the fold crosses it square. Drag a point onto a line, or a line onto a point: what you drag moves onto the other. Key: 4."
         }
         FoldTool::Free => {
             "The fold runs along a line you draw. It snaps to points, and to square with an edge. Hold Alt for a free hand. Key: 5."
@@ -452,7 +452,9 @@ pub fn tool_action(tool: FoldTool, kind: Kind) -> &'static str {
         (FoldTool::TwoPoints, true) => "Pick two points: the crease runs through both.",
         (FoldTool::Free, false) => "Draw a line across the paper: the fold runs along it.",
         (FoldTool::Free, true) => "Draw a line across the paper: the crease runs along it.",
-        (FoldTool::Align, _) => "Twice: pick a point or a line, or drag a point onto a line. The fold meets both.",
+        (FoldTool::Align, _) => {
+            "Pick twice: a point the fold passes through, a line it crosses square, or drag a point onto a line."
+        }
     }
 }
 
@@ -530,9 +532,9 @@ pub fn align_half(first: &Said, touch: bool) -> String {
 /// While the lines of a pair wait for the player to take one (D112).
 pub fn align_choose(lines: usize, touch: bool) -> String {
     if touch {
-        format!("{lines} lines meet both. Tap one to see it, then tap it again to take it.")
+        format!("{lines} lines fit both picks. Tap one to make it bold, then tap it again to take it.")
     } else {
-        format!("{lines} lines meet both. Click the one shown to take it, or press 4 for the next.")
+        format!("{lines} lines fit both picks. Click the one you want, or press 4 for the next and Enter.")
     }
 }
 
@@ -540,8 +542,8 @@ pub fn align_choose(lines: usize, touch: bool) -> String {
 pub fn align_again(lines: usize, touch: bool) -> String {
     match (lines, touch) {
         (1, _) => format!("{} the line to take it for this step.", press(touch)),
-        (_, true) => format!("{lines} lines: tap one to see it, then tap it again to take it for this step."),
-        (_, false) => format!("{lines} lines: click the one shown to take it for this step, or press 4 for the next."),
+        (_, true) => format!("{lines} lines fit: tap one to make it bold, then tap it again to take it for this step."),
+        (_, false) => format!("{lines} lines fit: click the one you want for this step, or press 4 and Enter."),
     }
 }
 
