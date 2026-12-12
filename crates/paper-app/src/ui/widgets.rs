@@ -34,7 +34,9 @@ mod surfaces;
 mod values;
 
 pub use base::{metrics, set_metrics};
-pub use buttons::{Icon, icon_button, main_button, menu_button, primary_button, secondary_button, toggle, tool_button};
+pub use buttons::{
+    Icon, icon_button, main_button, menu_button, primary_button, secondary_button, toggle, toggle_width, tool_button,
+};
 pub use dialogs::{
     Answer, NameQuestion, Named, NoticeAnswer, NoticeText, Replies, Reply, confirm_dialog, info_dialog, name_dialog,
     notice, notice_height, question_dialog,

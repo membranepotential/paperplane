@@ -431,7 +431,10 @@ fn turn_the_view(player: &mut Player, finger: bool) {
 fn the_tools_and_the_timeline_stand_at_the_same_places_in_every_phase() {
     for (name, mut player) in windows() {
         player.state().mode = ThrowMode::Exact;
-        player.app.advance(FRAME);
+        // With the exact values "Throw" joins a phone's row, and where the
+        // row has no more room the tools of the view go onto the view: a new
+        // egui area, which shows from its second frame.
+        player.settle();
         let rect = |player: &Player, id: &str| player.app.control(id).map(|control| control.rect);
         let on = |player: &Player, id: &str| player.app.control(id).is_some_and(|control| control.enabled);
         let places = |player: &Player| {
@@ -548,7 +551,8 @@ fn the_switch_paper_bends_moves_no_control() {
 /// of D92.
 #[test]
 fn every_tool_of_a_phone_is_in_sight() {
-    for (name, mut player) in windows().into_iter().filter(|(name, _)| name.contains("phone")) {
+    let phones = windows().into_iter().filter(|(name, _)| name.contains("phone") || name.ends_with("for a finger"));
+    for (name, mut player) in phones {
         let software = Graphics { api: Api::OpenGl, adapter: "llvmpipe".to_owned(), software: true };
         player.app.core_mut().set_graphics(software);
         player.state().mode = ThrowMode::Exact;

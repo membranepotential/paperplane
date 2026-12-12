@@ -222,16 +222,21 @@ fn throw_panel(
 ) -> Option<Command> {
     // The switch "Paper bends" takes no row of its own: under it, the speed
     // and the balance stay in sight without scrolling. It stands at the
-    // right of the title, or beside "Set the throw by numbers" in the sheet of a phone,
-    // which has no title and room for both.
+    // right of the title, or beside "Set the throw by numbers" in the sheet
+    // of a phone, which has no title. A sheet too narrow for both, such as
+    // one 296 points wide, says "By numbers": in the Throw tab, under its
+    // name, that names what the numbers set.
     let mut exact = state.mode == ThrowMode::Exact;
     let mut bends = state.paper == Paper::Bending;
     let bends_switch = |ui: &mut Ui, bends: &mut bool| {
         widgets::toggle(ui, TestId::new("throw-bends"), text::PAPER_BENDS, bends).on_hover_text(text::PAPER_BENDS_NOTE);
     };
     if narrow {
+        let gap = theme::SPACE_3 + ui.spacing().item_spacing.x;
+        let both = widgets::toggle_width(ui, text::EXACT) + gap + widgets::toggle_width(ui, text::PAPER_BENDS);
+        let words = if both <= ui.available_width() { text::EXACT } else { text::EXACT_SHORT };
         ui.horizontal_wrapped(|ui| {
-            widgets::toggle(ui, TestId::new("throw-exact"), text::EXACT, &mut exact);
+            widgets::toggle(ui, TestId::new("throw-exact"), words, &mut exact);
             ui.add_space(theme::SPACE_3);
             bends_switch(ui, &mut bends);
         });

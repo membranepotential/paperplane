@@ -65,11 +65,17 @@ pub fn icon_button(ui: &mut Ui, id: TestId, icon: Icon, name: &str, enabled: boo
     response
 }
 
+/// The width of a [`toggle`] with `label`.
+pub fn toggle_width(ui: &Ui, label: &str) -> f32 {
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(theme::TEXT_BODY), theme::INK);
+    galley.size().x + theme::SPACE_2 + theme::SWITCH.x
+}
+
 /// A switch with its label, such as "Force arrows". A click flips `on`.
 pub fn toggle(ui: &mut Ui, id: TestId, label: &str, on: &mut bool) -> Response {
     let height = metrics(ui).control_height;
     let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(theme::TEXT_BODY), theme::INK);
-    let size = Vec2::new(galley.size().x + theme::SPACE_2 + theme::SWITCH.x, height);
+    let size = Vec2::new(toggle_width(ui, label), height);
     let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
     if response.clicked() {
         *on = !*on;

@@ -11,13 +11,14 @@ use crate::throw_stage::phase::Phase;
 use crate::throw_stage::session::Look;
 use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{SWAP_GUARD, ThrowState};
+use crate::ui::room::FOR_A_FINGER;
 
 /// The windows of these tests: their size in points, and whether a finger
 /// presses in them.
 const WINDOWS: [(&str, [f32; 2], bool); 4] = [
     ("desktop 1280×800", [1280.0, 800.0], false),
     ("phone 390×844", [390.0, 844.0], true),
-    ("phone 320×568", [320.0, 568.0], true),
+    ("the smallest phone upright (D111)", [FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y], true),
     ("phone 844×390", [844.0, 390.0], true),
 ];
 

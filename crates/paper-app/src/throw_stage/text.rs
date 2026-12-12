@@ -26,6 +26,8 @@ pub const BALANCE: &str = "Balance";
 /// The switch between aim and hold and setting the throw by numbers. Not
 /// "Exact values": it did not say what the values are of (request 85).
 pub const EXACT: &str = "Set the throw by numbers";
+/// [`EXACT`] in a sheet too narrow for it and "Paper bends" in one row.
+pub const EXACT_SHORT: &str = "By numbers";
 pub const SPEED: &str = "Speed";
 pub const ANGLE: &str = "Angle";
 pub const DIRECTION: &str = "Direction";
