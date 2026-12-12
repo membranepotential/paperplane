@@ -18,6 +18,8 @@ Decision on this page:
 - [D91: The throw screen turns and zooms its own view, the right button in every phase](#d91-the-throw-screen-turns-and-zooms-its-own-view-the-right-button-in-every-phase)
 - [D92: Nothing moves under the pointer](#d92-nothing-moves-under-the-pointer)
 - [D111: Below the smallest size one message replaces the screens, and changes nothing](#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing)
+- [D112: One tool "Align" makes every other fold line from two alignments](#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments)
+- [D113: The squash fold is a move of the list, and a tip that opens at several folds asks which](#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which)
 
 Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52, D87).
 
@@ -412,6 +414,64 @@ The page sets `interactive-widget=resizes-visual` in its viewport: an on-screen 
 - Swapping the sides and insets to say whether a phone fits upright: neither the insets nor a browser's bars stay as they are when it turns.
 
 **Limits.** The message reads whole in a window of 200 by 150 points; in a lower one its first lines show. The sizes are measured on the fold screen in the states above, and the other screens are checked at the sizes, not between them; a new control in a row or a card can raise a size, and the tests above then fail. A session log of format 5 recorded on a screen that is now below the smallest size, such as 320 by 568 points, replays with the message from its first frame, and its replay differs from there on. Firefox on Android shrinking the canvas for its keyboard is from 2022 and not checked on a device since.
+
+## D112: One tool "Align" makes every other fold line from two alignments
+
+**Decision.** (Added 2026-12-12, round "fold tools": every fold the engine has gets a way on the screen, rows 97 and 98 of the requests.) A fold line has two freedoms. The tool "Align" takes them one action at a time, each action one alignment of [D108](../folding/aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each):
+
+- click a point: the fold goes through it;
+- click an edge or a crease: the fold crosses it at a right angle and lays it onto itself;
+- drag a point onto an edge or a crease, or an edge or a crease onto a point: what is dragged moves and lands on the other.
+
+Two actions fix the line. The pair comes from the engine: of the `readings` of the points and lines the two actions picked, the one whose two alignments are what the actions said. Two actions that give no reading are a pair the engine's type refuses (two points on the fold, two lines each onto itself, one point or line in both); the screen never builds such a pair. The second action then starts over as the first, and the hint says what it fixed. Two points on the fold are the tool "Two points".
+
+- **After the first action** the feature it took is marked in `marker` yellow, and the hint line says what is fixed and what may follow, naming only the actions that pair with it: "The fold goes through this point. One more: click an edge or a crease, or drag a point onto one."
+- **After the second action** `candidate_lines` gives the lines of the pair, at most three. Each is drawn in pencil. The one nearest the pointer is the strong one: it is drawn as a fold line with its ghost, the preview every waiting line has (`propose`). A click or Enter takes it; the key 4 makes the next one strong. A finger has no hover, so a tap makes the line nearest it strong, and a tap on the strong one takes it. One line, such as every line of O4 and O7, waits at once; the two sides of one line are one candidate, with the smaller side moving, as for "Two points".
+- **A line taken waits like any other.** Valley, Mountain and Crease, "Other side", "Flaps", "Mirror", the list of moves, "Fold", Enter and Escape act on it. "Other side" makes the other feature move (for O4, the other end of the line laid onto itself stays). The step stores `LineSpec::Aligned { pair, lands }` from the candidate taken.
+- **On layers.** Where layers lie on each other, the feature that moves is named on the paper that moves and the others on paper that stays, as "Point to point" does (`propose::on_the_paper_that_moves`); the landing is taken again from the engine for the pair so named.
+- **Refusals** show marks on the paper and one sentence, as the table "What the fold screen calls" in [aligned lines](../folding/aligned-lines.md#what-the-fold-screen-calls) asks:
+
+| Refusal | Marks | Sentence |
+|---|---|---|
+| `Parallel` | the two lines, red | "These two lines are parallel, so no fold meets both. Choose another line." |
+| `Dependent` | the points and lines of the pair, red | "The marked points and lines lie on each other here, so they fix no line. Choose another." |
+| `NoLine`, or no candidate | the points and lines of the pair, red | "No fold meets both of these. Choose another point or line." |
+| `NoneNear`, after an edit of an earlier step | the step list says why and offers "Choose the line again": it shows the paper before the step, the lines of the pair, and the stored landing and the nearest landing marked | "This line no longer lands where it did. Choose it again, or delete it." |
+| `TwoNear`, after an edit | the same; the two lines drawn | "Two lines land where this one did. Choose one again, or delete it." |
+| the mirror image refused as `Unaligned` | the line, red | "The mirror image of this line finds no fold: this fold moves the paper it is built on. Switch Mirror off to fold one side only." |
+
+A line chosen again replaces only the landing of its step: the later steps stay.
+
+**The advanced tools.** "Align" and "Free" stand behind one button, "Advanced", after the three basic tools; it opens a small list of the two. While one of them is in force the button is chosen and shows its name and icon. The keys: 1 "Point to point", 2 "Edge to edge", 3 "Two points", 4 "Align", 5 "Free" (Free had 4). A key chooses its tool with the list closed, and the button then shows that tool in force. Where the tools do not fit side by side, as on a phone, the list of the tool button holds all five, the advanced two last.
+
+**Keys on the buttons.** With a mouse every button of the top row that has a key shows it small in its upper right corner: 1, 2, 3, the key of the advanced tool in force, V, M, C and T. Where the tools and kinds are lists, their buttons show the key of what is in force. A touch screen shows no keys.
+
+**Why.** One tool covers the four constructions the engine has (O4 to O7) without asking the player to know them: each action says one thing about the line, in the words of the paper ("through this point", "this edge onto itself", "this corner onto that edge"). Asking `readings` and `candidate_lines` keeps the engine the one source of what a pair is and where its lines lie. The drag says which feature moves, so the screen never has to ask. "Free" goes behind the same button because it, too, is for a player who knows the paper: the three basic tools fold every plane of the gallery. A key that opened the list would hold the line and the keys while it is open (D88), so the first click on the paper would only close it.
+
+**Rejected.**
+
+- A tool per axiom: four more buttons, each needing its axiom explained.
+- A second row of tools that opens under the top row: it moves the note and the line's row (D88), or costs height at the smallest sizes of [D111](#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing).
+- Opening the list of advanced tools on a key: see Why.
+- A hint after one point that offers a second point: two points on the fold are a pair the engine's type refuses.
+
+**Limits.** "Align" takes no point at a measure along an edge: there a click means the edge. So the measure card shows no field for an aligned line. The candidates are worked out once, when the second action ends; the strong one costs one more answer of the engine, kept while it stays strong. Pressing 4 while the candidates show makes the next one strong; it does not choose "Align" anew. A refused pair is marked by its points and lines, not by the place where the engine gave up: `Unaligned` names none.
+
+## D113: The squash fold is a move of the list, and a tip that opens at several folds asks which
+
+**Decision.** (Added 2026-12-12, round "fold tools".)
+
+1. **The squash** is the fifth entry of "What the line does": "Squash", with "The flap opens and is pressed flat on this line." The line that waits is the hinge. Valley lays the upper side of the opened flap over the hinge, Mountain the lower side ([D109](../folding/fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)). The list asks the engine (`squash`) as it asks about the other moves, and greys the entry out with the engine's reason. The preview is what `squash` returns: the ghost of both steps. Taking it adds both steps of `SquashFold` as one edit, so one undo takes both back (the history already holds a mirrored pair as one entry). With "Mirror" on, each step is followed by its mirror image (the reverse fold, its image, the fold, its image), and the step list reads "Inside reverse folds, both sides" and "Valley folds, both sides".
+2. **The button of the moves** is "Other folds", key T. "Tuck, reverse" is no longer true with the squash in the list; "Other folds" is shorter, so it fits every size of D111, and says what the list holds besides the plain fold.
+3. **Several spines.** Where a reverse fold or a squash is refused as `NoSpine` with `Several`, the line that waits is no dead end. Each spine the engine names is marked on the paper with a `marker` dot. The one under the pointer is previewed, and the arrow keys left and right make the next one the previewed one (they do not walk while a line waits). A click on the previewed one, or Enter, folds with `spine: Some(spine)`; a tap on another previews it. A spine the engine refuses shows the engine's reason at its place, as any refused line does. The step stores the spine chosen. The words: "This tip can open at more than one of its folds: the yellow dots mark them. Point at one to see it, then click it." ("Tap one" on a touch screen.)
+4. **The other reasons of `NoSpine`** (`NoFold`, `HeldShut`, `LooseLayer`, `SideNotHeld`) keep their sentences. Each sentence that says "marked" has its mark at the place the engine names, on a desktop and a phone.
+5. **The step list** shows a squash as its two rows. No mark joins them: that would need the program to know that the two steps belong together, which is the engine's to say (`paper-fold`).
+
+**Why.** The engine makes the squash from a hinge line (D109), and the line that waits is that hinge, so the squash is one more thing a line does (D56), not a tool. Which spine opens is a choice only the player can make: the engine cannot know which fold the player means to open, and naming the spines on the paper turns the refusal into the question.
+
+**Rejected.** A squash tool that asks for the hinge after a flap: the line that waits already is a hinge, and the list already asks the engine per line. Offering the spines in the list of moves: a spine is a place on the paper, and two spines can lie at one place of the packet, so only the preview shows which is meant. The tool key for the spines: it chooses a tool, which drops the line.
+
+**Limits.** What the player loses with a squash as two rows: the list does not say "squash"; deleting the second row leaves the flap opened; making one row the other way turns that step alone, which the engine usually refuses; the Shape step gives neither step a slider ([D109](../folding/fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)). Two spines at one place of the packet are one dot: the arrow keys reach both, the pointer only the first. A squash with "Mirror" on asks the engine for the partner of each step; if one partner is refused, the whole squash is refused.
 
 ## The three steps
 
