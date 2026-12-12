@@ -1,0 +1,265 @@
+// The Zero Fighter: Takuo Toda's time-aloft glider of the 29.2 s record of
+// 2010, folded from A5.
+// Paper: A5, 80 g/m², portrait, the face down. Toda names A5, "slightly
+// smaller"; the weight of the paper is our choice.
+// Source: Takuo Toda and Andrew Dewar, "Out of This World Paper Airplanes
+// Kit" (Tuttle, 2018), "The Zero Fighter", twelve numbered steps with
+// pictures. The steps below are in our words; docs/folding/zero-fighter.md
+// lists them as clicks of the fold screen, docs/research/15-books.md what
+// was read from the pictures.
+//
+// Lines 1 to 6 follow from the book's words and its brackets. Two lengths
+// are read from the pictures, which give no numbers:
+// - Line 7 starts on the keel 12 mm above the nose. The picture sets it by
+//   brackets: half the length of the tip folded down on line 6, 11.8 mm on
+//   A5. We take the whole millimetre, which the fold screen measures; the
+//   reading is good to about ±1 mm.
+// - Line 11 meets the keel 12 mm below the tail, twice the depth of the
+//   keel, as the brackets of picture 11 show (good to about ±2 mm).
+// Everything after line 7 follows from it. Line 8 runs through the middle
+// of the nose edge below line 7 (the tick in picture 8), parallel to the
+// keel; after the squash it is the diagonal of the diamond. Line 10, the
+// wing fold, is line 8 over the whole plane: picture 10 draws it along the
+// edge of the nose lock. So the keel is 6 mm deep, half of the diamond; in
+// the picture it measures 6.5 to 6.9 mm on A5. The fins of line 12 are
+// 6 mm wide, "the same width as the fuselage" (the book's words).
+// Step 9.2 ("lift open the pockets while you fold the free flap over to the
+// right on line 8") is our reading: a tuck of the diamond's top flap along
+// line 8. It is the one move along line 8 after which the wings fold on
+// line 10; without it the lock holds paper of both halves across line 10.
+//
+// Guide creases: the book pinches the middle of the sheet and the halving
+// marks of step 2 with short creases; here they are whole guide creases
+// (steps 3 and 4).
+//
+// Paper coordinates in metres: x along the 148 mm width, y along the
+// 210 mm height. The nose is at the bottom edge.
+(
+    paper: (
+        size: (width: 0.148, height: 0.21),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the centre line, through the middles of the bottom and
+        // the top edge.
+        Crease(Through(((0.074, 0.0)), ((0.074, 0.21)))),
+        // 1, 2 (book step 1): Fold the bottom corners to the centre line:
+        // the bottom edge onto the centre line on each side.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.0)), ((0.074, 0.0))),
+                target: (((0.074, 0.0)), ((0.074, 0.21))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.148, 0.0)), ((0.074, 0.0))),
+                target: (((0.074, 0.0)), ((0.074, 0.21))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3 (book step 2, first red arrow): Crease the middle of the sheet:
+        // the middle of the top edge onto the nose point, at y = 0.105.
+        Crease(PointOnto(moving: ((0.074, 0.21)), target: ((0.074, 0.0)))),
+        // 4 (second red arrow): Crease halfway between that crease and the
+        // top edge of the corner flaps (y = 0.074): through the middles of
+        // the side edges between the two, at y = 0.0895.
+        Crease(Through(((0.0, 0.0895)), ((0.148, 0.0895)))),
+        // 5 (line 2): Fold the bottom part up halfway between the corner
+        // flaps and the crease of step 4, a quarter of the way from the
+        // flaps to the middle: through the middles of the side edges, at
+        // y = 0.08175. The nose point now points up, at y = 0.1635.
+        Fold(
+            line: Through(((0.148, 0.08175)), ((0.0, 0.08175))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 6, 7 (lines 3): Crease the bottom edge onto the centre line on
+        // each side. The creases meet the side edges at y = 0.15575.
+        Crease(EdgeOnto(
+            moving: (((0.0, 0.08175)), ((0.074, 0.08175))),
+            target: (((0.074, 0.08175)), ((0.074, 0.105))),
+        )),
+        Crease(EdgeOnto(
+            moving: (((0.148, 0.08175)), ((0.074, 0.08175))),
+            target: (((0.074, 0.08175)), ((0.074, 0.105))),
+        )),
+        // 8, 9 (lines 4): Crease the bottom edge onto the crease of line 3
+        // on each side. The creases run at 22.5° to the bottom edge and meet
+        // the side edges at y = 0.08175 + 0.074 tan 22.5° = 0.112402218.
+        Crease(EdgeOnto(
+            moving: (((0.0, 0.08175)), ((0.074, 0.08175))),
+            target: (((0.074, 0.08175)), ((0.0, 0.15575))),
+        )),
+        Crease(EdgeOnto(
+            moving: (((0.148, 0.08175)), ((0.074, 0.08175))),
+            target: (((0.074, 0.08175)), ((0.148, 0.15575))),
+        )),
+        // 10, 11 (lines 5): Fold each bottom corner in on the line through
+        // the end of line 3 on the side edge, so that the corner just
+        // touches line 4 (Align: a point on the fold, a point onto a line).
+        Fold(
+            line: Aligned(
+                pair: (
+                    OnFold(((0.0, 0.15575))),
+                    PointOntoLine(point: ((0.0, 0.08175)), line: (((0.0, 0.112402218)), ((0.074, 0.08175)))),
+                ),
+                lands: ((0.042163897, 0.094937125)),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Aligned(
+                pair: (
+                    OnFold(((0.148, 0.15575))),
+                    PointOntoLine(point: ((0.148, 0.08175)), line: (((0.074, 0.08175)), ((0.148, 0.112402218)))),
+                ),
+                lands: ((0.105836103, 0.094937125)),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 12, 13 (book step 5): Refold the lines 3.
+        Fold(
+            line: Through(((0.074, 0.08175)), ((0.0, 0.15575))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.148, 0.15575)), ((0.074, 0.08175))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 14 (line 6): Fold the loose tip down, the second flap from the
+        // top, on the line through the two places where the folded edges of
+        // lines 5 cross the edges of the tip (where line 5 crosses line 1
+        // on the sheet), at y = 0.139966 on the packet.
+        Fold(
+            line: Through(((0.015783756, 0.058216244)), ((0.132216244, 0.058216244))),
+            direction: Valley,
+            flaps: Only([1]),
+        ),
+        // 15 (book step 7): Fold the plane in half away from you, the right
+        // half behind.
+        Fold(
+            line: Through(((0.074, 0.21)), ((0.074, 0.08175))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 16 (line 7): Crease across the nose at a right angle to the keel,
+        // 12 mm above the nose: through the point of the keel 12 mm from
+        // the nose and the point of the nose edge 12 mm × √2 = 16.97 mm
+        // from the nose (the edge runs at 45°).
+        Crease(Through(((0.074, 0.09375)), ((0.062, 0.09375)))),
+        // 17 (line 8): Crease through the middle of the nose edge below
+        // line 7, at a right angle to line 7: parallel to the keel, 6 mm
+        // from it (Align: the middle on the fold, line 7 onto itself).
+        Crease(Aligned(
+            pair: (OnFold(((0.068, 0.08775))), LineOntoItself((((0.062, 0.09375)), ((0.074, 0.09375))))),
+            lands: ((0.074, 0.09375)),
+        )),
+        // 18, 19 (book step 9.1): Squash the nose on line 7 with the keel
+        // as its spine: the nose opens into a diamond of 12 mm on line 7.
+        // The fold screen makes both steps from the hinge, line 7: an
+        // inside reverse fold on the line halfway between keel and hinge,
+        // then the upper side laid over the hinge.
+        Reverse(
+            line: Free(point: (0.074, 0.09375), direction: 225.0),
+            way: Inside,
+            flaps: All,
+            spine: Some(((0.074, 0.08775))),
+        ),
+        Fold(
+            line: Through(((0.074, 0.09375)), ((0.062, 0.09375))),
+            direction: Valley,
+            flaps: Only([0, 1, 2]),
+        ),
+        // 20 (step 9.2): Fold the free flap of the diamond over to the
+        // right on line 8 and into the pockets: a tuck along the diagonal of
+        // the diamond that runs parallel to the keel, from its bottom corner
+        // to its top corner.
+        Tuck(
+            line: Through(((0.08, 0.08775)), ((0.068, 0.08775))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 21 (step 9.3): Fold the bottom half of the lock to the back, on
+        // line 7.
+        Fold(
+            line: Through(((0.074, 0.09375)), ((0.062, 0.09375))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 22 (line 10): Crease the wing fold: line 8 drawn over the whole
+        // plane, through the top corner of the lock at a right angle to
+        // line 7 (Align).
+        Crease(Aligned(
+            pair: (OnFold(((0.068, 0.08775))), LineOntoItself((((0.062, 0.09375)), ((0.074, 0.09375))))),
+            lands: ((0.074, 0.09375)),
+        )),
+        // 23, 24 (line 11): Crease the rudder from the end of line 10 on
+        // the tail to the keel 12 mm below the tail, then reverse it inside
+        // the keel. Its tip opens at the keel only, so the step names no
+        // spine.
+        Crease(Through(((0.068, 0.21)), ((0.074, 0.198)))),
+        Reverse(
+            line: Through(((0.068, 0.21)), ((0.074, 0.198))),
+            way: Inside,
+            flaps: All,
+        ),
+        // 25, 26 (book step 12): Refold the wings on line 10, through its
+        // two ends: the upper wing over the keel, the lower one behind. The
+        // tip of the rudder sticks 3.6 mm out of the keel past line 10 and
+        // goes with the lower wing.
+        Fold(
+            line: Through(((0.068, 0.08775)), ((0.068, 0.21))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        Fold(
+            line: Through(((0.068, 0.08775)), ((0.068, 0.21))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 27, 28 (lines 12): Fold the wing tip fins, 6 mm in from the tip
+        // edge of each wing and parallel to it: through the point of the
+        // trailing edge 6 mm from the tip corner and the point of the
+        // leading edge 6 mm × √2 = 8.49 mm from it (the edge runs at 45°).
+        // The upper wing's fin first; the same line then folds the lower
+        // wing's fin behind, since the upper fin now lies on the other side
+        // of the line.
+        Fold(
+            line: Through(((0.006, 0.21)), ((0.006, 0.14975))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        Fold(
+            line: Through(((0.006, 0.21)), ((0.006, 0.14975))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // "Straighten out the wings": both wings level (90°), the fins
+        // straight up (90°).
+        hinges: [
+            (step: 25, angle: 90.0),
+            (step: 26, angle: 90.0),
+            (step: 27, angle: 90.0),
+            (step: 28, angle: 90.0),
+        ],
+        bends: [],
+        // The axis runs along the wing fold toward the nose. The keel lies
+        // left of it on the packet and hangs below the wings, so up points
+        // to the right.
+        orientation: (
+            axis: Through(((0.068, 0.21)), ((0.068, 0.08775))),
+            up: RightOfAxis,
+        ),
+    ),
+)

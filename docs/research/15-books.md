@@ -229,6 +229,18 @@ Source: "The Zero Fighter" (p. 48 in the book's own numbering; diagrams on the f
 
 The fold engine needs a squash fold (step 9) and a reverse fold (step 11). No tape, no cut beyond the A5 sheet.
 
+**Lines 6 to 12 read from the pictures** (2026-12-12, for the corpus program `crates/paper-fold/tests/corpus/zero_fighter.ron`; the pictures were looked at as images, the numbers are ours). Positions on the folded plane: the nose at the bottom, the keel at the right, after step 7.
+
+- **Line 6** runs through the two places where the folded edges of lines 5 cross the edges of the loose tip: 139.97 mm above the bottom edge of the sheet. The picture puts it at 140.2 mm (measured: the tip from 163.5 mm down to the line, 57 of 245 pixels per 100 mm).
+- **Line 7** starts on the keel above the nose at half the length of the tip folded down in step 6: two brackets halve that tip, a third bracket of the same length stands at the nose. The tip is 23.5 mm long, so line 7 starts 11.8 mm above the nose. It runs at a right angle to the keel to the nose edge. **Read from the picture:** the brackets transfer a length by eye; the program takes 12 mm.
+- **Line 8** starts at the tick on the nose edge below line 7, which lies at the middle of that edge between the nose and line 7. Step 9.2 folds the flap "over to the right" on it, so it runs parallel to the keel, 6 mm from it. **Read from the picture**, with one doubt: a line from the tick to the start of line 7 on the keel would also fit picture 8; that line is the one along which the squash of step 9.1 opens the nose, and nothing is folded on it after the squash.
+- **Step 9.2**, "lift open the pockets while you fold the free flap over to the right on line 8", is a tuck of the top flap of the diamond along line 8, the diagonal of the diamond that runs parallel to the keel. Of the single folds, tucks and reverse folds along the four sides and two diagonals of the diamond, only a fold or a tuck of that flap along line 8 lets the wings fold on line 10 afterwards. The picture after 9.2 also shows a corner at the lower right that the tuck does not make; 9.3 folds that half to the back, so the lock after 9.3 has the outline of picture 9.4.
+- **Line 10** runs along the edge of the nose lock (picture 10), which is line 8 over the whole plane. The keel is then 6 mm deep, half of the 12 mm diamond. Measured in the picture: 6.5 to 6.9 mm on A5 (35 of 375 pixels of the half width of 74 mm).
+- **Line 11** runs from the end of line 10 on the tail to the keel. Two brackets of the keel's depth stand beside it: it meets the keel twice the keel's depth below the tail, 12 mm. **Read from the picture**, good to about ±2 mm; picture 13 shows the cut-off tail at the same slant of 1 to 2.
+- **Lines 12** run 6 mm from the tip edge of each wing, parallel to it: "the same width as the fuselage", the book's words. Picture 14 draws them 6.3 mm wide (measured, A5).
+
+With these lines the corpus program folds all twelve steps, and the test `the_zero_fighter_has_the_shape_of_the_books_pictures` in `crates/paper-fold/tests/corpus.rs` checks the shape the pictures show (2026-12-12).
+
 ### The Sky King
 
 The kit does not contain the Sky King. Toda's diagrams and distances for it are still not read ([12](12-to-fetch.md), items 4 and 5).

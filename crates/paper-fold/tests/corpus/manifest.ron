@@ -393,4 +393,9 @@
         about: "A later fold opened flat, the strip under it stays pressed.",
         expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.53, 0.60)),
     ),
+    (
+        file: "tests/corpus/zero_fighter.ron",
+        about: "Toda's Zero Fighter on A5, all twelve steps of the book: nose lock by squash and tuck, reversed rudder, fins.",
+        expect: Builds(folds: 18, symmetric: true, centre_of_mass: (0.36, 0.42)),
+    ),
 ]
