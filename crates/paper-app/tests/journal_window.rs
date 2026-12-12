@@ -54,6 +54,11 @@ fn python_xlib() -> bool {
 /// program's exit status and its stderr.
 fn run_in_a_virtual_display(home: &Path, journal: &str) -> (std::process::ExitStatus, String) {
     // `search --sync` waits for the window to appear.
+    //
+    // `--auto-display` lets Xvfb take a free display itself. With
+    // `--auto-servernum`, two runs that start at the same moment (the check
+    // runs this test on Vulkan and on OpenGL side by side) can pick the same
+    // display, and one of them fails.
     let script = format!(
         r#""$0" --journal {journal} & app=$!
 window=$(xdotool search --sync --name '^Paperplane$' | head -n 1)
@@ -62,7 +67,7 @@ python3 -c "$1" "$window"
 wait "$app""#
     );
     let output = Command::new("timeout")
-        .args(["120", "xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x800x24", "sh", "-c"])
+        .args(["120", "xvfb-run", "--auto-display", "--server-args=-screen 0 1280x800x24", "sh", "-c"])
         .arg(script)
         .arg(env!("CARGO_BIN_EXE_paperplane"))
         .arg(CLOSE)
