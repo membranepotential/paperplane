@@ -235,10 +235,32 @@ What it needs, measured against `main`:
 
 ### What the owner does
 
-1. The experiments of [flight/measurements.md](flight/measurements.md): experiment 6 with the stiff board first, because it decides whether the thrown sheet's turn-over comes from bending.
-2. A test of the new builds: bundle 4 is on `main` ([TRY-IT.md](TRY-IT.md)); bundle 5 follows.
-3. For the corpus: throws of a Very Easy; an A4 sheet with its front edge folded over 0, 8, 11 and 14 times; a real Suzanne folded once.
-4. Decisions that are his: a rented machine for the flow simulation, if experiment E1 works in two dimensions; tape, a weight and cuts (step 6); a remote for the repository and hosting (step 7).
+The one list of what waits for the owner, written at the close of the session of 2026-12-12 ([request 158](REQUESTS.md)).
+
+**To test**
+
+1. The builds of the evening of 2026-12-12 (bundles 9 to 11): [TRY-IT.md](TRY-IT.md) items 7.4 (the fold tools), 7.6 (the bend on the shaped plane and six smaller points) and 7.7 (the Zero Fighter).
+
+**To measure or to make**
+
+2. Experiment 6 of [flight/measurements.md](flight/measurements.md): does a dropped flat sheet turn over? The flow simulation says yes in 4 of 5 runs, the owner's memory says no.
+3. Measurement 1 of [the corpus page](flight/corpus.md#what-the-owner-can-measure): the elevator's rise and the glide of a real Very Easy or Javelin ([request 128](REQUESTS.md)). It is the first measured flight of a plane the model has not seen.
+4. A free flight filmed from behind, for the sideways motion (weakness 134); it also decides whether the left-out term of weakness 133 comes back.
+5. Experiments 2 (the coin at place B) and 5 with a camera.
+6. A real Zero Fighter folded from the book, with a photo of the nose after step 9.2 and after step 9.3 (weakness 147).
+7. A real Suzanne folded once, to confirm the 57 mm of the wing fold; an A4 sheet with its front edge folded over 0, 8, 11 and 14 times.
+
+**To decide**
+
+8. The Rust update ([request 152](REQUESTS.md)): possible since 2026-12-12 17:00. After it, the first thing the next session does is one full `tools/check`.
+9. Whether anything is pushed. `main` is ahead of `origin/main` (5122dbc) by more than 350 commits; the CI workflow has never run. The reports in `.claude/reports/`, the library and `tools/flow-sim/out/` (3.2 GB) exist on the laptop only: whether the flow simulation's runs get a backup.
+10. Whether builders may start before the usage reset of Sunday 2026-12-13 12:00 ([request 156](REQUESTS.md)). First in line: the arrows for weight, lift and drag (D115).
+11. Whether a machine is rented again: the deciding runs of the flow simulation's repairs and the rest of the flight mutation run need one.
+12. Whether `PaperStiffness` takes the plate value (1.7 against 1.9·10⁻⁴ N·m).
+13. Where our own calculation scripts go: `library/scripts/` (291 files, 25 MB, none in git) moves to `tools/` by the rule of [request 149](REQUESTS.md); which of their outputs go into git.
+14. Whether the OpenGL part of `tools/check` may be limited to the tests that draw; it repeats 950 tests and is half of the check's time (a proposal of the main session, not started).
+15. Tape, a weight and cuts ([step 6](#step-6-more-folds)); hosting of the web build; the Steam paperwork.
+16. The storage bucket of the rented machine on AWS (about 0.29 USD a month, [request 157](REQUESTS.md)): kept unless the owner says otherwise.
 
 ### Models and usage
 
