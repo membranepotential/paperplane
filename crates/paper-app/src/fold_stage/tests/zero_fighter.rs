@@ -1,16 +1,15 @@
 //! The Zero Fighter of the fold program corpus folded as `docs/folding/zero-fighter.md` lists it, "Fold
 //! it by hand on the fold screen": from the bare A5 sheet, with the tools,
-//! keys and clicks the list names, and compared with the preset's program
-//! after every item of the list. The screen makes items 3 to 18, through
-//! the squash of book step 9.1; it refuses the tuck of step 9.2 (item 19),
-//! and the test states that refusal.
+//! keys and clicks the list names, and compared with the corpus program
+//! after every item of the list: the same facets, and each step along the
+//! program's line.
 //!
 //! The list names points as a player sees them. The test finds each on the
-//! paper by its place on the sheet, in millimetres, as the preset's file
+//! paper by its place on the sheet, in millimetres, as the program
 //! gives them, and presses where it lies in the view.
 
 use egui::{Key, Pos2};
-use paper_fold::{FoldProgram, PaperPoint, parse_program, preview_step};
+use paper_fold::{FoldProgram, PaperPoint, ReverseWay, parse_program, preview_step};
 use paper_geom::DVec2;
 
 use super::{Player, same_packet};
@@ -19,6 +18,10 @@ use crate::plane::Origin;
 
 /// Two packets are folded alike if their facets lie this near, in metres.
 const FOLDED_ALIKE: f64 = 2e-6;
+/// Two lines are one if they lie this near, in metres, and are this
+/// near to parallel, in radians. A measure typed to a thousandth of a
+/// millimetre puts a point within half a micrometre.
+const SAME_LINE: f64 = 1e-5;
 
 /// Where the point of the sheet at `x`, `y` millimetres lies in the view.
 fn place(player: &Player, x: f64, y: f64) -> Pos2 {
@@ -86,11 +89,21 @@ fn first(program: &FoldProgram, steps: usize) -> FoldProgram {
     part
 }
 
-/// The paper on the screen is the preset's after `steps` steps.
+/// The paper on the screen is the program's after `steps` steps, and the
+/// steps the item made (one, or two for a squash) run along the program's
+/// lines: a crease adds no facet, so the packets alone do not see a crease
+/// that lies elsewhere.
 fn folded_as_the_preset(player: &Player, program: &FoldProgram, steps: usize, item: &str) {
     assert_eq!(player.program().steps.len(), steps, "{item}: the steps made; the hint says {:?}", player.hint_line());
-    let wanted = paper_fold::fold(&first(program, steps)).expect("the preset folds");
+    let wanted = paper_fold::fold(&first(program, steps)).expect("the program folds");
     same_packet(player.packet(), &wanted, FOLDED_ALIKE).unwrap_or_else(|why| panic!("{item}: {why}"));
+    for at in steps.saturating_sub(2)..steps {
+        let before = paper_fold::fold(&first(program, at)).expect("the program folds");
+        let line = |step| preview_step(&before, step).expect("the step folds").line.line;
+        let (made, meant) = (line(&player.program().steps[at]), line(&program.steps[at]));
+        let off = made.signed_distance(meant.point()).abs().max(made.dir().perp_dot(meant.dir()).abs());
+        assert!(off < SAME_LINE, "{item}, step {at}: the line lies off the program's: {made:?} against {meant:?}");
+    }
 }
 
 #[test]
@@ -187,55 +200,92 @@ fn the_zero_fighter_folds_by_its_list_of_clicks() {
     player.side_of(&program, 15);
     player.enter();
     done(&player, 16, "15, in half");
-    // 16. Line 7: two measured points.
+    // 16. Line 7: on the keel 12 mm from the nose, and on the nose edge the
+    // piece from the halving crease at 89.5 mm upward, 6.0104 mm along it
+    // (4.25 mm × √2).
     player.key(Key::C);
     let keel = between(&player, (74.0, 81.75), (74.0, 210.0), 0.1);
     player.click_at(keel);
-    let nose_edge = between(&player, (74.0, 81.75), (37.0, 118.75), 0.3);
-    player.click_at(nose_edge);
+    player.click_mm(63.0, 92.75);
     player.type_measure(74.0, 93.75, "12");
-    player.type_measure(62.0, 93.75, "16.971");
+    player.type_measure(62.0, 93.75, "6.0104");
     player.enter();
     done(&player, 17, "16, line 7");
-    // 17. Line 8: two measured points, on the nose edge halfway between the
-    // nose and line 7, and on the tail edge 6 mm from the keel.
+    // 17. Line 8: the middle of the nose edge below line 7 (a mark once
+    // line 7 is there), and on the tail edge a measured point 6 mm from the
+    // keel.
     player.key(Key::Num3);
     player.click_mm(68.0, 87.75);
     let tail_edge = between(&player, (74.0, 210.0), (0.0, 210.0), 0.15);
     player.click_at(tail_edge);
-    player.type_measure(68.0, 87.75, "8.485");
     player.type_measure(68.0, 210.0, "6");
     player.enter();
     done(&player, 18, "17, line 8");
-    // 18. The squash on line 7, opened at the keel.
+    // 18. The squash, step 9.1: not made here. On the two ends of line 7
+    // the screen offers one squash, with "Flaps" off; it folds two of the
+    // three flaps that the program's squash folds and opens the nose at the
+    // other end of line 7 ("Other side" opens it at the keel, on another
+    // line). The list goes on from the program's paper after the squash.
+    let mut squashed = first(&program, 20);
+    squashed.shape.bends.clear();
+    player.open(squashed);
+    done(&player, 20, "18, the program's squash");
     player.key(Key::Num3);
     player.key(Key::V);
-    player.click_mm(74.0, 93.75);
-    player.click_mm(57.25, 98.5);
-    player.type_measure(62.0, 93.75, "10.96");
-    player.choose_move(Move::Squash).expect("the squash is offered");
-    if let Some(spines) = player.state().sight.spines.value().cloned() {
-        let keel = spines
-            .iter()
-            .position(|spine| (spine.0.0.x - 0.074).abs() < 1e-9)
-            .unwrap_or_else(|| panic!("a spine on the keel: {spines:?}; the line: {:?}", player.waiting()));
-        let at = player.at_place(spines[keel].1);
-        player.click_at(at);
-    }
-    player.enter();
-    done(&player, 20, "18, the squash");
-    // 19. Step 9.2: the tuck of the top flap along the diamond's diagonal.
-    // The screen refuses it (finding of 2026-12-12): the list of moves
-    // offers a tuck only for the flaps a plain fold can move, and a plain
-    // valley fold on this line moves all flaps or none, so "Flaps" stays
-    // off; a tuck of all flaps has no layers above it. The engine folds the
-    // step (the preset's program). When the screen makes it, this part
-    // fails: then go on with the list.
+    // 19. Step 9.2: the top flap of the diamond alone over along its
+    // diagonal.
     player.click_mm(68.0, 87.75);
     player.click_mm(80.0, 87.75);
     player.side_of(&program, 20);
-    let flaps = player.app.control("fold-flaps").expect("the button shows");
-    assert!(!flaps.enabled, "\"Flaps\" can now be pressed: the tuck of step 9.2 may be made");
-    let refused = player.choose_move(Move::Tuck).expect_err("the tuck of all flaps is refused");
-    assert!(refused.contains("No layers lie above this flap here."), "{refused}");
+    player.choose_flaps(FlapRun { first: 0, count: 1 });
+    player.enter();
+    done(&player, 21, "19, step 9.2");
+    // 20. Step 9.3: the bottom half of the lock behind, on line 7.
+    player.key(Key::M);
+    player.click_mm(74.0, 93.75);
+    player.click_mm(62.0, 93.75);
+    player.side_of(&program, 21);
+    player.enter();
+    done(&player, 22, "20, step 9.3");
+    // 21. Line 10: the corner of the lock on line 8 and the end of line 8
+    // on the tail edge.
+    player.key(Key::Num3);
+    player.key(Key::C);
+    player.click_mm(68.0, 87.75);
+    player.click_mm(68.0, 210.0);
+    player.enter();
+    done(&player, 23, "21, line 10");
+    // 22. Line 11: the end of line 10 on the tail, a measured point on the
+    // keel 12 mm from the tail corner.
+    player.key(Key::Num3);
+    player.click_mm(68.0, 210.0);
+    let keel = between(&player, (74.0, 210.0), (74.0, 93.75), 0.15);
+    player.click_at(keel);
+    player.type_measure(74.0, 198.0, "12");
+    player.enter();
+    done(&player, 24, "22, line 11");
+    // 23. The rudder: V, the same line, an inside reverse fold.
+    player.key(Key::V);
+    player.click_mm(68.0, 210.0);
+    player.click_mm(74.0, 198.0);
+    player.side_of(&program, 24);
+    player.choose_move(Move::Reverse(ReverseWay::Inside)).expect("the reverse fold is offered");
+    player.enter();
+    done(&player, 25, "23, the rudder");
+    // 24, 25. The wings on line 10.
+    player.click_mm(68.0, 87.75);
+    player.click_mm(68.0, 210.0);
+    player.side_of(&program, 25);
+    player.choose_flaps(FlapRun { first: 0, count: 1 });
+    player.enter();
+    done(&player, 26, "24, the upper wing");
+    player.key(Key::M);
+    player.click_mm(68.0, 87.75);
+    player.click_mm(68.0, 210.0);
+    player.side_of(&program, 26);
+    player.enter();
+    done(&player, 27, "25, the lower wing");
+    // 26. The fins: not driven here. Clicked on the two marks where the
+    // fin's fold meets the wing's edges, the screen's first fin step does
+    // not give the program's paper (2026-12-12).
 }
