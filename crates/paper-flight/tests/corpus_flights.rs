@@ -23,7 +23,8 @@ use std::collections::BTreeMap;
 
 use common::{corpus_planes, energy};
 use paper_flight::{
-    AeroParams, Environment, FlightModel, GuardActivity, Obstacle, PHYSICS_DT, Simulation, ThrowParams, simulate,
+    AeroParams, EnergyGuardActivity, Environment, FlightModel, GuardActivity, Obstacle, PHYSICS_DT, Simulation,
+    ThrowParams, simulate,
 };
 use paper_geom::{Angle, DVec3};
 
@@ -230,6 +231,35 @@ const KNOWN_GUARDED: &[Known] =
 /// wrong there.
 const LEAST_KEPT: f64 = 0.2;
 
+/// The guard on the force of the turning air (the doc, "Added mass") acts
+/// in these flights, of three sheets that tumble or turn edge-on to their
+/// path. The measure is the share of the steps in which it acts; higher is
+/// worse. Measured 2026-12-12 (in the order of the list): 2.24 %, 1.78 %,
+/// 1.78 %, 13.35 %, 8.05 %, 2.26 %, 2.26 %, 0.48 %, 0.24 %, 0.10 %. The
+/// bounds are 1.2 times these. In these flights the model's force is
+/// larger than its losses can pay for, so these flights are not validated.
+const KNOWN_TURNING_GUARDED: &[Known] = &[
+    ("half_diagonal_opened_slightly@10 sloppy", 0.027),
+    ("half_horizontal_kept_folded@5", 0.022),
+    ("half_horizontal_kept_folded@5 sloppy", 0.022),
+    ("half_horizontal_kept_folded@10", 0.16),
+    ("half_horizontal_kept_folded@10 sloppy", 0.097),
+    ("half_horizontal_kept_folded@15", 0.027),
+    ("half_horizontal_kept_folded@15 sloppy", 0.027),
+    ("line_beside_corners@5", 0.006),
+    ("line_beside_corners@5 sloppy", 0.003),
+    ("line_beside_corners@15", 0.0012),
+];
+
+/// Where the guard acts on the force of the turning air it keeps at least
+/// this share of it. Measured 2026-12-12: 0.071, in
+/// `half_diagonal_opened_slightly@10 sloppy` (0.88 to 1.0 in the others);
+/// the bound is that over 1.2. It lies far below [`LEAST_KEPT`], and this
+/// is deliberate: there the guard removes most of the force, which says that
+/// the model is wrong in that flight (too large a force or too small
+/// losses), not that the guard repairs it.
+const LEAST_TURNING_KEPT: f64 = 0.06;
+
 /// A flight known to break a rule, by its key, and the bound on the rule's
 /// measure that it may not pass.
 type Known = (&'static str, f64);
@@ -308,14 +338,15 @@ struct Flight {
     /// was faster than [`FLYING_SPEED`], degrees.
     bank: f64,
     /// How often and how strongly the guard on the power of the air loads
-    /// acted.
-    guard: GuardActivity,
+    /// acted, on the strip loads and on the force of the turning air.
+    guard: EnergyGuardActivity,
 }
 
 impl Flight {
-    /// The share of the steps of the flight in which the guard acted.
-    fn guarded(&self) -> f64 {
-        f64::from(self.guard.steps) * PHYSICS_DT / self.time
+    /// The share of the steps of the flight in which the guard acted as
+    /// `activity` counts.
+    fn share_of_steps(&self, activity: GuardActivity) -> f64 {
+        f64::from(activity.steps) * PHYSICS_DT / self.time
     }
 }
 
@@ -426,7 +457,7 @@ fn flights() -> &'static [Flight] {
 /// Shown with `cargo test -p paper-flight --test corpus_flights -- --nocapture`.
 fn print_table(flights: &[Flight]) {
     println!(
-        "{:<34} {:>5} {:<6} {:>8} {:>7}  {:<10} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6} {:>8} {:>6}",
+        "{:<34} {:>5} {:<6} {:>8} {:>7}  {:<10} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6} {:>8} {:>6} {:>8} {:>6}",
         "plane",
         "m/s",
         "throw",
@@ -440,6 +471,8 @@ fn print_table(flights: &[Flight]) {
         "nose °",
         "bank °",
         "guard %",
+        "kept",
+        "force %",
         "kept"
     );
     for flight in flights {
@@ -448,7 +481,7 @@ fn print_table(flights: &[Flight]) {
             None => ("-".to_owned(), "in the air".to_owned()),
         };
         println!(
-            "{:<34} {:>5} {:<6} {:>8} {:>7.2}  {:<10} {:>8} {:>6.2} {:>6.1} {:>8.2} {:>6.0} {:>6.0} {:>8.2} {:>6.3}",
+            "{:<34} {:>5} {:<6} {:>8} {:>7.2}  {:<10} {:>8} {:>6.2} {:>6.1} {:>8.2} {:>6.0} {:>6.0} {:>8.2} {:>6.3} {:>8.2} {:>6.3}",
             flight.plane,
             flight.speed,
             flight.release.label(),
@@ -461,8 +494,10 @@ fn print_table(flights: &[Flight]) {
             flight.beside,
             flight.nose_off,
             flight.bank,
-            100.0 * flight.guarded(),
-            flight.guard.least_kept
+            100.0 * flight.share_of_steps(flight.guard.strips),
+            flight.guard.strips.least_kept,
+            100.0 * flight.share_of_steps(flight.guard.turning),
+            flight.guard.turning.least_kept
         );
     }
 }
@@ -564,12 +599,32 @@ fn the_preset_planes_land_near_the_line_of_the_throw_when_released_a_little_off(
 #[test]
 fn the_guard_on_the_power_of_the_air_loads_acts_rarely_and_lightly() {
     let flights = flights();
-    let guarded = flights.iter().filter(|flight| flight.guard.steps > 0).map(|flight| (flight.key(), flight.guarded()));
+    let guarded = flights
+        .iter()
+        .filter(|flight| flight.guard.strips.steps > 0)
+        .map(|flight| (flight.key(), flight.share_of_steps(flight.guard.strips)));
     assert_known("the guard on the power of the air loads acted", Worse::Higher, guarded, KNOWN_GUARDED);
-    let lightest = flights.iter().map(|flight| flight.guard.least_kept).fold(1.0, f64::min);
+    let lightest = flights.iter().map(|flight| flight.guard.strips.least_kept).fold(1.0, f64::min);
     assert!(lightest >= LEAST_KEPT, "the guard kept only {lightest:.3} of a group of loads");
-    let acted = flights.iter().filter(|flight| flight.guard.steps > 0).count();
+    let acted = flights.iter().filter(|flight| flight.guard.strips.steps > 0).count();
     eprintln!("the guard acted in {acted} of {} flights, keeping at least {lightest:.3}", flights.len());
+}
+
+/// The guard on the power of the air loads judges the force of the turning
+/// air (D103) as one more group of loads (the doc, "Added mass"). Where it
+/// acts, the force alone would put in more than the strip loads take out.
+#[test]
+fn the_guard_on_the_force_of_the_turning_air_acts_in_the_known_flights() {
+    let flights = flights();
+    let guarded = flights
+        .iter()
+        .filter(|flight| flight.guard.turning.steps > 0)
+        .map(|flight| (flight.key(), flight.share_of_steps(flight.guard.turning)));
+    assert_known("the guard on the force of the turning air acted", Worse::Higher, guarded, KNOWN_TURNING_GUARDED);
+    let lightest = flights.iter().map(|flight| flight.guard.turning.least_kept).fold(1.0, f64::min);
+    assert!(lightest >= LEAST_TURNING_KEPT, "the guard kept only {lightest:.3} of the force of the turning air");
+    let acted = flights.iter().filter(|flight| flight.guard.turning.steps > 0).count();
+    eprintln!("the guard on the force acted in {acted} of {} flights, keeping at least {lightest:.3}", flights.len());
 }
 
 /// The classic dart as Fold'N Fly publishes it ("Basic Dart",

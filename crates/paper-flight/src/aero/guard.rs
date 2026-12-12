@@ -7,7 +7,8 @@ use super::{Flow, stiff, strip_parts};
 use crate::lattice::Lattice;
 
 /// The factors that keep the air from adding energy to the motion: one for
-/// the attached loads of all strips, one for all other loads.
+/// the attached loads of all strips, one for all other loads of the strips.
+/// The force of the turning air (D103) is the third group; see [`kept`].
 ///
 /// The air around a plane at rest has no energy to give, so all air loads
 /// together must take energy out of the motion or do no work. The loads of
@@ -42,33 +43,28 @@ impl EnergyGuard {
     /// `attached` and `rest` are the powers that the two groups of loads put
     /// into the motion, in watts; negative while they take energy out.
     pub(crate) fn new(attached: f64, rest: f64) -> EnergyGuard {
-        // The factor for a group that puts in `gain` while the other group
-        // takes out `-other`.
-        let kept = |gain: f64, other: f64| {
-            if gain > 0.0 { ((1.0 - GUARD_MARGIN) * (-other).max(0.0) / gain).min(1.0) } else { 1.0 }
-        };
         EnergyGuard { attached: kept(attached, rest), rest: kept(rest, attached) }
     }
 }
 
-/// The share of Munk's moment `−v × p` that the plane feels, so that the
-/// force of the turning air (D103, `−ω × p`) moves energy from the spin to
-/// the path and never makes it. `turning` is the power of that force, and
-/// `strips` that of all strip loads after [`EnergyGuard`], in watts.
+/// The guard's one rule: the share that a group of loads keeps while it
+/// puts `gain` watts into the motion and the other loads put in `other`
+/// (negative while they take energy out). A group that takes energy out
+/// keeps all of it; one that puts energy in keeps as much as the others
+/// take out, less [`GUARD_MARGIN`].
 ///
-/// In Kirchhoff's equations the force and Munk's moment come as a pair that
-/// does no work: what the force puts into the path, the moment takes out of
-/// the spin. The model keeps the force and leaves the moment out, because
-/// the torques of the strips stand in for it (Li and others 2022, their
-/// point iv). Those torques are measured on plates at rest, and at a fast
-/// spin they can take out less than the force puts in. The share is zero
-/// while the strip loads take out at least the force's power, less
-/// [`GUARD_MARGIN`]; above that, it is the part of the moment that brings
-/// the sum of the powers back to that small loss. It never exceeds 1, the
-/// whole moment of the ideal fluid, and it is continuous in both powers.
-/// See the doc, "Added mass".
-pub(crate) fn unpaid_share(turning: f64, strips: f64) -> f64 {
-    if turning > 0.0 { (1.0 - (1.0 - GUARD_MARGIN) * (-strips).max(0.0) / turning).max(0.0) } else { 0.0 }
+/// It judges the two groups of strip loads against each other
+/// ([`EnergyGuard`]), and the force of the turning air (D103, `−ω × p`)
+/// against all strip loads as the guard left them (`Simulation::motion_rate`).
+/// That force alone does work: in Kirchhoff's equations it comes with
+/// Munk's moment, and the pair does none, but the model leaves the moment
+/// out. Where the strip loads take out less than the force puts in, the
+/// energy would rise above its value at release, which no flow of real air
+/// allows. It is a safety net, not physics: the energy cannot say whether
+/// the force is too large there or the losses too small. See the doc,
+/// "Added mass".
+pub(crate) fn kept(gain: f64, other: f64) -> f64 {
+    if gain > 0.0 { ((1.0 - GUARD_MARGIN) * (-other).max(0.0) / gain).min(1.0) } else { 1.0 }
 }
 
 /// A group that puts energy in keeps what the other group takes out, less
@@ -127,26 +123,5 @@ mod tests {
         assert_eq!(EnergyGuard::new(onset * (1.0 - 1e-9), -1.0).attached, 1.0);
         let beyond = EnergyGuard::new(onset * (1.0 + 1e-9), -1.0).attached;
         assert!(beyond < 1.0 && beyond > 1.0 - 2e-9);
-    }
-
-    #[test]
-    fn munks_moment_pays_only_what_the_strip_loads_leave_of_the_turning_airs_power() {
-        // The force takes energy out or does no work: no moment.
-        assert_eq!(unpaid_share(-1.0, -2.0), 0.0);
-        assert_eq!(unpaid_share(0.0, 0.0), 0.0);
-        // The strip loads take out more than the force puts in: no moment.
-        assert_eq!(unpaid_share(1.0, -2.0), 0.0);
-        // They take out half of it: the moment takes out the rest, and the
-        // sum of all three powers is the guard's small loss.
-        let share = unpaid_share(2.0, -1.0);
-        assert!((2.0 - 2.0 * share - 1.0 + GUARD_MARGIN).abs() < 1e-15, "{share}");
-        // Nothing to take it out but the moment: the whole moment, which with
-        // the force does no work, as in the ideal fluid.
-        assert_eq!(unpaid_share(1.0, 0.0), 1.0);
-        assert_eq!(unpaid_share(1.0, 0.5), 1.0);
-        // The share leaves zero without a step.
-        let onset = 1.0 - GUARD_MARGIN;
-        assert_eq!(unpaid_share(onset * (1.0 - 1e-9), -1.0), 0.0);
-        assert!(unpaid_share(onset * (1.0 + 1e-9), -1.0) < 2e-9);
     }
 }

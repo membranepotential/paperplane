@@ -274,7 +274,7 @@ fn a_plate_balanced_at_mid_chord_tumbles() {
 #[test]
 #[ignore = "known model limit: the modes follow each other in the measured order, but the borders lie closer to \
             mid-chord than Li et al. measured. At 0.075 the plate swings (pitch rate up to 39 rad/s, descent \
-            86°, 0.8 turns in 10 s) instead of tumbling; it tumbles at 0. Li's plates are two-dimensional and \
+            85°, 0.8 turns in 10 s) instead of tumbling; it tumbles at 0. Li's plates are two-dimensional and \
             fall in water; this plate has an aspect ratio of 3 and a plate coefficient of 1.18 instead of 1.9"]
 fn a_plate_balanced_near_mid_chord_tumbles() {
     assert_eq!(flight_mode(2), Mode::Tumbling);

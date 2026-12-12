@@ -35,7 +35,7 @@ use std::sync::Arc;
 use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
-use crate::aero::{Flow, StripLoad, SurfaceLoad, air_load_and_kept, air_loads, power, unpaid_share};
+use crate::aero::{Flow, StripLoad, SurfaceLoad, air_load_and_kept, air_loads, kept, power};
 use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};
 use crate::linalg::{Mat6, apply, inverse};
 use crate::structure::Member;
@@ -108,7 +108,7 @@ pub struct Simulation {
     state: RigidState,
     time: f64,
     landing: Option<Landing>,
-    guard: GuardActivity,
+    guard: EnergyGuardActivity,
     /// The bending of a flexible or watched flight; `None` for a stiff one.
     flex: Option<Bending>,
 }
@@ -143,8 +143,18 @@ enum Coupling {
 /// (`2 sin 22.5°`), and the flight ends there.
 const BENT_REACH: f64 = 2.0;
 
-/// How often and how strongly the guard on the power of the air loads (see
-/// the doc, "The blend") acted in a flight so far.
+/// How often and how strongly the guard on the power of the air loads acted
+/// in a flight so far: on the loads of the strips (see the doc, "The
+/// blend"), and on the force of the turning air (D103, see the doc, "Added
+/// mass"). They are counted apart because they have different bounds in the
+/// corpus test.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct EnergyGuardActivity {
+    pub strips: GuardActivity,
+    pub turning: GuardActivity,
+}
+
+/// How often and how strongly the guard acted on one kind of load.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct GuardActivity {
     /// The steps in which it scaled a group of loads down in at least one
@@ -157,6 +167,27 @@ pub struct GuardActivity {
 
 impl GuardActivity {
     const NONE: GuardActivity = GuardActivity { steps: 0, least_kept: 1.0 };
+
+    /// This activity and a step in which the guard kept `kept`.
+    fn counted(self, kept: f64) -> GuardActivity {
+        if kept < 1.0 { GuardActivity { steps: self.steps + 1, least_kept: self.least_kept.min(kept) } } else { self }
+    }
+}
+
+/// The smallest shares that the guard kept in the evaluations of one step:
+/// of a group of strip loads, and of the force of the turning air.
+#[derive(Debug, Clone, Copy)]
+struct Kept {
+    strips: f64,
+    turning: f64,
+}
+
+impl Kept {
+    const ALL: Kept = Kept { strips: 1.0, turning: 1.0 };
+
+    fn min(self, other: Kept) -> Kept {
+        Kept { strips: self.strips.min(other.strips), turning: self.turning.min(other.turning) }
+    }
 }
 
 impl Simulation {
@@ -180,7 +211,7 @@ impl Simulation {
             state,
             time: 0.0,
             landing: None,
-            guard: GuardActivity::NONE,
+            guard: EnergyGuardActivity { strips: GuardActivity::NONE, turning: GuardActivity::NONE },
             flex: None,
         })
     }
@@ -306,7 +337,7 @@ impl Simulation {
         if self.landing.is_some() {
             return self.landing;
         }
-        let kept = Cell::new(1.0_f64);
+        let kept = Cell::new(Kept::ALL);
         let next = rk4_step(&self.state, dt, |state| {
             let (rate, share) = self.rate(state);
             kept.set(kept.get().min(share));
@@ -329,7 +360,7 @@ impl Simulation {
         bending.flexing.renew(&self.flow(&self.state));
         let (sizes, rates) = bending.flexing.shape().coordinates();
         let start = Bent { rigid: self.state, sizes, rates };
-        let kept = Cell::new(1.0_f64);
+        let kept = Cell::new(Kept::ALL);
         let next = rk4_step(&start, dt, |state| {
             let (rate, share) = match bending.air {
                 Coupling::Flown => self.flexible_rate(&bending.flexing, state),
@@ -407,11 +438,12 @@ impl Simulation {
     }
 
     /// Counts a step in which the guard on the power of the air loads kept
-    /// only `kept` of a group of loads.
-    fn count_guard(&mut self, kept: f64) {
-        if kept < 1.0 {
-            self.guard = GuardActivity { steps: self.guard.steps + 1, least_kept: self.guard.least_kept.min(kept) };
-        }
+    /// `kept` of the loads.
+    fn count_guard(&mut self, kept: Kept) {
+        self.guard = EnergyGuardActivity {
+            strips: self.guard.strips.counted(kept.strips),
+            turning: self.guard.turning.counted(kept.turning),
+        };
     }
 
     /// Seconds since release.
@@ -431,7 +463,7 @@ impl Simulation {
 
     /// How often and how strongly the guard on the power of the air loads
     /// acted so far.
-    pub fn energy_guard(&self) -> GuardActivity {
+    pub fn energy_guard(&self) -> EnergyGuardActivity {
         self.guard
     }
 
@@ -486,9 +518,9 @@ impl Simulation {
 
     /// The right-hand side of a watched flight (D68): the rigid body as in
     /// [`Simulation::rate`], the shape coordinates under the air load of the
-    /// bent plane as in [`Simulation::flexible_rate`]. The share the guard
-    /// kept is the rigid body's.
-    fn watched_rate(&self, flexing: &Flexing, state: &Bent) -> (BentRate, f64) {
+    /// bent plane as in [`Simulation::flexible_rate`]. The shares the guard
+    /// kept are the rigid body's.
+    fn watched_rate(&self, flexing: &Flexing, state: &Bent) -> (BentRate, Kept) {
         let (rigid, kept) = self.rate(&state.rigid);
         let (load, _) = flexing.load(&self.flow(&state.rigid), &state.sizes, &state.rates);
         let accelerations = flexing.accelerations(&state.sizes, &state.rates, &load.work);
@@ -498,29 +530,32 @@ impl Simulation {
     /// The right-hand side of the equations of motion in the body frame. The
     /// added mass counts as inertia, which `inverse_inertia` holds, and its
     /// momentum adds one force, D103 (see the doc, "Added mass"). Also the
-    /// share of the air loads that the guard on their power kept.
-    fn rate(&self, state: &RigidState) -> (Rate, f64) {
+    /// shares of the loads that the guard on their power kept.
+    fn rate(&self, state: &RigidState) -> (Rate, Kept) {
         let flow = self.flow(state);
-        let ((force, torque), kept) = air_load_and_kept(self.model.lattices(), &flow);
-        (self.motion_rate(state, &flow, force, torque), kept)
+        let ((force, torque), strips) = air_load_and_kept(self.model.lattices(), &flow);
+        let (rate, turning) = self.motion_rate(state, &flow, force, torque);
+        (rate, Kept { strips, turning })
     }
 
     /// The right-hand side of the equations of a flexible flight: those of
     /// [`Simulation::rate`] with the air load of the bent plane, and those
-    /// of the shape coordinates (D46). Also the share the guard kept.
-    fn flexible_rate(&self, flexing: &Flexing, state: &Bent) -> (BentRate, f64) {
+    /// of the shape coordinates (D46). Also the shares the guard kept.
+    fn flexible_rate(&self, flexing: &Flexing, state: &Bent) -> (BentRate, Kept) {
         let flow = self.flow(&state.rigid);
-        let (load, kept) = flexing.load(&flow, &state.sizes, &state.rates);
-        let rigid = self.motion_rate(&state.rigid, &flow, load.force, load.torque);
+        let (load, strips) = flexing.load(&flow, &state.sizes, &state.rates);
+        let (rigid, turning) = self.motion_rate(&state.rigid, &flow, load.force, load.torque);
         let accelerations = flexing.accelerations(&state.sizes, &state.rates, &load.work);
-        (BentRate { rigid, sizes: state.rates, rates: accelerations }, kept)
+        (BentRate { rigid, sizes: state.rates, rates: accelerations }, Kept { strips, turning })
     }
 
     /// The rates of the rigid body under the air force `force` and its
     /// torque `torque` about the centre of mass, body frame. The stiff, the
     /// watched and the bending flight all come here; the bending flight
-    /// takes the added mass of the stiff plane, as its inertia does.
-    fn motion_rate(&self, state: &RigidState, flow: &Flow, force: DVec3, torque: DVec3) -> Rate {
+    /// takes the added mass of the stiff plane, as its inertia does. Also
+    /// the share of the force of D103 that the guard on the power of the
+    /// air loads kept.
+    fn motion_rate(&self, state: &RigidState, flow: &Flow, force: DVec3, torque: DVec3) -> (Rate, f64) {
         let orientation = state.orientation.normalize();
         let (v, omega) = (-flow.air, flow.omega);
         let gravity = orientation.inverse() * DVec3::new(0.0, -self.environment.gravity, 0.0) * self.model.mass();
@@ -528,15 +563,17 @@ impl Simulation {
         // three rows of `ρ M_a (v, ω)`. It turns with the body frame as the
         // plane's own momentum does, which gives the force `−ω × p` of Li and
         // others (2022, eq. 4.1 and 4.2). Its partner in the torque, Munk's
-        // moment `−v × p`, stays out, as the torques of the strips stand in
-        // for it, except for the share that pays for what the force puts in
-        // beyond what the strip loads take out (`unpaid_share`).
+        // moment `−v × p`, stays out: the lattice carries it in attached
+        // flow. Alone the force does work, so the guard on the power of the
+        // air loads judges it as one more group, against the strip loads as
+        // the guard left them (`kept`, the doc's "Added mass").
         let of_air = apply(&self.model.added_mass(), &[v.x, v.y, v.z, omega.x, omega.y, omega.z]);
         let air_momentum = DVec3::new(of_air[0], of_air[1], of_air[2]) * flow.density;
-        let munk = -v.cross(air_momentum);
-        let unpaid = unpaid_share(-munk.dot(omega), power((force, torque), flow));
-        let force = force + gravity - omega.cross(v * self.model.mass() + air_momentum);
-        let torque = torque + munk * unpaid - omega.cross(self.model.inertia() * omega);
+        // The force is linear in `p`, so the share kept scales `p`; where the
+        // guard keeps all of it, the sum is the one of D103 to the last bit.
+        let turning_kept = kept(-omega.cross(air_momentum).dot(v), power((force, torque), flow));
+        let force = force + gravity - omega.cross(v * self.model.mass() + air_momentum * turning_kept);
+        let torque = torque - omega.cross(self.model.inertia() * omega);
         // Experiment E4, in tests only (`aero/probe.rs`): Munk's moment and
         // the braking torque of Andersen and others, if the switch asks.
         #[cfg(test)]
@@ -548,12 +585,13 @@ impl Simulation {
         // `change` holds the rates of the body-frame components. The world
         // sees the velocity turn with the body as well.
         let acceleration = DVec3::new(change[0], change[1], change[2]) + omega.cross(v);
-        Rate {
+        let rate = Rate {
             velocity: state.velocity,
             acceleration: orientation * acceleration,
             orientation: state.orientation * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0) * 0.5,
             angular_acceleration: DVec3::new(change[3], change[4], change[5]),
-        }
+        };
+        (rate, turning_kept)
     }
 }
 
