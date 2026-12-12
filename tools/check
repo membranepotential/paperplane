@@ -214,9 +214,11 @@ for name, command, _ in jobs:
     code, took, text = results[name]
     print(f"     Running {name} ({command[0]}), {took:.0f} s\n{text}", flush=True)
     seconds[name] = round(took, 1)
+    # A long test that ran inside its program: its program's time, of which
+    # it was most, so that it starts early next time.
     program = name.split(" | ")[0]
     for test in WARNING.findall(text):
-        seconds.setdefault(f"{program} | {test}", LONG)
+        seconds.setdefault(f"{program} | {test}", max(LONG, round(took, 1)))
     if code != 0:
         failed.append(f"{name}: exit code {code}")
 with open(seconds_file, "w") as file:
