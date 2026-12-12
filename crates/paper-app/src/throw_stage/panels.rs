@@ -522,6 +522,16 @@ fn card_anchor(view: Rect) -> Align2 {
     if view.width() < NARROW_BELOW { Align2::CENTER_BOTTOM } else { Align2::RIGHT_BOTTOM }
 }
 
+/// Whether a card of a result over `view` is the short one: the view is
+/// lower than [`COMPACT_BELOW`], or too narrow for a card of its full width
+/// with its margins, as between the side panels of a window of 720 points.
+/// There the full card's lines would wrap and the card would grow over
+/// most of the hall.
+fn short_card(view: Rect) -> bool {
+    let full_width = theme::CARD_WIDTH + 2.0 * (theme::SPACE_4 + theme::SPACE_3);
+    view.height() < COMPACT_BELOW || view.width() < full_width
+}
+
 /// A card over the view, and where it stands.
 fn card<R>(ui: &mut Ui, name: &'static str, view: Rect, contents: impl FnOnce(&mut Ui) -> R) -> (R, Option<Rect>) {
     let (inner, rect) = widgets::overlay(ui, name, view, card_anchor(view), |ui| {
@@ -580,7 +590,7 @@ fn result_card(
     session: &Session,
     marked: Option<f64>,
 ) -> (Option<Command>, Option<Rect>) {
-    let compact = view.height() < COMPACT_BELOW;
+    let compact = short_card(view);
     let flat_sheet = flight::is_flat_sheet(session.airframe.geometry());
     let flown = &landed.flown;
     let report = flown.report();
@@ -610,7 +620,7 @@ fn result_card(
                 widgets::note(ui, line);
             }
             let (again, replay, hide) = ui
-                .horizontal(|ui| {
+                .horizontal_wrapped(|ui| {
                     let again = button_in_row(ui, "throw-again", text::THROW_AGAIN);
                     let replay =
                         widgets::tool_button(ui, TestId::new("replay"), text::REPLAY_SHORT, false, true).clicked();
@@ -644,8 +654,10 @@ fn result_card(
         }
         ui.add_space(theme::SPACE_2);
         let again = widgets::primary_button(ui, TestId::new("throw-again"), text::THROW_AGAIN, true).clicked();
+        // Where the card is narrower than the two buttons, they wrap to two
+        // lines: the card keeps to its width.
         let (replay, change) = ui
-            .horizontal(|ui| {
+            .horizontal_wrapped(|ui| {
                 let replay = widgets::tool_button(ui, TestId::new("replay"), text::REPLAY, false, true).clicked();
                 let id = TestId::new("change-plane");
                 (replay, widgets::tool_button(ui, id, text::CHANGE_PLANE, false, true).clicked())
@@ -678,7 +690,7 @@ fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone, flat_sheet: bool) -> 
     let tip = most.and_then(|(_, _, tip)| tip);
     let change_in = step_to_change_in(tip.as_ref(), flat_sheet);
     let tip = tip.map(|tip| text::advice(&tip, flat_sheet));
-    let compact = view.height() < COMPACT_BELOW;
+    let compact = short_card(view);
     card(ui, "throw-result", view, |ui| {
         widgets::result_card(
             ui,
