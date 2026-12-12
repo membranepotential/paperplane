@@ -5,8 +5,8 @@ use std::path::Path;
 
 use paper_fold::{
     Alignment, Alignments, Asymmetry, Bend, Direction, FlapChoice, FoldError, FoldProgram, LineSpec, MirrorLine,
-    NoPartner, Packet, PairError, Paper, PaperPoint, Preset, Segment, Shape, Step, candidate_lines, fold, fold_pair,
-    fold_step, parse_program, partner, partner_bend, symmetry,
+    NoPartner, Packet, PairError, Paper, PaperPoint, Preset, ReverseWay, Segment, Shape, Step, candidate_lines, fold,
+    fold_pair, fold_step, parse_program, partner, partner_bend, symmetry,
 };
 use paper_geom::DVec2;
 
@@ -338,4 +338,39 @@ fn a_pair_whose_partner_snaps_onto_the_first_crease_leaves_mirroring_on() {
     };
     let next = partner(&pair.after, &mirror, &strip);
     assert!(!matches!(next, Err(NoPartner::PacketNotSymmetric { .. })), "{next:?}");
+}
+
+/// Fuzz seed 8 (after review R32): the mirrored construction of an outside
+/// reverse fold names another line than the mirror image of its crease,
+/// and its tip opens at several spines there, so the search cannot read its
+/// crease before folding. It is no partner: the pair is not refused with
+/// that construction's own refusal. On the line through the image the tip
+/// opens at several spines too, so the search finds no partner, and says
+/// only that (one fold by hand makes it).
+#[test]
+fn a_reverse_fold_whose_mirrored_construction_misses_the_image_is_refused_as_none_found() {
+    let mirror = MirrorLine::default();
+    let all = |line: LineSpec, direction: Direction| Step::Fold { line, direction, flaps: FlapChoice::All };
+    let before = [
+        Step::Tuck {
+            line: LineSpec::PointOnto { moving: at(0.0, 0.0), target: at(0.0, H) },
+            direction: Direction::Valley,
+            flaps: FlapChoice::All,
+        },
+        all(LineSpec::PointOnto { moving: at(0.0, H), target: at(0.0, H / 2.0) }, Direction::Valley),
+        all(LineSpec::Through(at(0.105, 0.0), at(0.0, 0.25987499999999997)), Direction::Mountain),
+        all(LineSpec::Through(at(W, 0.25987499999999997), at(0.105, 0.0)), Direction::Mountain),
+    ];
+    let packet =
+        before.iter().fold(Packet::unfolded(Paper::A4_80).unwrap(), |packet, step| fold_step(&packet, step).unwrap());
+    let step = Step::Reverse {
+        line: LineSpec::EdgeOnto {
+            moving: (at(0.0, H), at(0.0, 0.25987499999999997)),
+            target: (at(W, H / 2.0), at(0.10500000000000008, H / 2.0)),
+        },
+        way: ReverseWay::Outside,
+        flaps: FlapChoice::All,
+        spine: None,
+    };
+    assert_eq!(fold_pair(&packet, &mirror, &step), Err(PairError::NoPartner(NoPartner::NoneFound)));
 }

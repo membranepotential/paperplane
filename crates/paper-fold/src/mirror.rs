@@ -322,15 +322,27 @@ impl Made<'_> {
         // The flaps along the line of `spec` made by `motion`, and whether
         // its crease was read and is the mirrored one. A crease that cannot
         // be read here (the cut is refused, or a tip opens in no single way)
-        // is left to the fold of the partner, which says why.
+        // is left to the fold of the partner, which says why, if the image
+        // lies on its line: a crease lies on the line of its fold, so a line
+        // that leaves the image is not the partner's (fuzz seed 8, a reverse
+        // fold whose mirrored construction names another line). Each of the
+        // two lines may have been moved onto a corner by up to
+        // `FINEST_DETAIL` (D7).
+        let image_ends: Vec<DVec2> = image
+            .iter()
+            .flat_map(|piece| [piece.from, piece.to])
+            .filter_map(|end| place(self.after, PaperPoint(end)).ok())
+            .collect();
         let along = |spec: &LineSpec, motion: Motion| -> Result<(FlapChoice, bool), NoPartner> {
             let constructed = constructed_line(self.paper, self.after, spec).map_err(NoPartner::Refused)?;
             let flaps = flaps_holding(self.after, constructed, is_wanted).ok_or(NoPartner::NoSuchFlaps)?;
             let crease = cut_for(self.after, self.guides, constructed, &flaps)
                 .ok()
                 .and_then(|cut| crease_of_cut(&cut, motion, self.partner_spine(across)));
+            let on_line = |&end: &DVec2| constructed.signed_distance(end).abs() < 2.0 * FINEST_DETAIL;
             match crease {
                 Some(crease) if !same_crease(&image, &crease, true) => Err(NoPartner::NotAMirrorImage),
+                None if !image_ends.iter().all(on_line) => Err(NoPartner::NotAMirrorImage),
                 crease => Ok((flaps, crease.is_some())),
             }
         };
