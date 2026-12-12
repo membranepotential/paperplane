@@ -48,11 +48,33 @@
 //! chords, which the model takes as a plate without ends (plate coefficient
 //! 2.0, the paper's own value, where the 19 cm plates get 1.45 to 1.70); and
 //! one flight per plate at half the time step.
+//!
+//! **The two further variants,** named after the first run of the paper's
+//! moment (it failed: no plate tumbles) and before their own runs:
+//!
+//! 1. `E4_MOMENT=centred,munk`: the paper's moment with the model's own
+//!    turning drag in place of the paper's braking torque. Reason: the two
+//!    constants of that torque are the paper's fit, so this run says whether
+//!    the failure comes from them or from the moment's form.
+//! 2. `E4_MOMENT=paper-damping`: the model's own moment with the paper's
+//!    braking torque for the turning drag, nothing else changed. Reason: of
+//!    the three parts it is the only one that leaves a glide its moment, so
+//!    it is the only one the model could take without a rule for when the
+//!    lift's arm applies.
+//!
+//! A third combination needs no run: with every force at mid-chord and
+//! without Munk's moment, no torque but a braking one acts about the span of
+//! a flat plate, so it keeps the angle it was let go at.
+//!
+//! **D103's own plate** flies in the same harness, also beside the test: a
+//! sheet of paper 50 mm by 1 m in air whose moment of inertia without
+//! dimension is 0.30 (`plate_without_ends` in `tests/turning_air.rs`). The
+//! 13° of D103 are that plate's, not the aluminium plate's.
 
 use std::f64::consts::{PI, TAU};
 
-use paper_fold::{PlaneGeometry, fold, parse_program, shape};
-use paper_geom::{Angle, DVec3, HALL, Hall};
+use paper_fold::{Panel, Paper, PlaneGeometry, SheetSize};
+use paper_geom::{Angle, DVec2, DVec3, Grammage, HALL, Hall, Thickness};
 
 use super::*;
 use crate::aero::air_load;
@@ -149,18 +171,25 @@ impl Plate {
         self.thickness * self.number
     }
 
-    /// The plate as a blank sheet of aluminium, `span` metres long.
+    /// The plate as a flat sheet of aluminium, `span` metres long.
     fn sheet(&self, span: f64) -> PlaneGeometry {
-        let (chord, thickness) = (self.chord(), self.thickness * 1e3);
-        let grammage = DENSITY_RATIO * WATER.0 * self.thickness * 1e3;
-        let text = format!(
-            "(paper: (size: (width: {span}, height: {chord}), grammage: {grammage}, thickness: {thickness}), \
-             steps: [], shape: (hinges: [], bends: [], orientation: (axis: Free(point: (0.0, 0.0), \
-             direction: 90.0), up: TowardViewer)))"
-        );
-        let program = parse_program(&text).expect("a blank sheet is a fold program");
-        shape(&fold(&program).expect("it folds"), &program.shape).expect("it shapes")
+        flat(Paper {
+            size: SheetSize { width: span, height: self.chord() },
+            grammage: Grammage::from_gsm(DENSITY_RATIO * WATER.0 * self.thickness * 1e3),
+            thickness: Thickness::from_mm(self.thickness * 1e3),
+        })
     }
+}
+
+/// A flat sheet of `paper`, laid as the fold engine lays a blank sheet: its
+/// height along the flight, its width across. Built by hand: a fold program
+/// takes no sheet as small or as heavy as the aluminium plates.
+fn flat(paper: Paper) -> PlaneGeometry {
+    let (span, chord) = (paper.size.width, paper.size.height);
+    let corners = [(0.0, 0.0), (span, 0.0), (span, chord), (0.0, chord)];
+    let outline = corners.iter().map(|&(u, v)| DVec3::new(v - chord / 2.0, 0.0, u - span / 2.0)).collect();
+    let paper_points = corners.iter().map(|&(u, v)| DVec2::new(u, v)).collect();
+    PlaneGeometry::new(paper, vec![Panel::new(outline, paper_points, 0).expect("a flat plate is a valid panel")])
 }
 
 /// Water in a tank without walls. Gravity is the plate's weight in water
@@ -191,14 +220,15 @@ struct Fall {
     out_of_plane: (f64, f64),
 }
 
-fn fall(model: &FlightModel, start: f64, dt: f64) -> Fall {
+fn fall(model: &FlightModel, environment: Environment, start: f64, dt: f64) -> Fall {
     let throw = ThrowParams {
         speed: 0.0,
         pitch_offset: Angle::from_degrees(start),
         release_height: 500.0,
         ..ThrowParams::default()
     };
-    let mut simulation = Simulation::new(model.clone(), throw, water(), AeroParams::default()).expect("a valid drop");
+    let mut simulation =
+        Simulation::new(model.clone(), throw, environment, AeroParams::default()).expect("a valid drop");
     let mut fall = Fall::default();
     let mut turned = 0.0;
     let mut last_rate = simulation.state().angular_velocity.z;
@@ -337,23 +367,9 @@ fn compared(plate: &Plate, measure: &Measure) -> Vec<(&'static str, f64, f64)> {
     rows
 }
 
-/// Flies one plate of the given span from every start angle, prints each
-/// fall and the comparison, and returns whether the plate passes.
-fn fly_plate(plate: &Plate, span: f64) -> bool {
-    let model = FlightModel::new(&plate.sheet(span)).expect("a plate can fly");
-    let chord = plate.chord();
-    let strip = &model.lattices()[0].strips[0];
-    let inertia = 32.0 * model.inertia().z_axis.z / span / (PI * WATER.0 * chord.powi(4));
-    let added = model.added_mass()[1][1] / (PI / 4.0 * chord * chord * span);
-    println!(
-        "\nplate 1/{}: chord {:.2} mm, span {:.0} mm, I* {inertia:.3}, plate coefficient {:.2}, share of the \
-         circulation {:.2}, added mass {added:.2} of a plate without ends",
-        plate.number,
-        chord * 1e3,
-        span * 1e3,
-        strip.plate_coefficient,
-        strip.span.circulation_share
-    );
+/// Lets `model` fall in `environment` from every start angle and once at
+/// half the time step, and prints each fall.
+fn falls(model: &FlightModel, environment: Environment) -> Vec<Measure> {
     println!(
         "  start | kind | window s | |sideways| | sideways | descent (halves) | |rate| | rate | frequency | angle | \
          turns | one way | swings | upright"
@@ -361,7 +377,7 @@ fn fly_plate(plate: &Plate, span: f64) -> bool {
     let measures: Vec<Measure> = STARTS
         .iter()
         .map(|&start| {
-            let fall = fall(&model, start, PHYSICS_DT);
+            let fall = fall(model, environment, start, PHYSICS_DT);
             let m = measure(&fall);
             println!(
                 "  {start:>4}° | {:?} | {:.2} to {:.2} | {:.1} | {:.1} | {:.1} ({:.1}, {:.1}) | {:.1} | {:.1} | {} | \
@@ -388,12 +404,33 @@ fn fly_plate(plate: &Plate, span: f64) -> bool {
             m
         })
         .collect();
-    let half = measure(&fall(&model, STARTS[2], PHYSICS_DT / 2.0));
+    let half = measure(&fall(model, environment, STARTS[2], PHYSICS_DT / 2.0));
     println!(
         "  {}° at half the step: {:?}, |sideways| {:.1}, sideways {:.1}, descent {:.1}, |rate| {:.1}, rate {:.1}, \
          angle {:.1}°",
         STARTS[2], half.kind, half.sideways_size, half.sideways, half.descent, half.rate_size, half.rate, half.angle
     );
+    measures
+}
+
+/// Flies one plate of the given span from every start angle, prints each
+/// fall and the comparison, and returns whether the plate passes.
+fn fly_plate(plate: &Plate, span: f64) -> bool {
+    let model = FlightModel::new(&plate.sheet(span)).expect("a plate can fly");
+    let chord = plate.chord();
+    let strip = &model.lattices()[0].strips[0];
+    let inertia = 32.0 * model.inertia().z_axis.z / span / (PI * WATER.0 * chord.powi(4));
+    let added = model.added_mass()[1][1] / (PI / 4.0 * chord * chord * span);
+    println!(
+        "\nplate 1/{}: chord {:.2} mm, span {:.0} mm, I* {inertia:.3}, plate coefficient {:.2}, share of the \
+         circulation {:.2}, added mass {added:.2} of a plate without ends",
+        plate.number,
+        chord * 1e3,
+        span * 1e3,
+        strip.plate_coefficient,
+        strip.span.circulation_share
+    );
+    let measures = falls(&model, water());
     let kinds: Vec<Kind> = measures.iter().map(|m| m.kind).collect();
     let right_kind = plate.kind.is_none_or(|kind| kinds.iter().all(|&k| k == kind));
     println!("  kind asked: {:?}; flown: {kinds:?}", plate.kind);
@@ -401,15 +438,20 @@ fn fly_plate(plate: &Plate, span: f64) -> bool {
     for row in 0..compared(plate, &measures[0]).len() {
         let (name, measured, _) = compared(plate, &measures[0])[row];
         let flown: Vec<f64> = measures.iter().map(|m| compared(plate, m)[row].2).collect();
-        let (low, high) = flown.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &v| (l.min(v), h.max(v)));
-        let off = mean(&flown) / measured - 1.0;
-        let within = off.abs() <= TOLERANCE;
+        // A fall without the number (no frequency without swings) fails
+        // the row; the mean is of the falls that have it.
+        let with: Vec<f64> = flown.iter().copied().filter(|v| v.is_finite()).collect();
+        let (low, high) = with.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &v| (l.min(v), h.max(v)));
+        let off = mean(&with) / measured - 1.0;
+        let within = with.len() == flown.len() && off.abs() <= TOLERANCE;
         passes &= within;
         println!(
-            "  {name}: measured {measured}, model {:.1} ({low:.1} to {high:.1}), {:+.0} %{}",
-            mean(&flown),
+            "  {name}: measured {measured}, model {:.1} ({low:.1} to {high:.1}, {} of {} falls), {:+.0} %{}",
+            mean(&with),
+            with.len(),
+            flown.len(),
             100.0 * off,
-            if within { "" } else { "  <- outside 15 %" }
+            if within { "" } else { "  <- fails" }
         );
     }
     passes
@@ -442,6 +484,27 @@ fn the_plates_of_andersen_and_others_without_ends() {
         let passes = fly_plate(plate, 50.0 * plate.chord());
         println!("plate 1/{} without ends: {}", plate.number, if passes { "within 15 %" } else { "not within 15 %" });
     }
+}
+
+/// Beside the test: the plate of D103's own test, a sheet of paper 50 mm
+/// by 1 m in air with the moment of inertia without dimension 0.30
+/// (`plate_without_ends` in `tests/turning_air.rs`), through the same
+/// measure. Andersen's 1/8 plate has that moment of inertia and descends at
+/// 35.8°.
+#[test]
+#[ignore = "experiment E4: the paper plate of D103's test through the measure of the aluminium plates"]
+fn the_plate_of_d103s_test() {
+    println!("moment: {}", moment().label());
+    let (chord, span, inertia) = (0.05, 1.0, 0.30);
+    let environment = Environment { hall: water().hall, ..Environment::default() };
+    let paper = Paper {
+        size: SheetSize { width: span, height: chord },
+        grammage: Grammage::from_gsm(inertia * 3.0 * PI * environment.air_density * chord / 8.0 * 1000.0),
+        thickness: Thickness::from_mm(0.1),
+    };
+    let model = FlightModel::new(&flat(paper)).expect("a plate can fly");
+    println!("paper, {chord} m by {span} m, I* {inertia}, in air; speeds in cm/s");
+    falls(&model, environment);
 }
 
 const PRESETS: [&str; 8] =
