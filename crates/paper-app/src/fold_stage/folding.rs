@@ -266,7 +266,7 @@ fn draw(
     let row = match state.pattern {
         PatternView::Large { .. } => {
             let command = pattern_view::show(ui, frame.view.rect, state, plane);
-            Row { command, hovered: None, detail: None, free: egui::Rect::NOTHING }
+            Row { command, hovered: None, detail: None, told: None, free: egui::Rect::NOTHING }
         }
         PatternView::InPanel => {
             tool_row(ui, frame, state, waiting.zip(proposal.as_ref()), &offered, &offered_moves, shown, keys)
@@ -330,16 +330,18 @@ fn draw(
     // The tools stand over the view (D88): the hint line has the bottom
     // bar to itself.
     let hint_place = hint_place(frame);
-    // Why an off button that was pressed is off (row 115); the list of
-    // moves with one line per entry puts the second line of one here (D113).
-    let doing = tools::told(ui)
-        .or(row.detail.map(str::to_owned))
-        .map(|said| (said, widgets::Tone::Guide))
+    // The list of moves with one line per entry puts the second line of
+    // one here (D113).
+    let doing = row
+        .detail
+        .map(|detail| (detail.to_owned(), widgets::Tone::Guide))
         .or_else(|| match under_way {
             Some(aligning) => aligning::doing(aligning, proposal.as_ref(), metrics.touch),
             None => None,
         })
         .or_else(|| doing(state, &picks, gesture, aimed, proposal.as_ref(), reason.as_deref(), how, metrics.touch));
+    // Why an off button that was pressed is off (row 115).
+    let doing = tools::with_told(doing, row.told.clone());
     // While its line is chosen again, the step's problem is what the player
     // is mending: the hint line says how, not the problem again.
     let mending = matches!(under_way, Some(Aligning::Choosing(choice)) if choice.again.is_some());

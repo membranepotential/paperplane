@@ -461,14 +461,16 @@ fn mirror_button(state: &FoldState) -> Tool<'static> {
 /// for every line, as in the Fold step; "Flaps" opens the list of the
 /// flaps the bend can move, which is open while `list_open`. While no line
 /// waits the row does not show, and its buttons, all off, only keep their
-/// places.
-fn bend_line_row(offer: Option<&BendOffer>, list_open: bool) -> Vec<Tool<'static>> {
+/// places. A line that is `refused` turns them off with a tip that says
+/// so.
+fn bend_line_row(offer: Option<&BendOffer>, refused: bool, list_open: bool) -> Vec<Tool<'static>> {
     let look = |on: bool, chosen: bool| match (on, chosen) {
         (false, _) => FreeLook::Off,
         (true, true) => FreeLook::Chosen,
         (true, false) => FreeLook::Plain,
     };
-    let tip = |on: bool, tip: &'static str| if on { tip } else { text::BEND_NEEDS_A_LINE };
+    let off = if refused { text::NO_BEND } else { text::BEND_NEEDS_A_LINE };
+    let tip = |on: bool, tip: &'static str| if on { tip } else { off };
     let several = offer.is_some_and(|offer| offer.legal.len() > 1);
     let button = |id: &'static str, label: &'static str, glyph, look, tip, opens| Tool {
         id: TestId::new(id),
@@ -521,12 +523,13 @@ fn shaped(
     let folds = plane.fold_failure().is_none();
     let touch = widgets::metrics(ui).touch;
     let notes = [text::SHAPE_ACTION, &text::bend_action(touch)];
+    let mut told = None;
     let rows_height = if state.pattern == PatternView::InPanel {
         let rows = Rows {
             top: vec![bend_button(folds, false), mirror_button(state)],
             note: text::SHAPE_ACTION,
             notes: &notes,
-            line: bend_line_row(None, false),
+            line: bend_line_row(None, false, false),
             waits: false,
             open: None,
             below: 0.0,
@@ -538,6 +541,7 @@ fn shaped(
             Some(Pressed::Line(_)) | None => None,
         };
         command = command.or(pressed);
+        told = drawn.told;
         drawn.places.free.top() - frame.view.rect.top()
     } else {
         command = command.or(pattern_view::show(ui, frame.view.rect, state, plane));
@@ -547,7 +551,7 @@ fn shaped(
         .or_else(|| shell_text::plane_problem(plane, |step| state.row_of_step(step)));
     let refused =
         state.refused.as_ref().map(|refusal| (text::shape_refusal(&refusal.error, row_of(state)), Tone::Problem));
-    let refused = tools::told(ui).map(|said| (said, Tone::Guide)).or(refused);
+    let refused = tools::with_told(refused, told);
     let rest = || {
         let next = if state.insight.openings.is_empty() { text::NOTHING_OPENS } else { text::SHAPE_HINT };
         (next.to_owned(), Tone::Guide)
@@ -642,12 +646,13 @@ fn bending(
 
     let mut command = side_panels(ui, frame, state, plane).command;
     let offer = proposal.as_ref().and_then(|proposal| proposal.as_ref().ok()).filter(|_| waits);
+    let refused = waits && matches!(proposal, Some(Err(_)));
     let notes = [text::SHAPE_ACTION, &text::bend_action(metrics.touch)];
     let rows = Rows {
         top: vec![bend_button(true, true), mirror_button(state)],
         note: notes[1],
         notes: &notes,
-        line: bend_line_row(offer, list_open),
+        line: bend_line_row(offer, refused, list_open),
         waits,
         open: match &state.action {
             Action::Choosing(menu) => Some(menu.opener()),
@@ -694,8 +699,7 @@ fn bending(
     if let (true, true, false, Some(Ok(offer))) = (commit, waits, list_open, &proposal) {
         command = Some(Command::Bend(offer.bends.clone()));
     }
-    let told = tools::told(ui).map(|said| (said, Tone::Guide));
-    let doing = told.or(match (&proposal, gesture) {
+    let doing = match (&proposal, gesture) {
         (Some(Err(refusal)), _) => {
             let lone = state.insight.lone_fold().map(row_of(state));
             Some((text::bend_refusal(&refusal.why, row_of(state), lone), Tone::Problem))
@@ -704,7 +708,9 @@ fn bending(
         (None, _) if beside => Some((text::bend_beside(metrics.touch), Tone::Problem)),
         (None, Gesture::Chosen(_) | Gesture::Dragging { .. }) => Some((text::BEND_SECOND.to_owned(), Tone::Guide)),
         (None, _) => None,
-    });
+    };
+    let told = drawn.as_ref().and_then(|drawn| drawn.told.clone());
+    let doing = tools::with_told(doing, told);
     let hint_place = folding::hint_place(frame);
     let line = hint::line(
         folding::fold_problem(state, plane),

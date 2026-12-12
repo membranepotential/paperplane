@@ -98,6 +98,8 @@ pub const CREASE_NO_SIDE: &str = "A crease moves no paper, so it has no side tha
 pub const TOOL_MENU_TIP: &str = "How you choose the fold line. Keys: 1 to 5.";
 pub const KIND_MENU_TIP: &str = "What the line makes: a valley fold, a mountain fold or a crease. Keys: V, M, C.";
 pub const BEND_TIP: &str = "Bends the corner shown. Key: Enter.";
+/// Why the buttons of a refused bend line are off.
+pub const NO_BEND: &str = "This line does not bend: the hint line says why.";
 /// Why "Bend" and "Other side" are off before a bend line is chosen.
 pub const BEND_NEEDS_A_LINE: &str = "Pick two points on the edges of the plane first.";
 pub const NEAREST: &str = "Use the nearest line that works";
