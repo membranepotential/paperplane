@@ -15,7 +15,7 @@ use crate::plane::{Origin, Plane};
 use crate::state::App;
 use crate::throw_stage::flight::Flown;
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
-use crate::throw_stage::settings::{Charge, Paper, ReleaseAngles, Strength, ThrowMode, range};
+use crate::throw_stage::settings::{Charge, FASTEST, Paper, ReleaseAngles, Strength, ThrowMode, range};
 use crate::throw_stage::text;
 use crate::ui::widgets::Unit;
 
@@ -265,6 +265,35 @@ fn the_speed_slider_marks_the_speeds_the_plane_takes_and_one_line_explains_them(
         assert!(line.contains(&format!("{:.1}", speeds.slowest)) && line.contains(&format!("{:.1}", speeds.fastest)));
         assert!(player.app.shows_text(&line), "one line says what the marks mean: {line}");
     }
+}
+
+/// A plane that rears up only above the slider's top: the slider leaves
+/// that mark off, and the line under it names no speed the slider cannot
+/// set, but the top speed, where the plane still does not rear up.
+#[test]
+fn the_line_under_the_slider_names_no_speed_above_its_top() {
+    let mut player = with_a_band(false);
+    // Suzanne trimmed to glide fast.
+    let suzanne = player.handling();
+    let glide = paper_flight::Glide { speed: 10.0, descent: Angle::from_degrees(15.0) };
+    let trim = suzanne.balance.trim.map(|trim| paper_flight::Trim { glide: Some(glide), ..trim });
+    let fast = paper_flight::Handling { balance: paper_flight::Balance { trim, ..suzanne.balance }, ..suzanne };
+    player.session().airframe.handles_as(fast);
+    player.state().mode = ThrowMode::Exact;
+    player.app.advance(FRAME);
+    let speeds = fast.throw_speeds().expect("a plane that glides has a band");
+    assert!(speeds.loops_above > FASTEST, "the test needs a plane that rears up only above the top: {speeds:?}");
+    assert!(!player.app.is_visible("throw-speed-mark-1"), "the slider has no mark of the loop");
+    let line = player
+        .app
+        .texts()
+        .iter()
+        .map(|shown| shown.text.clone())
+        .find(|text| text.starts_with("Yellow:"))
+        .expect("the line under the slider shows");
+    let named = |speed: f64| line.contains(&Unit::MetresPerSecond.format(speed));
+    assert!(!named(speeds.loops_above), "no speed above the top: {line}");
+    assert!(named(FASTEST) && line.contains("does not rear up"), "the top speed instead: {line}");
 }
 
 /// A plane that glides at no speed has no band and no mark. The panel says

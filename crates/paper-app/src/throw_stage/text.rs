@@ -14,7 +14,7 @@ use paper_geom::Angle;
 
 use super::ThrowTab;
 use super::flight::Unbendable;
-use super::settings::{Gauge, Paper, Strength, ThrowSettings};
+use super::settings::{FASTEST, Gauge, Paper, Strength, ThrowSettings};
 use crate::ui::number::shown_number;
 use crate::ui::widgets::Unit;
 
@@ -78,7 +78,8 @@ pub fn strength(strength: Strength) -> &'static str {
 /// The speeds this plane takes, in one line: what the yellow band and the
 /// mark at the gauge and under the speed slider mean. A plane that only
 /// glides slower than a hand throws has no band there, and the line says
-/// so. A plane without such speeds says why.
+/// so. A plane without such speeds says why. A plane that rears up only
+/// above the slider's top ([`FASTEST`]) gets the top named instead.
 ///
 /// `handling` is worked out for the plane's stiff shape. With the switch
 /// "Paper bends" on (`paper`) the line says so: it names stiff paper,
@@ -86,7 +87,12 @@ pub fn strength(strength: Strength) -> &'static str {
 pub fn speeds(handling: &Handling, paper: Paper) -> String {
     let speeds = handling.throw_speeds();
     let gentlest = Gauge::for_plane(speeds.as_ref()).gentlest();
-    let rears = |loops_above: f64| format!("Above {} it rears up or loops.", Unit::MetresPerSecond.format(loops_above));
+    // No throw is faster than the slider's top: past it, the line names the
+    // top, where the plane still does not rear up.
+    let rears = |loops_above: f64| match loops_above > FASTEST {
+        false => format!("Above {} it rears up or loops.", Unit::MetresPerSecond.format(loops_above)),
+        true => format!("Up to {} it does not rear up.", Unit::MetresPerSecond.format(FASTEST)),
+    };
     let glides = |slowest: f64, fastest: f64| {
         let slowest = shown_number(slowest, Unit::MetresPerSecond.decimals());
         format!("{slowest} to {}", Unit::MetresPerSecond.format(fastest))
@@ -776,13 +782,20 @@ mod tests {
             let glide = Glide { speed, descent: Angle::from_degrees(descent) };
             with(Some(Trim { angle_of_attack: Angle::from_degrees(4.0), glide: Some(glide), neutral_point: None }))
         };
-        let glider = gliding(8.0, 15.0);
+        let glider = gliding(5.0, 15.0);
         let range = glider.throw_speeds().expect("a plane that glides has speeds it takes");
+        assert!(range.loops_above <= FASTEST, "the slider reaches it: {range:?}");
         let line = speeds(&glider, Paper::Stiff);
         for speed in [range.slowest, range.fastest, range.loops_above] {
             assert!(line.contains(&format!("{speed:.1}")), "{line} names {speed:.1}");
         }
         assert!(line.starts_with("Yellow:") && line.matches(". ").count() == 1, "two short sentences: {line}");
+        // Above the slider's top the line names the top instead.
+        let fast = gliding(10.0, 15.0);
+        let beyond = fast.throw_speeds().expect("it glides").loops_above;
+        assert!(beyond > FASTEST, "{beyond}");
+        let line = speeds(&fast, Paper::Stiff);
+        assert!(line.ends_with("Up to 25.0 m/s it does not rear up.") && !line.contains("Above"));
 
         assert_eq!(
             speeds(&with(None), Paper::Stiff),
