@@ -14,6 +14,7 @@ This folder describes the program as it is on `main`: why it is built the way it
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. How the model computes a flight, with the mathematics, and what it leaves out: [flight/model.md](flight/model.md). Measurements on real paper, with the steps for the owner: [flight/measurements.md](flight/measurements.md). The planes for the generalisation test, what their sources expect of them, and their flights of 2026-12-12 (22 hits, 8 misses, 2 not decided of 32): [flight/corpus.md](flight/corpus.md). |
 | [rendering/](rendering/README.md) | The look and the renderer. How a frame is made, with the equations: [rendering/model.md](rendering/model.md). |
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
+| [aesthetics/](aesthetics/README.md) | A proposal, not built: the hall as a cozy place and the program's sound, with renders of the hall as it is, as the base for the owner's target pictures. |
 | [ROADMAP.md](ROADMAP.md) | The plan from 2026-12-11 in seven steps, and the rules of parallel work (D16). |
 | [REQUESTS.md](REQUESTS.md) | Every request and idea of the owner, with its state and where it is written down or built. |
 | [WEAKNESSES.md](WEAKNESSES.md) | Every known weakness of the program, ranked by importance and by how feasible a fix is; the weaknesses that more work on the same approach will not remove; the next fix rounds. |

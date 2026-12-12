@@ -4,7 +4,9 @@
 //! far down the hall, a plane low over the floor, stacks of many layers, a
 //! phone-sized picture, and the shaped dart from above and from four sides,
 //! where a symmetric plane must look symmetric, and every preset pressed
-//! flat on the mat and shaped in the hall.
+//! flat on the mat and shaped in the hall. The views `hall-*` show the hall
+//! alone and `plane-*` the dart in it without a trail; they are the pictures
+//! of `docs/aesthetics/README.md`.
 //!
 //! ```sh
 //! cargo run --release -p paper-render --example look -- <folder> [high|low]
@@ -354,6 +356,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("hall-down", DVec3::new(-6.0, 7.0, -12.0), DVec3::new(50.0, 1.0, 10.0)),
         ("hall-arch-foot", DVec3::new(24.0, 1.7, 10.0), DVec3::new(27.0, 1.2, 15.0)),
         ("hall-far-end", DVec3::new(80.0, 3.0, -8.0), DVec3::new(111.0, 4.0, 6.0)),
+        // The views of `docs/aesthetics/README.md`: what a thrower sees from
+        // the throw line, the end behind the throw line seen from the lane,
+        // the hall from under its ridge, one side wall at eye height, and
+        // the roof with its beams and skylights.
+        ("hall-from-throw-line", DVec3::new(0.0, 1.6, 0.0), DVec3::new(60.0, 2.0, 0.0)),
+        ("hall-home-end", DVec3::new(14.0, 2.2, -5.0), DVec3::new(-6.0, 1.5, 2.0)),
+        ("hall-from-ridge", DVec3::new(-8.0, 13.0, 0.0), DVec3::new(60.0, 0.0, 0.0)),
+        ("hall-across", DVec3::new(20.0, 1.6, -13.0), DVec3::new(24.0, 3.0, 15.0)),
+        ("hall-roof", DVec3::new(30.0, 1.6, 0.0), DVec3::new(45.0, 14.0, 0.0)),
     ]
     .map(|(name, eye, target)| View {
         name: name.to_owned(),
@@ -364,7 +375,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         setting: Setting::Hall,
         overlay: Vec::new(),
     });
-    let all = views.into_iter().chain(symmetry).chain(pressed).chain(shaped).chain(turning).chain(heights).chain(hall);
+    // The dart in the hall for `docs/aesthetics/README.md`, without a trail:
+    // in the hand, in flight seen from the side against the lit wall, and
+    // from behind and above.
+    let mid_flight = DVec3::new(15.0, 2.2, 0.0);
+    let in_hall = [
+        ("plane-in-hand", throw_spot, orbit(throw_spot + shaped_centre, fit(shaped_radius, aspect) * 2.6, 14.0, 9.0)),
+        (
+            "plane-flight-side",
+            mid_flight,
+            Camera { eye: DVec3::new(14.6, 1.9, -1.6), target: mid_flight, fov_y: FIELD_OF_VIEW },
+        ),
+        (
+            "plane-flight-behind",
+            mid_flight,
+            Camera { eye: DVec3::new(13.5, 2.75, -0.45), target: mid_flight, fov_y: FIELD_OF_VIEW },
+        ),
+    ]
+    .map(|(name, at, camera)| View {
+        name: name.to_owned(),
+        geometry: Some(&dart_shaped),
+        pose: Pose::at(at),
+        camera,
+        size: wide,
+        setting: Setting::Hall,
+        overlay: Vec::new(),
+    });
+    let all = views
+        .into_iter()
+        .chain(in_hall)
+        .chain(symmetry)
+        .chain(pressed)
+        .chain(shaped)
+        .chain(turning)
+        .chain(heights)
+        .chain(hall);
     for view in all {
         renderer.set_setting(view.setting);
         let plane = view.geometry.map(|geometry| PlacedPlane { geometry, pose: view.pose, exaggeration });

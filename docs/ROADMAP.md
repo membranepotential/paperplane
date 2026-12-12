@@ -117,6 +117,7 @@ Three rules set the order:
 | 10 | Tests for the ten gaps of the flight mutation run | | Cheap, files of its own; whenever the flight lane is free | The gaps the report names are caught |
 | 11 | The flow simulation's repairs | Requests 127, 149 | They need a rented machine, which the owner decides | The tool passes the three checks of its review |
 | 12 | Quality and release | | Before any work on the look; see [step 7](#step-7-quality-and-release), with the page of all stored pictures and the rest of the docs audit | See step 7 |
+| 12a | The hall as a cozy place, and sound | Requests 182, 183, 11 | The owner drives it himself: [the proposal with renders](aesthetics/README.md) is written; he makes target pictures and example sounds from it. It waits for those, not for the rows above; it owns `paper-render`, a lane of its own | The same views rendered again look like the chosen target; the whoosh and the thud play natively and in the browser |
 | 13 | The look of the interface | Request 136 | Last: the interface is functional, which is what it has to be now | See [step 8](#step-8-the-look-of-the-interface) |
 
 In the night to 2026-12-13 rows 1 and 2 run. Row 3 starts when S8 hands back. Row 4 and the design of row 8 start if the weekly usage allows it (the owner's budget for the night is 98 %; the reset is Sunday 12:00). The rest follows after the reset.
@@ -280,6 +281,8 @@ The one list of what waits for the owner, written at the close of the session of
 5. Experiments 2 (the coin at place B) and 5 with a camera.
 6. A real Zero Fighter folded from the book, with a photo of the nose after step 9.2 and after step 9.3 (weakness 147).
 7. A real Suzanne folded once, to confirm the 57 mm of the wing fold; an A4 sheet with its front edge folded over 0, 8, 11 and 14 times.
+
+Also to make, for the look: target pictures of the hall, made with an image generator from the renders of [aesthetics](aesthetics/README.md#making-the-target-pictures), into `docs/aesthetics/targets/`; example sounds into `docs/aesthetics/sounds/` ([request 183](REQUESTS.md)).
 
 **To decide**
 
