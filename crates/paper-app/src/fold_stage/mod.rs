@@ -386,6 +386,9 @@ enum Command {
     /// Choose again the aligned line of this step, which no longer lands
     /// where it did (D112).
     Again(usize),
+    /// The line that waits behind the open list of moves makes this move,
+    /// chosen there with an arrow key: the list stays open.
+    Choose(Move),
     /// Choose again where the tip of this reverse fold or squash opens,
     /// after the place it opened at is gone (D113).
     Reopen(usize),
@@ -700,6 +703,11 @@ impl FoldState {
                     self.turning = None;
                     self.tool = FoldTool::Align;
                     self.action = Action::Aligning(Aligning::Choosing(choice));
+                }
+            }
+            Command::Choose(how) => {
+                if let Action::Choosing(Menu::Moves(line)) = &mut self.action {
+                    line.pick = Pick::of(how);
                 }
             }
             Command::Reopen(step) => {

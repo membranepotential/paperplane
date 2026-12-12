@@ -48,7 +48,7 @@ use super::pick::Ticks;
 use super::propose::{Ask, Choice, Draft, FlapPick, Offered, Pick, Proposal, choices, moves, propose};
 use super::sight::Asked;
 use super::tools;
-use super::{Action, Command, FoldState, FoldTab, FoldTool, ROOM, Turn, Turning, Waiting, panels, text};
+use super::{Action, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Turn, Turning, Waiting, panels, text};
 use crate::plane::Plane;
 use crate::screen::{CameraRequest, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame, ScreenOutput, WORK_SPOT};
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
@@ -299,8 +299,10 @@ fn draw(
         };
         let pressed = input.clicked.and_then(dot_at);
         let hovered = hover_moved.and_then(dot_at);
+        // While the list of moves is open, the arrow keys go through it.
+        let walk = keys.walk.filter(|_| !matches!(state.action, Action::Choosing(Menu::Moves(_))));
         let selecting =
-            spines::command(&spines, pick.spine(), pressed.as_deref(), keys.walk, hovered.as_deref(), folds, shown);
+            spines::command(&spines, pick.spine(), pressed.as_deref(), walk, hovered.as_deref(), folds, shown);
         command = command.or(selecting);
     }
     let how = hovered.or(chosen.map(|(_, pick)| pick)).unwrap_or_default().how;

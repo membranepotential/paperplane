@@ -53,56 +53,14 @@ fn lacking(player: &Player, state: &str, names: &[&str], missing: &mut Vec<Strin
     }
 }
 
-/// Whether the control called `name` shows whole.
-fn whole(player: &Player, name: &str) -> bool {
-    player.app.control(name).is_some_and(|control| !control.is_cut())
-}
-
-/// Scrolls the list that scrolls until the entry `name` shows whole, by a
-/// third of the list at a time with the wheel; a finger drags it as far. A
-/// list too low for its entries scrolls (`Registry::scrolls`) and shows
-/// its bar (`move_list`).
-fn scroll_to(player: &mut Player, name: &str) {
-    for _ in 0..24 {
-        let Some(&list) = player.app.core().controls().scrolls().first() else { return };
-        if whole(player, name) {
-            return;
-        }
-        let index = |name: &str| name.rsplit('-').next().and_then(|at| at.parse::<usize>().ok());
-        let shown = Move::ALL.len().min(16);
-        let first_shown = (0..shown).find(|&at| player.app.control(&format!("move-choice-{at}")).is_some());
-        let down = first_shown.zip(index(name)).is_some_and(|(first, wanted)| wanted >= first);
-        let step = list.height() / 3.0 * if down { -1.0 } else { 1.0 };
-        let wheel = egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: Vec2::new(0.0, step),
-            phase: egui::TouchPhase::Move,
-            modifiers: egui::Modifiers::NONE,
-            source: egui::MouseWheelSource::Wheel,
-        };
-        player.send([egui::Event::PointerMoved(list.center()), wheel]);
-        player.app.advance(0.5);
-    }
-}
-
-/// [`lacking`] for the entries of the list "What the line does": each
-/// shows whole, at once or once the list is scrolled to it.
-fn lacking_in_the_list(player: &mut Player, state: &str, names: &[&str], missing: &mut Vec<String>) {
-    for name in names {
-        scroll_to(player, name);
-        lacking(player, state, &[name], missing);
-    }
-}
-
-/// The squash taken from the list "What the line does", scrolled to.
+/// The squash taken from the list "What the line does".
 fn squash_from_the_list(player: &mut Player) -> Result<(), String> {
-    if player.app.control("move-choice-0").is_none() && player.app.core().controls().scrolls().is_empty() {
+    if player.app.control("move-choice-0").is_none() {
         player.push("fold-move");
         player.app.advance(0.0);
     }
     let index = Move::ALL.iter().position(|&how| how == Move::Squash).expect("every move is listed");
     let name = format!("move-choice-{index}");
-    scroll_to(player, &name);
     match player.app.control(&name) {
         Some(control) if control.enabled && !control.is_cut() => player.push(&name),
         other => return Err(format!("the list does not offer the squash whole: {other:?}")),
@@ -261,7 +219,7 @@ fn new_states(size: Vec2, device: Device, missing: &mut Vec<String>) {
     player.push("fold-move");
     player.app.advance(0.0);
     let moves = numbered("move-choice", Move::ALL.len());
-    lacking_in_the_list(&mut player, "the moves of a line", &names(&moves), missing);
+    lacking(&player, "the moves of a line", &names(&moves), missing);
     match squash_from_the_list(&mut player) {
         Ok(()) => {
             lacking(&player, "a squash that waits", top_row(&player), missing);
@@ -507,30 +465,38 @@ fn a_phone_turned_with_a_finger_down_folds_nothing() {
 }
 
 /// The smallest sizes of D111 at which the list "What the line does" still
-/// scrolls, with the number of its names that show whole there. Under the
-/// two rows of tools, the view is lower than the title and five entries of
-/// one line each, which a finger needs 44 points high and a mouse 32: the
-/// rest is reached by the scroll, whose bar shows.
-const MOVES_SCROLL: [(Device, [f32; 2], usize); 8] = [
-    (Device::Finger, [828.0, 388.0], 2),
-    (Device::Finger, [788.0, 448.0], 3),
-    (Device::Finger, [596.0, 500.0], 4),
-    (Device::Finger, [468.0, 572.0], 4),
-    (Device::Mouse, [828.0, 300.0], 2),
-    (Device::Mouse, [788.0, 348.0], 3),
-    (Device::Mouse, [596.0, 388.0], 4),
-    (Device::Mouse, [476.0, 436.0], 4),
+/// scrolls, with the number of its names that show whole there: none.
+/// Where one column is too low for the names, they stand in columns
+/// (`move_list`), and every smallest size holds those; the list has no
+/// scroll.
+const MOVES_SCROLL: [(Device, [f32; 2], usize); 0] = [];
+
+/// The columns of the list at the smallest sizes where it has more than
+/// one, and the entries to a column: the rows the view holds under the
+/// title.
+const MOVES_COLUMNS: [(Device, [f32; 2], usize, usize); 8] = [
+    (Device::Finger, [828.0, 388.0], 3, 2),
+    (Device::Finger, [788.0, 448.0], 2, 3),
+    (Device::Finger, [596.0, 500.0], 2, 4),
+    (Device::Finger, [468.0, 572.0], 2, 4),
+    (Device::Mouse, [828.0, 300.0], 3, 2),
+    (Device::Mouse, [788.0, 348.0], 2, 3),
+    (Device::Mouse, [596.0, 388.0], 2, 4),
+    (Device::Mouse, [476.0, 436.0], 2, 4),
 ];
 
 /// The list "What the line does" at every smallest size of D111, for a
-/// finger and for a mouse. Where its five names fit under its title, all
-/// five show whole without a scroll; where they do not ([`MOVES_SCROLL`]),
-/// as many as the height allows, and the rest scroll. Where the view is
-/// too low for the entries with their second lines, each is one line, and
-/// the hint line under the view says the second line of the move the line
-/// makes. No smallest size grows for it.
+/// finger and for a mouse: all five names show whole and none scrolls
+/// ([`MOVES_SCROLL`] is empty), each entry at least as large as a control
+/// of the screen, inside the view, under its button and clear of it. Where
+/// the view is too low for the entries with their second lines, each is
+/// one line, and the hint line under the view says the second line of the
+/// move the line makes; where it is too low for one column, the entries
+/// stand in the columns of [`MOVES_COLUMNS`], read down the first column.
+/// No smallest size grows for it.
 #[test]
 fn the_moves_show_whole_where_they_fit() {
+    assert!(MOVES_SCROLL.is_empty(), "no smallest size scrolls the list");
     let note = crate::fold_stage::text::move_note(Move::Fold, Kind::Valley);
     let mut wrong = Vec::new();
     for (smallest, device) in [(FOR_A_FINGER, Device::Finger), (FOR_A_MOUSE, Device::Mouse)] {
@@ -538,22 +504,94 @@ fn the_moves_show_whole_where_they_fit() {
             let mut player = boomerang_hinge(surveying(Origin::BlankSheet, size, device));
             player.push("fold-move");
             player.app.advance(0.0);
-            let whole_names = (0..Move::ALL.len()).filter(|at| whole(&player, &format!("move-choice-{at}"))).count();
-            let scrolls = !player.app.core().controls().scrolls().is_empty();
-            let expected = MOVES_SCROLL.iter().find(|(its, at, _)| *its == device && Vec2::from(*at) == size);
-            let (should_scroll, should_show) =
-                expected.map_or((false, Move::ALL.len()), |&(_, _, shown)| (true, shown));
-            if (scrolls, whole_names) != (should_scroll, should_show) {
-                wrong.push(format!("{device:?} {size:?}: {whole_names} names whole, scrolls {scrolls}"));
+            let at = |wrong: &mut Vec<String>, what: String| wrong.push(format!("{device:?} {size:?}: {what}"));
+            let entries: Vec<_> =
+                (0..Move::ALL.len()).filter_map(|at| player.app.control(&format!("move-choice-{at}"))).collect();
+            if entries.len() != Move::ALL.len() || entries.iter().any(|entry| entry.is_cut()) {
+                at(&mut wrong, format!("{} of the names whole", entries.iter().filter(|e| !e.is_cut()).count()));
+                continue;
+            }
+            // A finger's target is a control of the screen: 44 points.
+            let least = theme::Metrics::new(device == Device::Finger).control_height;
+            if entries.iter().any(|entry| entry.rect.height() < least || entry.rect.width() < least) {
+                at(&mut wrong, "an entry is smaller than a finger's target".to_owned());
             }
             let view = player.view();
+            let opener = player.app.control("fold-move").expect("the button of the list").rect;
+            if entries.iter().any(|entry| !view.contains_rect(entry.rect) || entry.rect.intersects(opener)) {
+                at(&mut wrong, "an entry leaves the view or covers its button".to_owned());
+            }
+            let mut lefts: Vec<f32> = entries.iter().map(|entry| entry.rect.left()).collect();
+            lefts.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+            let rows =
+                entries.iter().take_while(|entry| (entry.rect.left() - entries[0].rect.left()).abs() < 0.5).count();
+            let columns = MOVES_COLUMNS.iter().find(|(its, at, ..)| *its == device && Vec2::from(*at) == size);
+            let expected = columns.map_or((1, Move::ALL.len()), |&(_, _, columns, rows)| (columns, rows));
+            if (lefts.len(), rows) != expected {
+                at(&mut wrong, format!("{} columns of {rows}, not {expected:?}", lefts.len()));
+            }
             let in_list = player.app.texts().iter().any(|text| text.text == note && view.contains(text.pos));
             let in_hint = player.app.texts().iter().any(|text| text.text == note && text.pos.y > view.bottom());
             if in_list == in_hint {
-                wrong
-                    .push(format!("{device:?} {size:?}: the second line in the list {in_list}, in the hint {in_hint}"));
+                at(&mut wrong, format!("the second line in the list {in_list}, in the hint {in_hint}"));
             }
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The open list covers the line's row on a phone on its side, also
+/// "Fold". Escape closes it, and so does a press beside it, which does
+/// nothing else; a press where "Fold" lies under it does not fold. The
+/// line still waits each time. The arrow keys go down the columns, and
+/// right to the next column.
+#[test]
+fn the_open_list_closes_without_acting_on_what_it_covers() {
+    let size = Vec2::new(788.0, 448.0);
+    let opened = || {
+        let mut player = boomerang_hinge(surveying(Origin::BlankSheet, size, Device::Finger));
+        player.push("fold-move");
+        player.app.advance(0.0);
+        player
+    };
+    let waits = |player: &Player| matches!(player.action(), Action::Line(Gesture::Proposed { .. }));
+    let open = |player: &Player| player.app.control("move-choice-0").is_some();
+
+    let mut player = opened();
+    let fold = player.app.control("fold-commit").expect("Fold").rect;
+    let list = player.app.control("move-choice-0").expect("the list").rect;
+    assert!(list.left() < fold.center().x, "at this size the list covers Fold");
+    player.key(egui::Key::Escape);
+    assert!(!open(&player) && waits(&player), "Escape closes the list: {:?}", player.action());
+
+    let mut player = opened();
+    let beside = player.view().left_bottom() + Vec2::new(20.0, -20.0);
+    player.click_at(beside);
+    player.app.advance(0.5);
+    assert!(!open(&player) && waits(&player), "a press beside closes the list: {:?}", player.action());
+    assert_eq!(player.program().steps.len(), 1, "and does nothing else");
+
+    let mut player = opened();
+    player.click_at(fold.center());
+    player.app.advance(0.5);
+    assert_eq!(player.program().steps.len(), 1, "a press on the covered Fold does not fold");
+    assert!(waits(&player), "{:?}", player.action());
+
+    let mut player = opened();
+    let chosen = |player: &Player| match player.action() {
+        Action::Choosing(menu) => menu.waiting().map(|line| line.pick.how),
+        _ => None,
+    };
+    let enabled: Vec<Move> = (0..Move::ALL.len())
+        .filter(|at| player.app.control(&format!("move-choice-{at}")).is_some_and(|entry| entry.enabled))
+        .map(|at| Move::ALL[at])
+        .collect();
+    player.key(egui::Key::ArrowDown);
+    assert_eq!(chosen(&player), Some(enabled[1]), "down goes to the next entry, and the list stays open");
+    player.key(egui::Key::ArrowUp);
+    player.key(egui::Key::ArrowRight);
+    let rows = MOVES_COLUMNS.iter().find(|(its, at, ..)| *its == Device::Finger && Vec2::from(*at) == size);
+    let rows = rows.expect("the list has columns here").3;
+    let next_column = Move::ALL[rows..].iter().find(|how| enabled.contains(how)).copied();
+    assert_eq!(chosen(&player), next_column, "right goes to the next column");
 }

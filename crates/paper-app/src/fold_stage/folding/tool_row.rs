@@ -389,7 +389,7 @@ pub(super) fn tool_row(
     }
     let from_list = open.zip(drawn.opener).map(|(menu, opener)| match (menu, waiting) {
         (Menu::Moves(line), Some(_)) => {
-            let picked = move_list::show(ui, drawn.places.free, state, line, opener, moves);
+            let picked = move_list::show(ui, drawn.places.free, state, line, opener, moves, keys.arrow);
             (picked.command, picked.hovered, picked.detail)
         }
         _ => {

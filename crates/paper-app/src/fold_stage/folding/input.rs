@@ -13,6 +13,9 @@ use crate::screen::ViewInput;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Keys {
     pub walk: Option<Way>,
+    /// The arrow key pressed, which also makes `walk`: the open list of
+    /// moves goes through its columns with it.
+    pub arrow: Option<Key>,
     pub cancel: bool,
     pub commit: bool,
     /// A tool's key, 1 to 5 (row 96, D112).
@@ -61,8 +64,13 @@ impl Keys {
         }
         ui.input_mut(|input| {
             let mut pressed = |key: Key| pressed_anew(input, Modifiers::NONE, key);
-            let back = pressed(Key::ArrowLeft) | pressed(Key::ArrowUp);
-            let forward = pressed(Key::ArrowRight) | pressed(Key::ArrowDown);
+            let arrows = [Key::ArrowLeft, Key::ArrowUp, Key::ArrowRight, Key::ArrowDown].map(|key| pressed(key));
+            let arrow = [Key::ArrowLeft, Key::ArrowUp, Key::ArrowRight, Key::ArrowDown]
+                .into_iter()
+                .zip(arrows)
+                .find_map(|(key, pressed)| pressed.then_some(key));
+            let back = arrows[0] | arrows[1];
+            let forward = arrows[2] | arrows[3];
             let walk = match (back, forward) {
                 (true, false) => Some(Way::Back),
                 (false, true) => Some(Way::Forward),
@@ -71,7 +79,7 @@ impl Keys {
             let tool = FoldTool::ALL.into_iter().find(|&tool| pressed(tools::tool_key(tool)));
             let kind = Kind::ALL.into_iter().find(|&kind| pressed(tools::kind_key(kind)));
             let moves = pressed(tools::MOVES_KEY);
-            Keys { walk, cancel: pressed(Key::Escape), commit: pressed(Key::Enter), tool, kind, moves }
+            Keys { walk, arrow, cancel: pressed(Key::Escape), commit: pressed(Key::Enter), tool, kind, moves }
         })
     }
 }
