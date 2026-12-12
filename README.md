@@ -47,3 +47,7 @@ The current state of the work and the open questions are in [STATUS.md](STATUS.m
 - No physics engine. We write the flight physics ourselves.
 - Folding works step by step, as in printed folding instructions. Physical paper behaviour (thickness, crease stiffness, flex) is layered on top.
 - Stylized papercraft look.
+
+## Licence
+
+All rights reserved. The source is public to read, not to reuse: see [LICENSE](LICENSE). Third-party files keep their own licences, for example the B612 fonts under the SIL Open Font License ([crates/paper-app/assets/fonts/OFL.txt](crates/paper-app/assets/fonts/OFL.txt)).

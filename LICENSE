@@ -1,0 +1,10 @@
+Copyright (c) 2026 Felix Peppert. All rights reserved.
+
+The source is public so that people can read it. No permission is
+granted to copy, modify, distribute or sell it, in whole or in part,
+beyond what GitHub's Terms of Service allow for viewing and forking
+on GitHub.
+
+Third-party files keep their own licences, for example the B612 fonts
+in crates/paper-app/assets/fonts/ (SIL Open Font License, see OFL.txt
+there).
