@@ -53,7 +53,7 @@ The brief is the agent's only context. It contains:
 - **The slot line** from above, and these rules:
   - One cargo command at a time.
   - Headless only: no window on the desktop (`xvfb-run` is installed). No network.
-  - No waiting loop of any kind: not on `pgrep -f`, not on a log line, not `until grep … <output file>; do sleep 5; done`. Such a loop never ends when the awaited line never comes, and it outlives its agent: on 2026-12-11 28 of them were still running hours after their agents had finished. A long command runs in the foreground with a timeout, or in the background, and the agent goes on when the harness reports that it ended.
+  - No waiting loop of any kind: not on `pgrep -f`, not on a log line, not `until grep … <output file>; do sleep 5; done`. Such a loop never ends when the awaited line never comes, and it outlives its agent: on 2026-12-11 28 of them were still running hours after their agents had finished. On 2026-12-12 an agent left eight more although its brief forbade them: `until ! pgrep -f "tools/check --changed"` matches the loop's own shell, whose command line holds that text, so it can never end. Write this reason into the brief; a bare rule was not enough. A long command runs in the foreground with a timeout, or in the background, and the agent goes on when the harness reports that it ended.
   - The shell is zsh: `$VAR` does not word-split, arrays start at 1, a word starting with `=` fails. Commit messages go into a file and are passed with `-F`.
   - A change to Markdown ends with `jumanji check docs README.md crates/*/README.md` and 0 problems. Link text in square brackets is written `[\[name\]](#anchor)`.
   - A design decision gets the next free number (the highest is in `docs/README.md`) and its row in the hub.
@@ -66,8 +66,9 @@ Reviews work best when the reviewer plays a role: a tester who plays the program
 
 1. Save it to `.claude/reports/<round>-<topic>.md` (the folder is not in git).
 2. Treat it as a claim. Read the diff and look at the pictures it names. Its checks are repeated by the bundle's run of every check at the merge, not one by one. Claims that were wrong before: "the installed tool already does this" (the binary was older than the source), numbers measured while a temporary edit was in place.
-3. Send the owner one notification for the result (topic `paperplane`).
-4. Findings of a review go into one fix round per area. An agent whose own edit was refused because the file belongs to another workstream reports the finding; the main session passes it to the owner of that file.
+3. Look for shells the agent left: `pgrep -P <pid of the claude process> -a`, and for each shell its folder (`readlink /proc/<pid>/cwd`). End by pid every loop that belongs to the finished agent's worktree. Do this at each hand-back, not only after the round.
+4. Send the owner one notification for the result (topic `paperplane`).
+5. Findings of a review go into one fix round per area. An agent whose own edit was refused because the file belongs to another workstream reports the finding; the main session passes it to the owner of that file.
 
 ## Merging
 
