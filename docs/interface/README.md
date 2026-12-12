@@ -20,6 +20,7 @@ Decision on this page:
 - [D111: Below the smallest size one message replaces the screens, and changes nothing](#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing)
 - [D112: One tool "Align" makes every other fold line from two alignments](#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments)
 - [D113: The squash fold is a move of the list, and a tip that opens at several folds asks which](#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which)
+- [D114: A bend line is marked on the shaped plane](#d114-a-bend-line-is-marked-on-the-shaped-plane)
 
 Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52, D87).
 
@@ -475,6 +476,28 @@ A line chosen again replaces only the landing of its step: the pair it stores st
 **Rejected.** A squash tool that asks for the hinge after a flap: the line that waits already is a hinge, and the list already asks the engine per line. Offering the spines in the list of moves: a spine is a place on the paper, and two spines can lie at one place of the packet, so only the preview shows which is meant. The tool key for the spines: it chooses a tool, which drops the line.
 
 **Limits.** What the player loses with a squash as two rows: the list does not say "squash"; deleting the second row leaves the flap opened; making one row the other way turns that step alone, which the engine usually refuses; the Shape step gives neither step a slider ([D109](../folding/fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)). A squash with "Mirror" on asks the engine for the partner of each step; if one partner is refused, the whole squash is refused.
+
+## D114: A bend line is marked on the shaped plane
+
+**Decision.** (Added 2026-12-12, request 103, round "fold screen, rows of rank 2A".)
+
+1. **The plane stays in its shape.** "Bend a corner" no longer lays the plane flat. The plane keeps its shape, its place and the camera, so nothing in the view moves when the button is pressed ([D92](#d92-nothing-moves-under-the-pointer)). The player marks the two points of the bend line on the plane as it stands in the view. The points to take are the ones the flat packet offered: the landmarks, a point every 5 mm along the edges and creases, and a point at a measure on an edge.
+2. **From the pointer to the paper.** The screen follows the line of sight from the pointer to the first panel of the shaped plane it meets. That panel's own placing (`orient::Lay`) turns the place into a point of the sheet, and the finished packet turns that into a place of the packet (`Packet::locate`). The other way, a place of the packet is one point of the sheet per layer, so a point to take shows on the plane once per layer. The pointer takes the one nearest to it that the viewer sees: a point hidden behind other paper is not taken, and has no dot (`fold_stage::aim`).
+3. **The stored step is the same.** A bend is still a `Bend` whose line runs through two places of the finished packet, with the flaps it bends, as `paper-fold` cuts it. Only where the player points changes. The session journal logs the bend as before, in the shape that settles (`shape_settled`), so the format stays.
+4. **The preview is on the plane.** A bend line that the engine takes shows in `valley` green on the paper it crosses, and the plane shows the bend made at its first angle, 5°, with the paper that bends as a ghost. A refused line shows in red on the plane, and the hint line says why, as before.
+5. **Beside the plane.** A click or tap that meets no paper of the plane says so in the hint line, in red: "That is beside the plane. Click a point on an edge of the plane." It stays until the next press. A drag beside the plane turns the view, as before.
+6. **Touch.** While a finger drags a point, the round lens above it shows the edges of the plane that the viewer sees, the points, and the line ([D18](#d18-one-notebook-style-interface-for-all-screens)). The rows and the hint line are the ones of the step at rest, so the smallest sizes of [D111](#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing) do not grow.
+
+**Why.** The owner found it hard to imagine on the flat packet where a bend goes (request 103). The bend line is still defined on the packet, because the engine cuts a bend there ([folding model, section 11](../folding/model.md)): `paper-fold`, saved planes and journals stay as they are, and only the screen changes.
+
+**Rejected.** A bend defined on the plane as it stands, as a line in space: `paper-fold` would need another kind of bend, and older saved planes a second reading. The flat packet beside the shaped plane: two pictures of one paper in one view, and the owner's point is where the player points. Choosing the flaps by the wing the player points at: the flaps are counted from the top of the packet, and the paper a point shows on is one of several layers there; "Flaps" chooses, and the ghost shows which paper bends.
+
+**Limits.**
+
+- A bend line runs straight on the packet. Where its two points lie on panels that stand at an angle to each other, such as one point on a wing and one on the keel, the line runs on the plane over the fold between them, bent with the paper; the preview shows it so, and the engine takes or refuses it as on the flat packet.
+- Which paper bends follows the flaps, counted from the top of the packet, not the layer the player pointed at. With "Mirror" off, a point on the lower wing can bend the upper one; the ghost shows it, and "Flaps" changes it.
+- A layer that lies within 1 mm behind the paper the viewer sees counts as seen: the layers of a stack lie a paper's thickness apart, and they share their points on the packet anyway.
+- The pointer takes a point only where the plane can be shaped. A plane the engine refuses to shape shows its flat packet in the Shape step, and the points are marked on that.
 
 ## The three steps
 
