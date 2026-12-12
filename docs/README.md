@@ -129,7 +129,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D102](rendering/README.md#d102-stacks-hang-on-each-other-at-their-creases) | Stacks hang on each other at their creases | [rendering/](rendering/README.md) |
 | [D103](flight/README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) | The air pushes a turning plate sideways (the added-mass force of Li and others) | [flight/](flight/README.md) |
 | [D104](flight/next-model.md#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm) | Built in part: the air's loads on the bending shapes are renewed every step ([D48](flight/flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)); the 8 mm mesh is withdrawn ([D70](flight/flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)) | [flight/](flight/flexible-plane.md) |
-| [D105](flight/next-model.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) | Design, not built: the mesh solved with exact angles is the reference for bending | [flight/](flight/next-model.md) |
+| [D105](flight/flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) | The mesh solved with exact angles is the reference for bending (built as code for tests; no flight uses it) | [flight/](flight/flexible-plane.md) |
 | [D106](flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) | How paper bends inside a part is not chosen yet | [flight/](flight/next-model.md) |
 | [D107](flight/next-model.md#d107-the-air-still-does-not-see-bending-inside-a-chord) | The air still does not see bending inside a chord | [flight/](flight/next-model.md) |
 | [D108](folding/aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each) | A fold line is fixed by two alignments of one equation each (built in the fold engine; the fold screen does not offer it yet) | [folding/](folding/aligned-lines.md) |
@@ -143,7 +143,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 |---|---|---|---|
 | [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65, D78, D81 | all |
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71, D108 to D110 | `paper-geom`, `paper-fold` |
-| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93, D103, D104 (in part), D105 to D107 (design) | `paper-flight`, `paper-cli` |
+| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93, D103, D104 (in part), D105 (test code), D106 and D107 (design) | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76, D82, D83, D94, D102 | `paper-render`, `paper-app` |
 | [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86 to D92, D111 | `paper-app` |
 
