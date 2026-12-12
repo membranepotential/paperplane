@@ -1,6 +1,8 @@
 //! Text of the fold screen (D18 "Words").
 
-use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ReverseWay, ShapeError, Unaligned, ViewFrom, WhyNoSpine};
+use paper_fold::{
+    Asymmetry, Direction, FoldError, NoPartner, PairError, ReverseWay, ShapeError, Unaligned, ViewFrom, WhyNoSpine,
+};
 
 use super::align::{Image, Mover, Said};
 use super::propose::{FlapRun, Kind, Move, NotHere, Why};
@@ -586,7 +588,12 @@ pub fn align_again(lines: usize, touch: bool, image: &Image) -> String {
 }
 
 /// Why a line chosen again has no mirror image, as a clause.
-fn no_image(none: &NoPartner) -> &'static str {
+fn no_image(refused: &PairError) -> &'static str {
+    let none = match refused {
+        PairError::First(_) => return "the fold of this line is refused",
+        PairError::Partner { .. } => return "the fold of its mirror image is refused",
+        PairError::NoPartner(none) => none,
+    };
     match none {
         NoPartner::PacketNotSymmetric { .. } => "the paper is not symmetric here",
         NoPartner::NoSuchFlaps => "no flaps on the other side match this line",
@@ -952,7 +959,7 @@ mod tests {
             assert!(said.ends_with(EACH_SIDE_ALONE), "{said}");
         }
         assert_eq!(
-            no_image(&NoPartner::NoneFound),
+            no_image(&PairError::NoPartner(NoPartner::NoneFound)),
             "the program found no single fold that makes it",
             "the clause for a line chosen again"
         );
