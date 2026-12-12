@@ -8,17 +8,17 @@ Sources are abbreviated: "row N" is a row of [REQUESTS.md](REQUESTS.md); R13 to 
 
 ## Counts
 
-96 rows on 2026-12-12 (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11, and rows 118 and 119 left with the tests written from it; rows 28 and 29 left with the layers that hang on each other (D94, D102), which added rows 122 and 123; rows 3 to 6, 16, 18 to 23, 32, 48 and 49 left with bundle 5, and rows 109 and 110 with "too small" (D111); row 124 was added; rows 125 to 127 came with the round "fold tools" (D112, D113); the numbers of the other rows stay). Counted by a script over the rows of the list: each row's rank is its importance and feasibility cells, and the area is its area cell.
+95 rows on 2026-12-12 (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11, and rows 118 and 119 left with the tests written from it; rows 28 and 29 left with the layers that hang on each other (D94, D102), which added rows 122 and 123; rows 3 to 6, 16, 18 to 23, 32, 48 and 49 left with bundle 5, and rows 109 and 110 with "too small" (D111); row 124 was added; rows 125 to 127 came with the round "fold tools" (D112, D113), and row 126 left with its fix round; the numbers of the other rows stay). Counted by a script over the rows of the list: each row's rank is its importance and feasibility cells, and the area is its area cell.
 
 | Rank | 1A | 1B | 1C | 2A | 2B | 2C | 3A | 3B | 3C |
 |---|---|---|---|---|---|---|---|---|---|
-| Rows | 0 | 0 | 1 | 8 | 22 | 10 | 23 | 22 | 10 |
+| Rows | 0 | 0 | 1 | 8 | 22 | 10 | 23 | 21 | 10 |
 
 | Area | Rows | of them rank 1 | rank 2 |
 |---|---|---|---|
 | throw screen | 10 | 0 | 7 |
 | flight model | 15 | 0 | 7 |
-| fold screen | 12 | 0 | 10 |
+| fold screen | 11 | 0 | 10 |
 | tests and tools | 16 | 0 | 1 |
 | gallery and saving | 7 | 0 | 2 |
 | look | 10 | 0 | 5 |
@@ -124,7 +124,6 @@ One row has rank 1: row 27, which needs a new method (1C). No row is 1A or 1B. T
 | 94 | Suzanne's dihedral varies along the wing; the preset has one hinge angle | | gallery and saving | `docs/folding/README.md` "Open points"; ROADMAP step 5 | 3 | B | planned: step 5 | |
 | 95 | No ground effect | | flight model | `docs/flight/README.md` "What the model leaves out"; `model.md` 14.4 | 3: below 1 % of distance | B: needs a formula with a source | ROADMAP "Later" only | |
 | 96 | The layer check leaves out facets thinner than 20 nm; `levels_of_parts` compares every pair | | fold engine | T4 "What stays weak"; RF-fold | 3 | B | not planned | |
-| 126 | Two spines at one place: the pointer reaches only the first | Where a tip opens at two folds that lie on each other in the packet, one dot marks both; the arrow keys reach both, a click only the first | fold screen | D113 "Limits"; `tucks-and-reverse-folds.md` "What the fold screen needs" | 3: the preview shows which is meant | B: a second press on the dot, or the dots on the unfolded sheet | not planned | |
 | **3C** | | | | | | | | |
 | 97 | The air does not see bending inside a chord | A tab pressed flat and a lengthwise bend are invisible to the air; about 0.9° of trim at 20 m/s missing | bending | D60, D69; TRY-IT bending row; FX4; R15 #2 | 3: hard throws | C: two couplings made a mode grow (FX3, FX4); needs a lattice with panel edges on creases | in work: "bending experiments" (STATUS `Now`) | That experiment |
 | 98 | The borders between flight modes of a plate lie wrong; no bounding | Glides where Li's plates bound; `weighted-plate` glides at 4.7 against 3.1 to 3.6 | flight model | limit 2; ignored tests `validation.rs:258`, `:272`; research 16; R15 #9 | 3 (2 once the weighted sheet is a player's plane, step 5) | C | in work: step 3 "air experiments"; slice 4b | The air experiments with a lift that follows with a delay (R15 rank 3) |

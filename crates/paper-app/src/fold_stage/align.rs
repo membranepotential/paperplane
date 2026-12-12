@@ -21,7 +21,7 @@ use paper_geom::DVec2;
 
 use super::FoldTool;
 use super::gesture::{Grip, PointerInput, Reach};
-use super::pick::{Anchor, Edge, Picks, Ticks};
+use super::pick::{Anchor, Edge, Picks};
 use super::propose::Draft;
 use crate::plane::Plane;
 
@@ -443,6 +443,7 @@ mod tests {
     use paper_fold::{Paper, ViewFrom};
 
     use super::*;
+    use crate::fold_stage::pick::Ticks;
 
     const W: f64 = 0.21;
     const H: f64 = 0.297;

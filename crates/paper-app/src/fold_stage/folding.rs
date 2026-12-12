@@ -23,7 +23,7 @@ mod wording;
 use std::sync::Arc;
 
 use egui::{Pos2, Ui};
-use paper_fold::{HingeAngle, PaperPoint, Shape, Step, ViewFrom, shape};
+use paper_fold::{HingeAngle, Shape, Step, ViewFrom, shape};
 use paper_geom::{Angle, DVec2};
 use paper_render::Exaggeration;
 
@@ -193,9 +193,9 @@ fn draw(
         }
         _ => Vec::new(),
     };
-    let spine_at = |at: Pos2| spines::at(&spines, &to_window, metrics.snap_distance, at);
+    let dot_at = |at: Pos2| spines::at(&spines, &to_window, metrics.snap_distance, at);
     let mut input = read_pointer(ui, frame.view);
-    if input.pressed.is_some_and(|at| spine_at(at).is_some()) {
+    if input.pressed.is_some_and(|at| dot_at(at).is_some()) {
         input.pressed = None;
     }
     let mut align_command = None;
@@ -285,28 +285,23 @@ fn draw(
         command = command.or(measure_card(ui, row.free, &picks, draft, &to_window).map(Command::Line));
     }
 
-    // The ghost follows the choice of flaps or the move under the pointer,
-    // or the spine under the mouse.
-    let mouse = frame.view.response.hover_pos().filter(|_| !metrics.touch);
-    let spine_hovered = mouse.and_then(spine_at);
-    let hovered = row.hovered.or_else(|| Some(waiting?.pick.at_spine(spine_hovered?)));
+    // The ghost follows the choice of flaps or the move under the pointer.
+    let hovered = row.hovered;
     let previewed = hovered.zip(waiting).map(|(pick, Waiting { draft, .. })| {
         state.sight.hovered.get(Asked { draft, pick, kind, mirror }, || propose(&ask(draft, pick))).clone()
     });
     if interactive && let Some(Waiting { pick, .. }) = waiting {
-        // What the view shows for a spine: the preview of the one the line
-        // opens at, or of the one under the mouse.
-        let preview = |spine: PaperPoint| {
-            if pick.spine() == Some(spine) {
-                proposal.as_ref()
-            } else if spine_hovered == Some(spine) {
-                previewed.as_ref()
-            } else {
-                None
-            }
+        // The spine selected is the one the line opens at; the view
+        // previews it, and the dots and arrow keys change it (D113).
+        let folds = match &proposal {
+            Some(Ok(offer)) => Some(offer.steps.as_slice()),
+            _ => None,
         };
-        let clicked = input.clicked.and_then(spine_at);
-        command = command.or(spines::command(&spines, pick, clicked, keys.walk, preview, shown));
+        let pressed = input.clicked.and_then(dot_at);
+        let hovered = hover_moved.and_then(dot_at);
+        let selecting =
+            spines::command(&spines, pick.spine(), pressed.as_deref(), keys.walk, hovered.as_deref(), folds, shown);
+        command = command.or(selecting);
     }
     let how = hovered.or(chosen.map(|(_, pick)| pick)).unwrap_or_default().how;
     let proposal = previewed.or(proposal);
@@ -375,6 +370,7 @@ fn draw(
             aligning::draw(&mut scene, &table, aligning, aimed);
         }
         spines::draw(&mut scene, &table, &spines);
+        spines::label(ui, frame.view.rect, &to_window, &spines);
         if let Some(proposal) = &proposal {
             let draft = chosen.map(|(draft, _)| draft);
             draw_proposal(&mut scene, &table, proposal, draft, kind, frame.view.projection.camera.eye);

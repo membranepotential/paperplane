@@ -92,9 +92,18 @@ pub(super) fn sky_king_hinge(player: Player) -> Player {
     player
 }
 
+/// The spine the line that waits opens at.
+fn spine_of(player: &Player) -> Option<PaperPoint> {
+    match player.action() {
+        Action::Line(Gesture::Proposed { pick, .. }) => pick.spine(),
+        other => panic!("{other:?}"),
+    }
+}
+
 /// A squash whose tip opens at several folds asks which: the dots mark
-/// the spines, the arrow keys go through them, a click on one previews or
-/// folds it, and the step stores the spine chosen.
+/// the spines, the arrow keys go through them, a press on a dot selects
+/// its spine, and a press on the selected spine of a dot that holds it
+/// alone folds it. The step stores the spine chosen.
 #[test]
 fn a_tip_that_opens_at_several_folds_asks_for_its_spine() {
     for player in [Player::desktop(Origin::BlankSheet), Player::phone(Origin::BlankSheet)] {
@@ -107,28 +116,54 @@ fn a_tip_that_opens_at_several_folds_asks_for_its_spine() {
             refused(&player),
             Some(Err(refusal)) if matches!(refusal.why, Why::Fold(FoldError::NoSpine { why: WhyNoSpine::Several, .. }))
         ));
-        assert!(player.hint_line().join(" ").contains("the yellow dots mark them"), "{:?}", player.hint_line());
-        let spine_of = |player: &Player| match player.action() {
-            Action::Line(Gesture::Proposed { pick, .. }) => pick.spine(),
-            other => panic!("{other:?}"),
-        };
+        assert!(player.hint_line().join(" ").contains("The yellow dots mark them"), "{:?}", player.hint_line());
         player.key(Key::ArrowRight);
         assert_eq!(spine_of(&player), Some(spines[0].0), "the arrow key takes the first spine");
         player.key(Key::ArrowRight);
         player.key(Key::ArrowLeft);
         assert_eq!(spine_of(&player), Some(spines[0].0), "and goes back and forth");
-        // A click on the dot of the spine the line opens at folds it, where
-        // it folds; else the click chooses it, and the next folds.
-        let at = player.at_place(spines[1].1);
+        // Spine 0 has a dot of its own: a press on it, selected, folds it.
+        let at = player.at_place(spines[0].1);
         player.click_at(at);
-        if player.program().steps.len() == 12 {
-            assert_eq!(spine_of(&player), Some(spines[1].0));
-            player.click_at(at);
-        }
         player.settle();
         let steps = &player.program().steps;
-        assert_eq!(steps.len(), 14, "the squash folds at the spine chosen: {:?}", player.hint_line());
-        assert_eq!(steps[12].spine(), Some(spines[1].0), "the step stores the spine");
+        assert_eq!(steps.len(), 14, "the squash folds at the spine selected: {:?}", player.hint_line());
+        assert_eq!(steps[12].spine(), Some(spines[0].0), "the step stores the spine");
+    }
+}
+
+/// Each of the three spines of the Sky King, two of which share a dot, is
+/// reached by presses on its dot, with a mouse and with a finger, and
+/// "Fold" then makes what `squash` makes for that spine. No press folds a
+/// spine of a dot that holds two.
+#[test]
+fn each_spine_of_the_sky_king_folds_as_the_engine_says() {
+    for index in 0..3 {
+        for player in [Player::desktop(Origin::BlankSheet), Player::phone(Origin::BlankSheet)] {
+            let mut player = sky_king_hinge(player);
+            let before = player.packet().clone();
+            player.choose_move(Move::Squash).expect("squash listed");
+            let spines = player.state().sight.spines.value().cloned().expect("spines");
+            let Action::Line(Gesture::Proposed { draft, .. }) = player.action().clone() else { panic!() };
+            let spine = spines[index].0;
+            let made = squash(&before, &draft.spec(), &FlapChoice::All, Direction::Valley, Some(spine))
+                .expect("the engine squashes at each spine");
+            let at = player.at_place(spines[index].1);
+            for _ in 0..spines.len() {
+                if spine_of(&player) == Some(spine) {
+                    break;
+                }
+                player.click_at(at);
+                assert_eq!(player.program().steps.len(), 12, "{:?} spine {index}: a press folded", player.device);
+            }
+            assert_eq!(spine_of(&player), Some(spine), "{:?}: presses on its dot reach spine {index}", player.device);
+            // The next frame shows the preview of the spine selected.
+            player.app.advance(0.0);
+            assert!(!player.hint_line().join(" ").contains("yellow dots"), "{:?}", player.hint_line());
+            player.push("fold-commit");
+            player.settle();
+            assert_eq!(player.program().steps[12..], made.steps, "{:?} spine {index}", player.device);
+        }
     }
 }
 

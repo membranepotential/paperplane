@@ -750,8 +750,8 @@ const JOINED_FLAPS: &str =
 
 /// A reverse fold or a squash whose tip opens at several spines: the screen
 /// marks them, and the player chooses one (D113).
-pub const SEVERAL_SPINES: &str =
-    "This tip can open at more than one of its folds: the yellow dots mark them. Choose one on the paper.";
+pub const SEVERAL_SPINES: &str = "This tip can open at more than one of its folds. The yellow dots mark them; a number says how many share a dot. \
+     Choose one, then Fold.";
 
 fn no_partner(none: &NoPartner, lone: Option<usize>) -> String {
     match (none, lone) {
