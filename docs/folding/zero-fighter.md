@@ -3,6 +3,7 @@
 Takuo Toda's Zero Fighter flew 29.2 s in 2010, the time-aloft record ([records](../research/01-records.md#time-aloft)). Its twelve steps are published in Toda and Dewar, *Out of This World Paper Airplanes Kit* (Tuttle, 2018), with pictures and without numbers. This page says how the fold program folds it from an A5 sheet, which lengths are read from the pictures, what flight we expected of it and what the model flew, and how to fold it by hand on the fold screen. Written 2026-12-12.
 
 - The program is `crates/paper-fold/tests/corpus/zero_fighter.ron`, a program of the fold program corpus: 29 steps, every line made by a tool of the fold screen. It is not in the gallery yet: the gallery preset, with its trim bends, is on the branch `zero-fighter-gallery` and waits there, because the renderer's mesh tests, the flight model's sideways and slider checks and the app's stored pictures fail with a ninth preset (see "Not merged" below).
+- To look at it in the program: `cargo run --release -p paper-app -- --program crates/paper-fold/tests/corpus/zero_fighter.ron` opens the folded plane in the Fold step, where the list of steps walks through the book's folds; the Shape and Throw steps work on it too, without the trim bends of the gallery preset.
 - The test `the_zero_fighter_has_the_shape_of_the_books_pictures` (`crates/paper-fold/tests/corpus.rs`) folds it to the end and checks the shape that the book's last pictures show.
 - What was read from the pictures, step by step, is in [research: books](../research/15-books.md#the-zero-fighter-the-fold-sequence).
 
@@ -80,7 +81,7 @@ A measured point: press on an edge where no mark is. The card shows the distance
 
 With a mouse and a keyboard. The keys: 1 "Point to point", 2 "Edge to edge", 3 "Two points", 4 "Align"; V valley, M mountain, C crease; T opens "Other folds"; Enter folds the line that waits. "Other side" makes the other part of the paper move. After each step, compare the view with the step's picture in the book. The plane is mirror-symmetric, but every line is folded on its own: the pairs of the program are two steps each.
 
-1. Open a bare A5 sheet (not tested: the test opens the sheet itself). **Not possible yet on this branch**: the gallery offers a blank A4 sheet only. With the gallery preset (branch `zero-fighter-gallery`): open the page of "The Zero Fighter" and press "Fold it step by step"; a fold made there replaces the book's steps.
+1. Open a bare A5 sheet (not tested: the test opens the sheet itself). **Not possible yet**: the gallery offers a blank A4 sheet only, and the program has no way to start from an empty sheet of another size. With the gallery preset (branch `zero-fighter-gallery`): open the page of "The Zero Fighter" and press "Fold it step by step"; a fold made there replaces the book's steps.
 2. Switch "Mirror" off (the right end of the top row) (the test).
 3. Centre line (the test): press 3 and C, click the middle of the bottom edge and the middle of the top edge, press Enter.
 4. Line 1, left (the test): press 2 and V, drag the left half of the bottom edge onto the centre crease, press Enter.
