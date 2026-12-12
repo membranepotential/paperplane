@@ -487,10 +487,11 @@ Presets are fold programs stored as files in `crates/paper-fold/presets/`. We wr
 | The Champ (Blackburn) | Glider | US Letter, 90 g/m² | 13 | 10PaperAirplanes, Blackburn's own page. |
 | Suzanne (Collins, 69.14 m, 2012) | Glider | A4, 100 g/m² | 8 | Make magazine. The original is taped, ours is not. One hinge angle per wing stands for a dihedral that varies along the wing. |
 | Front Four | Glider | US Letter, 80 g/m² | 8 | Maker Camp handout |
+| The Zero Fighter (Toda, 29.2 s, 2010) | Glider | A5, 80 g/m² | 18 | Toda and Dewar's book. Two lengths are read from its pictures, which give no numbers; the nose lock lies to one side, as in the book, so its folds are not mirror pairs. Step by step: [zero-fighter.md](zero-fighter.md). |
 
-Every preset except Front Four also has a trim bend at the rear of each wing: a strip or corner of 20 to 40 mm bent by 6° to 10°, as a hand does before a throw. The sources give no angle for it. We set each one with the flight model so that the plane balances and glides, and set it again when the model changes; the file of the preset holds the current value, and [flight: D30](../flight/README.md#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart) has the table.
+Every preset except Front Four also has a trim bend at the rear of each wing: a strip or corner of 20 to 40 mm bent by 6° to 10°, as a hand does before a throw; the Zero Fighter's runs from the wing fold to the front end of the fin and is bent by 2°. The sources give no angle for it. We set each one with the flight model so that the plane balances and glides, and set it again when the model changes; the file of the preset holds the current value, and [flight: D30](../flight/README.md#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart) has the table.
 
-Record planes without a preset, because we found no fold sequence: the 2022 record dart (88.318 m), Sky King (Toda, 29.2 s, 2010), "Research" (Liu Liwen, 98.43 m, 2025).
+Record planes without a preset, because we found no fold sequence: the 2022 record dart (88.318 m), Sky King (Toda, 27.9 s, 2009), "Research" (Liu Liwen, 98.43 m, 2025).
 
 **One line registers a preset.** `Preset` in `crates/paper-fold/src/preset.rs` is built from a table with one line per file: the file name, the kind, the name shown to the player and a one-line description. The paper comes from the program. A test fails if a file in `presets/` has no line.
 

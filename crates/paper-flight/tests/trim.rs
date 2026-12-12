@@ -330,8 +330,17 @@ fn list(name: &str, default: &[f64]) -> Vec<f64> {
     std::env::var(name).ok().map_or(default.to_vec(), |text| text.split(',').filter_map(|v| v.parse().ok()).collect())
 }
 
-const PRESETS: [&str; 8] =
-    ["classic_dart", "front_four", "heavy_nosed", "nakamura_lock", "suzanne", "the_basic", "the_champ", "the_stable"];
+const PRESETS: [&str; 9] = [
+    "classic_dart",
+    "front_four",
+    "heavy_nosed",
+    "nakamura_lock",
+    "suzanne",
+    "the_basic",
+    "the_champ",
+    "the_stable",
+    "zero_fighter",
+];
 
 fn chosen() -> Vec<String> {
     std::env::var("PLANE")

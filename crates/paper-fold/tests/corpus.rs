@@ -10,8 +10,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use paper_fold::{
-    FoldError, FoldFailure, FoldProgram, Panel, PaperError, ParseError, PlaneGeometry, ProgramError, ShapeError,
-    Unaligned, fold, parse_program, shape,
+    FoldError, FoldFailure, FoldProgram, Panel, PaperError, ParseError, PlaneGeometry, Preset, ProgramError, Shape,
+    ShapeError, Unaligned, fold, parse_program, shape,
 };
 use paper_geom::DVec3;
 use serde::Deserialize;
@@ -324,12 +324,13 @@ fn check(path: &Path, expect: &Expectation) -> Result<(), String> {
 /// book's pictures of steps 9 to 12 show (Toda and Dewar, "The Zero
 /// Fighter"; the steps are in `docs/folding/zero-fighter.md`). Lengths in
 /// millimetres in the plane frame: `x` to the nose, `y` up, `z` to the
-/// right wing.
+/// right wing. The shape is the preset's without its trim bends, which the
+/// book leaves to the thrower.
 #[test]
 fn the_zero_fighter_has_the_shape_of_the_books_pictures() {
-    let text = std::fs::read_to_string(crate_root().join("tests/corpus/zero_fighter.ron")).expect("readable");
-    let program = parse_program(&text).expect("a fold program");
-    let plane = shape(&fold(&program).expect("folds"), &program.shape).expect("shapes");
+    let program = Preset::ZeroFighter.program();
+    let unbent = Shape { bends: Vec::new(), ..program.shape.clone() };
+    let plane = shape(&fold(&program).expect("folds"), &unbent).expect("shapes");
     let mm = |corner: &DVec3| *corner * 1000.0;
     let upright = |panel: &Panel| panel.normal().z.abs() > 0.99;
     let all: Vec<DVec3> = corners(&plane).map(|corner| corner * 1000.0).collect();
@@ -356,7 +357,12 @@ fn the_zero_fighter_has_the_shape_of_the_books_pictures() {
     // The keel hangs 6 mm below the wings: line 10 runs along the edge of
     // the nose lock, half the width of the squashed diamond (step 10).
     let depth = -lowest(&keel);
-    assert!((depth - 6.0).abs() < 0.01 && highest(&keel) < 0.01, "the keel reaches {} to {} mm", -depth, highest(&keel));
+    assert!(
+        (depth - 6.0).abs() < 0.01 && highest(&keel) < 0.01,
+        "the keel reaches {} to {} mm",
+        -depth,
+        highest(&keel)
+    );
     // The nose lock (step 9.4): the front of the keel is a straight edge
     // square to it, from the wing root down to the bottom of the keel.
     let front: Vec<DVec3> = keel.iter().copied().filter(|corner| corner.x > nose - 0.01).collect();
@@ -367,13 +373,21 @@ fn the_zero_fighter_has_the_shape_of_the_books_pictures() {
     let bottom = keel.iter().filter(|corner| corner.y < -depth + 0.01).map(|corner| corner.x - tail);
     let start = bottom.fold(f64::MAX, f64::min);
     assert!((start - 12.0).abs() < 0.01, "the lower edge of the keel begins {start} mm ahead of the tail");
-    assert!(keel.iter().all(|corner| corner.y >= -(corner.x - tail) / 2.0 - 0.01), "paper of the keel behind the rudder");
+    assert!(
+        keel.iter().all(|corner| corner.y >= -(corner.x - tail) / 2.0 - 0.01),
+        "paper of the keel behind the rudder"
+    );
     // The fins (step 12) stand up at both wing tips, as wide as the keel.
     for side in [-1.0, 1.0] {
         let fin: Vec<DVec3> = fins.iter().copied().filter(|corner| corner.z * side > 0.0).collect();
         assert!(!fin.is_empty(), "no fin on the side {side}");
         let width = highest(&fin) - lowest(&fin);
-        assert!((width - depth).abs() < 0.01 && lowest(&fin) >= 0.0, "the fin reaches {} to {} mm", lowest(&fin), highest(&fin));
+        assert!(
+            (width - depth).abs() < 0.01 && lowest(&fin) >= 0.0,
+            "the fin reaches {} to {} mm",
+            lowest(&fin),
+            highest(&fin)
+        );
     }
     // "Straighten out the wings": all other paper lies level.
     let tilted: Vec<DVec3> = plane

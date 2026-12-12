@@ -1,8 +1,8 @@
 # Folding: the Zero Fighter, step by step
 
-Takuo Toda's Zero Fighter flew 29.2 s in 2010, the time-aloft record ([records](../research/01-records.md#time-aloft)). Its twelve steps are published in Toda and Dewar, *Out of This World Paper Airplanes Kit* (Tuttle, 2018), with pictures and without numbers. This page says how the fold program folds it from an A5 sheet, which lengths are read from the pictures, and what flight we expect of it. Written 2026-12-12.
+Takuo Toda's Zero Fighter flew 29.2 s in 2010, the time-aloft record ([records](../research/01-records.md#time-aloft)). Its twelve steps are published in Toda and Dewar, *Out of This World Paper Airplanes Kit* (Tuttle, 2018), with pictures and without numbers. This page says how the fold program folds it from an A5 sheet, which lengths are read from the pictures, what flight we expected of it and what the model flew, and how to fold it by hand on the fold screen. Written 2026-12-12.
 
-- The program is `crates/paper-fold/tests/corpus/zero_fighter.ron`: 29 steps, every line made by a tool of the fold screen.
+- The program is the preset `crates/paper-fold/presets/zero_fighter.ron`, "The Zero Fighter" in the gallery: 29 steps, every line made by a tool of the fold screen.
 - The test `the_zero_fighter_has_the_shape_of_the_books_pictures` (`crates/paper-fold/tests/corpus.rs`) folds it to the end and checks the shape that the book's last pictures show.
 - What was read from the pictures, step by step, is in [research: books](../research/15-books.md#the-zero-fighter-the-fold-sequence).
 
@@ -52,3 +52,52 @@ Written 2026-12-12 before the plane was first flown in the model, so that the fl
 
 **What counts as a contradiction:** no bend between 10° down and 20° up with which the plane is balanced and glides nose first from a toss; a best glide ratio below 2.5 or above 6; a sink below 0.5 m/s, which no paper plane reaches (`SLOWEST_SINK` in `crates/paper-flight/tests/corpus_flights.rs`). Toda's 29.2 s came from a hard throw high into a hall; the model cannot be thrown like a record plane ([D13 of the flight page, known limit 10](../flight/README.md#d13-validation-before-tuning)), so no flight here is compared with the record.
 
+## What the model flew
+
+Measured 2026-12-12, after the expectation above was written; all from 1.8 m.
+
+| Flight | Glide ratio | Speed | Sink | Time aloft | Distance |
+|---|---|---|---|---|---|
+| Trimmed glide (the handling values) | 3.86 | 4.07 m/s | 1.02 m/s | | |
+| `paper-cli`, released in its glide (4.07 m/s, 14.5° down, nose 7.2° up) | 3.86 | | 1.03 m/s | 1.75 s | 6.94 m |
+| `paper-cli`, a toss (5 m/s, 10° up) | | | | 1.99 s | 7.18 m, glided |
+| `paper-cli`, a firm throw (9 m/s, 10° up) | | | | 3.74 s | 13.58 m, stalled once and recovered |
+| Throw screen (test harness, with the bending paper), in its glide | 3.80 | | | 1.76 s | 6.85 m |
+| Throw screen, a toss (5 m/s, 10° up) | | | | 2.05 s | 7.55 m, glided |
+| Throw screen, a firm throw (9 m/s, 10° up) | | | | 3.78 s | 14.01 m, stalled once and recovered |
+
+Every number lies inside the expectation; nothing contradicts it. The model calls the plane balanced (centre of mass at 39.3 % of the length, neutral point at 39.1 %), says it takes 2.9 to 5.9 m/s, and that a small error of the release dies down. Released 3° off at 10 and 15 m/s, faster than it takes, it lands 31 % and 19 % of its distance beside the line; `corpus_flights.rs` lists both. Without the bend it glides at 6.3 m/s with a glide ratio of 3.00, which is outside the expectation: the up-bend is needed.
+
+## Fold it by hand on the fold screen
+
+Not yet checked: no test drives these clicks yet (2026-12-12). Each line is made by the tool named, but the order of the clicks and the moments to press "Other side" are written from the program, not tried on the screen.
+
+With a mouse and a keyboard. The keys: 1 "Point to point", 2 "Edge to edge", 3 "Two points", 4 "Align"; V valley, M mountain, C crease; T opens "Other folds"; Enter folds the line that waits. "Other side" makes the other part of the paper move. After each step, compare the view with the step's picture in the book. The plane is mirror-symmetric, but every line is folded on its own: the pairs of the program are two steps each.
+
+1. In the gallery, open the page of "The Zero Fighter" and press "Fold it step by step". The bare A5 sheet shows, with the book's steps in the list. A fold made here replaces them.
+2. Switch "Mirror" off (the right end of the top row).
+3. Centre line: press 3 and C, click the middle of the bottom edge and the middle of the top edge, press Enter.
+4. Line 1, left: press 2 and V, drag the left half of the bottom edge onto the centre crease, press Enter.
+5. Line 1, right: drag the right half of the bottom edge onto the centre crease, press Enter.
+6. Middle of the sheet: press 1 and C, drag the middle of the top edge onto the nose point at the bottom, press Enter.
+7. First halving mark: press 3 and C, click the middle of the left edge between the corner flap and the crease of step 6 (89.5 mm up), then the same point on the right edge, press Enter.
+8. Line 2: press V, click the middle of the left edge between the corner flap and the crease of step 7 (81.75 mm up), then the same point on the right edge. The part below moves; press Enter. The nose point now points up.
+9. Lines 3: press 2 and C, drag the left half of the bottom edge onto the centre crease, press Enter; drag the right half onto the centre crease, press Enter.
+10. Lines 4: drag the left half of the bottom edge onto the left crease of line 3, press Enter; the right half onto the right crease of line 3, press Enter.
+11. Line 5, left: press 4 and V. Click the end of the left line 3 on the left edge. Drag the lower left corner onto the left crease of line 4. If two lines show, take the one that lands the corner on the sheet. Press Enter.
+12. Line 5, right: the same on the right side.
+13. Refold lines 3: press 3, click the bottom middle point and the end of the left line 3 on the left edge, press Enter; then the bottom middle point and the end of the right line 3 on the right edge, press Enter.
+14. Line 6: click the two points where the edges of the loose tip at the top meet the folded edges of the corner flaps of lines 5. Press "Flaps" and choose the tip alone, then press Enter: the tip folds down.
+15. Step 7, fold in half away from you: press M, click the top end of the centre crease and the nose point at the bottom. If the left half moves, press "Other side": the right half goes behind. Press Enter.
+16. Line 7: press C. Press on the keel (the right edge) near the nose where no mark is; the card shows a distance: type 12 (mm from the nose). Press on the slanted nose edge where no mark is and type 16.971 (12 mm × √2: the edge runs at 45°). Press Enter.
+17. Line 8: press 4. Click the middle of the nose edge between the nose and line 7, then click the crease of line 7. Press Enter.
+18. Step 9.1, the squash: press 3 and V, click the two ends of line 7. Press T and choose "Squash". Yellow dots mark three places where the nose can open; choose the dot on the keel and press Enter. The nose is now a small diamond on line 7; the list shows two steps.
+19. Step 9.2: click the bottom corner and the top corner of the diamond. If the keel side moves, press "Other side". Press T and choose "Tuck". Press "Flaps" and choose the top flap alone. Press Enter.
+20. Step 9.3: press M, click the left and the right corner of the diamond (the two ends of line 7). The half below moves; press Enter.
+21. Line 10: press 4 and C. Click the top corner of the lock, then the crease of line 7 along the top of the lock. Press Enter.
+22. Line 11: press 3. Click the end of line 10 on the tail edge (the top edge). Press on the keel near the tail where no mark is and type 12 (mm from the tail corner). Press Enter.
+23. The rudder: click the same two points again, press T, choose "Inside reverse fold" and press Enter.
+24. The upper wing: press V, click the two ends of the crease of line 10 (at the lock and at the tail). If the keel moves, press "Other side". Press "Flaps" and choose the top flap alone. Press Enter.
+25. The lower wing: press M, click the same two points, "Other side" if the keel moves, press Enter.
+26. The fins: click the trailing edge (the top edge) near the wing tip where no mark is and type 6 (mm from the tip corner); click the slanted leading edge near the tip and type 8.485 (6 mm × √2). The fin moves. Press "Flaps" and choose the top flap alone, press Enter. Then press M, draw the same line again and press Enter: the lower wing's fin goes behind.
+27. Press "2 Shape". Open the two wing folds to 90° and the two fins to 90°. The preset also bends the rear of each wing up by 2°, from the rear end of the wing fold to the front end of the fin's fold.

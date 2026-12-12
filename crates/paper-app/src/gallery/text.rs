@@ -324,6 +324,22 @@ pub fn about(preset: Preset) -> Option<About> {
                 measured with a thumb and a finger: 20 mm and 16 mm here. The winglets stand upright, our \
                 reading of the last pictures.",
         },
+        Preset::ZeroFighter => About {
+            designer: Some("Takuo Toda"),
+            record: Some(
+                "Toda flew 29.2 s in 2010, the time-aloft record then. \
+                 The book names this plane as the one of the record.",
+            ),
+            sources: &[Source {
+                title: "Takuo Toda and Andrew Dewar, “Out of This World Paper Airplanes Kit” (Tuttle, 2018), \
+                    “The Zero Fighter”: a book, no page on the web",
+                address: "ISBN 978-0-8048-4637-0",
+            }],
+            uncertain: "The book gives no numbers. Two lengths are read from its pictures: the line across the \
+                nose 12 mm above the tip (±1 mm), and the rudder's line, which meets the keel 12 mm below the \
+                tail (±2 mm). The second step of the nose lock is our reading: a tuck of the diamond's top flap. \
+                The paper weight, 80 g/m², and the up-bend at the rear of the wings, 2°, are our choice.",
+        },
         #[allow(unreachable_patterns, reason = "a preset added to paper-fold later has no notes yet")]
         _ => return None,
     })
