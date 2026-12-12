@@ -30,6 +30,9 @@ pub enum Opener {
 /// Points this close to a line lie on it, in metres.
 const ON_THE_LINE: f64 = 1e-6;
 
+/// Two directions are parallel if the sine of their angle is below this.
+const PARALLEL: f64 = 1e-6;
+
 /// What the step at `step` opens, if it opens a tip.
 pub fn opener(plane: &Plane, step: usize) -> Option<Opener> {
     let Step::Reverse { .. } = plane.program().steps.get(step)? else { return None };
@@ -38,12 +41,20 @@ pub fn opener(plane: &Plane, step: usize) -> Option<Opener> {
 
 /// The position of the fold over the hinge, if the reverse fold at `step`
 /// opens the flap of a squash: the squash drew its line freely from the
-/// corner where the spine meets the hinge (`paper_fold::squash`), and the
-/// fold over the hinge comes next, or after the reverse fold's mirror image
-/// where "Mirror" made one.
+/// corner where the spine meets the hinge, halfway between the two
+/// (`paper_fold::squash`), and the fold over the hinge comes next, or after
+/// the reverse fold's mirror image where "Mirror" made one.
+///
+/// The program stores a squash as these two steps (weakness row 129), so
+/// this is a recognition, not a record. It cannot tell a squash from an
+/// inside reverse fold drawn freely by hand at a chosen spine that happens
+/// to run so, from a point of the next fold's line, halfway between that
+/// line and a fold of the paper (review R32). Nor does it know a squash
+/// whose spine an earlier edit moved: no fold of the paper runs where the
+/// spine ran, and the step is named a reverse fold.
 fn squash_hinge(plane: &Plane, step: usize) -> Option<usize> {
     let steps = &plane.program().steps;
-    let Step::Reverse { line: LineSpec::Free { point, .. }, way: ReverseWay::Inside, spine: Some(_), .. } =
+    let Step::Reverse { line: LineSpec::Free { point, direction }, way: ReverseWay::Inside, spine: Some(_), .. } =
         steps.get(step)?
     else {
         return None;
@@ -55,7 +66,23 @@ fn squash_hinge(plane: &Plane, step: usize) -> Option<usize> {
     let at = step + 1 + usize::from(mirror_image_follows(plane, step));
     let Step::Fold { line: hinge, .. } = steps.get(at)? else { return None };
     let hinge = resolve_line(packet, hinge).ok()?.line;
-    (hinge.signed_distance(*point).abs() < ON_THE_LINE).then_some(at)
+    let along = DVec2::from_angle(direction.radians());
+    (hinge.signed_distance(*point).abs() < ON_THE_LINE && halfway(packet, *point, along, hinge.dir())).then_some(at)
+}
+
+/// True if the line from `corner` along `along` runs halfway between the
+/// hinge, along `hinge`, and an edge or fold of `packet` through the
+/// corner, as the line of a squash's reverse fold runs between the hinge
+/// and the spine: that edge runs along the mirror image of the hinge
+/// across the line.
+fn halfway(packet: &Packet, corner: DVec2, along: DVec2, hinge: DVec2) -> bool {
+    let spine = 2.0 * along.dot(hinge) * along - hinge;
+    let through_the_corner = |(from, to): (DVec2, DVec2)| {
+        let Some(edge) = (to - from).try_normalize() else { return false };
+        let at = (corner - from).dot(edge).clamp(0.0, (to - from).length());
+        edge.perp_dot(spine).abs() < PARALLEL && corner.distance(from + edge * at) < ON_THE_LINE
+    };
+    packet.facets().iter().any(|facet| facet.packet_outline().edges().any(through_the_corner))
 }
 
 /// True if the step after the reverse fold at `step` is its mirror image,

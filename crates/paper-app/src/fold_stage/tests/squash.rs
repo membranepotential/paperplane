@@ -209,6 +209,31 @@ fn a_squash_whose_spine_is_gone_opens_again_at_a_place_chosen() {
     assert_eq!(steps[14], last, "the step after it stays");
 }
 
+/// Review R32: an inside reverse fold drawn freely from a point of the
+/// next fold's line, at a chosen spine, is no squash where it does not run
+/// halfway between that line and a fold of the paper. The Sky King's
+/// squash with the line of its reverse fold turned by 15 degrees about the
+/// corner, its spine off every fold: the step list names a reverse fold.
+#[test]
+fn a_reverse_fold_from_the_next_line_that_is_not_halfway_is_no_squash() {
+    let mut player = sky_king_hinge(Player::desktop(Origin::BlankSheet));
+    let before = player.packet().clone();
+    player.choose_move(Move::Squash).expect("squash listed");
+    let spines = player.state().sight.spines.value().cloned().expect("spines");
+    let Action::Line(Gesture::Proposed { draft, .. }) = player.action().clone() else { panic!() };
+    let made = squash(&before, &draft.spec(), &FlapChoice::All, Direction::Valley, Some(spines[0].0)).expect("squash");
+    let Step::Reverse { line: LineSpec::Free { point, direction }, way, flaps, .. } = made.steps[0].clone() else {
+        panic!("{:?}", made.steps[0])
+    };
+    let turned = LineSpec::Free { point, direction: Angle::from_degrees(direction.degrees() + 15.0) };
+    let mut steps = sky_king().steps;
+    steps.push(Step::Reverse { line: turned, way, flaps, spine: Some(mm(1.0, 1.0)) });
+    steps.push(made.steps[1].clone());
+    let player = opened(Player::desktop(Origin::BlankSheet), sky_king().paper, steps);
+    let said = player.hint_line().join(" ");
+    assert!(said.contains("This reverse fold opened its tip at a fold that is no longer where it was"), "{said}");
+}
+
 /// The squash of the Sky King on a hinge built through two points of the
 /// paper, not drawn freely, folded at `spine`, with its stored spine then
 /// off every fold, as an edit of an earlier step leaves it; and the plane
