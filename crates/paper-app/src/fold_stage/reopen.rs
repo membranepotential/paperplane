@@ -27,14 +27,25 @@ pub enum Opener {
     Squash,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread called [`opener`], for the test that a frame
+    /// without a change does not look for it again.
+    pub static OPENERS_FOUND: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Points this close to a line lie on it, in metres.
 const ON_THE_LINE: f64 = 1e-6;
 
 /// Two directions are parallel if the sine of their angle is below this.
 const PARALLEL: f64 = 1e-6;
 
-/// What the step at `step` opens, if it opens a tip.
+/// What the step at `step` opens, if it opens a tip. It folds the step's
+/// mirror image to find it, so the screen keeps it with the steps
+/// (`Insight::stopper`).
 pub fn opener(plane: &Plane, step: usize) -> Option<Opener> {
+    #[cfg(test)]
+    OPENERS_FOUND.set(OPENERS_FOUND.get() + 1);
     let Step::Reverse { .. } = plane.program().steps.get(step)? else { return None };
     Some(if squash_hinge(plane, step).is_some() { Opener::Squash } else { Opener::Reverse })
 }

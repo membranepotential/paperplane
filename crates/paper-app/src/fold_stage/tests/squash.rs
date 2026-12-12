@@ -241,6 +241,27 @@ fn a_reverse_fold_whose_spine_is_gone_opens_again_at_a_place_chosen() {
     assert!(player.plane().fold_failure().is_none(), "{:?}", player.plane().fold_failure());
 }
 
+/// Review R32: what a stale reverse fold opens is found by folding its
+/// mirror image. The screen finds it once for the steps, as it finds their
+/// pairs: frames without a change, which still show the stale step's text,
+/// do not look for it again.
+#[test]
+fn a_frame_without_a_change_does_not_look_again_at_what_a_stale_step_opens() {
+    use crate::fold_stage::reopen::OPENERS_FOUND;
+    let in_half = fold(free_mm(105.0, 0.0, 270.0), Direction::Valley);
+    let line = LineSpec::Through(mm(55.0, 250.0), mm(105.0, 200.0));
+    let way = paper_fold::ReverseWay::Inside;
+    let stale = Step::Reverse { line, way, flaps: FlapChoice::All, spine: Some(mm(50.0, 290.0)) };
+    let mut player = opened(Player::desktop(Origin::BlankSheet), Paper::A4_80, vec![in_half, stale]);
+    let said = "This reverse fold opened its tip at a fold that is no longer where it was: an earlier step changed. \
+                Choose the place again, or delete the step.";
+    assert!(player.app.shows_text(said), "the step list names the reverse fold");
+    let before = OPENERS_FOUND.get();
+    player.settle();
+    assert!(player.app.shows_text(said), "and still does");
+    assert_eq!(OPENERS_FOUND.get(), before, "frames without a change look again");
+}
+
 /// Review R32: a reverse fold whose tip opens nowhere after an edit says
 /// to undo the change or delete the step, and offers no place to choose
 /// (the paper of `paper_fold`'s test of two flaps that no fold joins).
