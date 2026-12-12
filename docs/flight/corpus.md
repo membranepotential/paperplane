@@ -250,7 +250,7 @@ Two papers hold measured numbers for planes that are presets: Miller 2021 (speed
 
 - **A program that flies an entry.** The typed entries exist; the code that builds the release for a `Throw`, reads the class from the flight report and compares the numbers does not.
 - **The roll torque per sideslip as its own value.** The effect of dihedral is inside `Handling::sideslip_stiffness`, together with the yaw torque and the moments of inertia. The dihedral entries use that sum.
-- **A fold-only mode of `paper-cli`.** `paper-cli` always flies. This round folded the planes with the tools of the fold test (`print_the_table`, `show_one_program`).
+- **A fold-only mode of `paper-cli`: built.** `paper-cli --preset <name> --export-fold <path>` (or `--program <file>`) folds the plane and writes its crease pattern as a FOLD file without flying; the path `-` is standard output ([README of `paper-cli`](../../crates/paper-cli/README.md#crease-pattern)). It writes the crease pattern only, not the shaped plane (angles, layer heights, mass), so the table of this round, made with `print_the_table` and `show_one_program`, still needs those tools.
 - **Bend angles from outside the file.** `paper-cli` flies a program file as it is. The trim rule changes the angle of two bends; `Plane::with_elevator` does that in Rust.
 - **A bend that ends on an opened fold.** The fold engine refuses it. Without it, a plane with winglets or tip fins has no elevator (The Floater, Stretch Lock, The Relay, The Cadillac).
 - **Laying one flap over another.** Where the second of two overlapping flaps lies under the tip of the first, a fold of all layers takes that tip along (The Floater).
