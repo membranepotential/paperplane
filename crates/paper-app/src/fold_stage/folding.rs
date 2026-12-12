@@ -338,8 +338,11 @@ fn draw(
         None => None,
     }
     .or_else(|| doing(state, &picks, gesture, aimed, proposal.as_ref(), reason.as_deref(), how, metrics.touch));
+    // While its line is chosen again, the step's problem is what the player
+    // is mending: the hint line says how, not the problem again.
+    let mending = matches!(under_way, Some(Aligning::Choosing(choice)) if choice.again.is_some());
     let line = hint::line(
-        fold_problem(state, plane),
+        fold_problem(state, plane).filter(|_| !mending),
         doing,
         || at_rest(state, plane, aimed, shown, metrics.touch),
         |text| widgets::hint_fits(ui, hint_place, text),

@@ -684,7 +684,7 @@ impl FoldState {
             Command::Line(line) => self.change_line(|_, pick| (line, pick)),
             Command::Spine(spine) => self.change_line(|draft, pick| (draft, pick.at_spine(spine))),
             Command::Again(step) => {
-                if let Some(choice) = align::again(plane, step, self.side) {
+                if let Some(choice) = align::again(plane, step) {
                     self.progress = Progress::at(step, folded);
                     self.turning = None;
                     self.tool = FoldTool::Align;
@@ -694,7 +694,9 @@ impl FoldState {
             Command::Reland { step, line } => {
                 if let Some(old) = plane.program().steps.get(step) {
                     let new = propose::with_line(old.clone(), line.spec());
-                    self.change_steps(plane, &Edit::Replace { at: step, step: new });
+                    let steps =
+                        std::iter::once(new.clone()).chain(align::image_chosen_again(plane, step, &new)).collect();
+                    self.change_steps(plane, &Edit::Replace { at: step, steps });
                 }
                 self.action = Action::default();
             }

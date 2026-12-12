@@ -5,7 +5,8 @@
 
 use egui::Key;
 use paper_fold::{
-    Alignment, Alignments, FoldError, FoldFailure, LineSpec, PaperPoint, Segment, Step, Unaligned, ViewFrom,
+    Alignment, Alignments, Direction, FlapChoice, FoldError, FoldFailure, LineSpec, Packet, PaperPoint, Segment, Step,
+    Unaligned, ViewFrom, candidate_lines, resolve_line,
 };
 use paper_geom::{DVec2, Line2};
 
@@ -52,6 +53,59 @@ fn passes(line: &Line2, x: f64, y: f64) -> bool {
     line.signed_distance(DVec2::new(x, y)).abs() < 1e-9
 }
 
+fn p(x: f64, y: f64) -> PaperPoint {
+    PaperPoint(DVec2::new(x, y))
+}
+
+fn segment(a: (f64, f64), b: (f64, f64)) -> Segment {
+    Segment::new(p(a.0, a.1), p(b.0, b.1)).expect("a segment")
+}
+
+/// Two lines that lie on each other and run the same way.
+fn same_line(a: &Line2, b: &Line2) -> bool {
+    a.dir().dot(b.dir()) > 1.0 - 1e-9 && a.signed_distance(b.point()).abs() < 1e-9
+}
+
+/// The same alignment, whichever way round its segment is written.
+fn alike(a: Alignment, b: Alignment) -> bool {
+    let near = |a: PaperPoint, b: PaperPoint| a.0.distance(b.0) < 1e-9;
+    let lines = |a: Segment, b: Segment| {
+        let ((a0, a1), (b0, b1)) = (a.ends(), b.ends());
+        (near(a0, b0) && near(a1, b1)) || (near(a0, b1) && near(a1, b0))
+    };
+    match (a, b) {
+        (Alignment::OnFold(a), Alignment::OnFold(b)) => near(a, b),
+        (Alignment::LineOntoItself(a), Alignment::LineOntoItself(b)) => lines(a, b),
+        (Alignment::PointOntoLine { point: a, line: l }, Alignment::PointOntoLine { point: b, line: m })
+        | (Alignment::LineOntoPoint { point: a, line: l }, Alignment::LineOntoPoint { point: b, line: m }) => {
+            near(a, b) && lines(l, m)
+        }
+        _ => false,
+    }
+}
+
+/// The step at `at` stores the pair the gestures said, `said`, and folds
+/// along a line of that pair as the engine gives it on `before`, landing
+/// where the engine lands it.
+fn stored_as_the_engine_says(player: &Player, before: &Packet, at: usize, said: (Alignment, Alignment)) {
+    let step = player.program().steps.get(at).cloned().unwrap_or_else(|| panic!("no step {at}"));
+    let LineSpec::Aligned { pair, lands } = *step.line() else { panic!("not aligned: {step:?}") };
+    let (a, b) = pair.alignments();
+    assert!(
+        (alike(a, said.0) && alike(b, said.1)) || (alike(a, said.1) && alike(b, said.0)),
+        "{:?}: the gestures said {said:?}, the step stores {:?}",
+        player.device,
+        pair.alignments()
+    );
+    let folded = resolve_line(before, step.line()).expect("the step resolves").line;
+    let engine = candidate_lines(before, &pair).expect("the engine finds lines");
+    assert!(
+        engine.iter().any(|candidate| same_line(&candidate.line, &folded) && candidate.lands == lands),
+        "{:?}: the step folds {folded:?} landing at {lands:?}; the engine gives {engine:?}",
+        player.device
+    );
+}
+
 impl Player {
     pub(super) fn click_sheet(&mut self, x: f64, y: f64) {
         let at = self.at(x, y);
@@ -83,11 +137,12 @@ fn a_point_and_a_crease_clicked_fold_through_the_point_square_to_the_crease() {
         player.click_sheet(0.0, h);
         assert!(player.hint_says("The fold goes through this point."), "{:?}", player.hint_line());
         player.click_sheet(w * 0.4, h * 0.4);
-        let (pair, line) = waiting(&player);
+        let (_, line) = waiting(&player);
         assert!(passes(&line, 0.0, h) && line.dir().dot(DVec2::new(w, h).normalize()).abs() < 1e-9, "{line:?}");
-        assert!(matches!(pair.alignments(), (Alignment::OnFold(_), Alignment::LineOntoItself(_))));
+        let before = player.packet().clone();
         player.push("fold-commit");
-        assert!(matches!(player.program().steps[1].line(), LineSpec::Aligned { .. }), "{:?}", player.program().steps);
+        let said = (Alignment::OnFold(p(0.0, h)), Alignment::LineOntoItself(segment((0.0, 0.0), (w, h))));
+        stored_as_the_engine_says(&player, &before, 1, said);
     }
 }
 
@@ -102,15 +157,22 @@ fn a_point_dragged_onto_an_edge_with_a_point_or_an_edge_clicked_gives_one_line()
         player.drag_sheet((w, 0.0), (0.0, h / 3.0));
         let (_, line) = waiting(&player);
         assert!(passes(&line, 0.0, 0.0) && passes(&line, w / 2.0, w / 2.0), "O5 folds on the diagonal: {line:?}");
-        player.key(Key::Escape);
+        let before = player.packet().clone();
+        player.push("fold-commit");
+        let left = segment((0.0, 0.0), (0.0, h));
+        let said = (Alignment::OnFold(p(0.0, 0.0)), Alignment::PointOntoLine { point: p(w, 0.0), line: left });
+        stored_as_the_engine_says(&player, &before, 0, said);
+        player.key_with(egui::Modifiers::COMMAND, Key::Z);
         player.click_sheet(w / 3.0, 0.0);
         assert!(player.hint_says("The fold crosses this line square."), "{:?}", player.hint_line());
         player.drag_sheet((w, h), (0.0, h / 3.0));
-        let (pair, line) = waiting(&player);
+        let (_, line) = waiting(&player);
         assert!(passes(&line, w / 2.0, 0.0) && passes(&line, w / 2.0, h), "O7 halves the sheet: {line:?}");
-        assert!(matches!(pair.alignments().1, Alignment::PointOntoLine { .. } | Alignment::LineOntoItself(_)));
         player.push("fold-commit");
         assert_eq!(player.program().steps.len(), 1);
+        let bottom = segment((0.0, 0.0), (w, 0.0));
+        let said = (Alignment::LineOntoItself(bottom), Alignment::PointOntoLine { point: p(w, h), line: left });
+        stored_as_the_engine_says(&player, &before, 0, said);
     }
 }
 
@@ -153,7 +215,7 @@ pub(super) fn several_lines(player: &mut Player) -> ([Act; 2], Vec<Draft>) {
     // Let go a third along a line, away from its middle, a landmark.
     let third = |(a, b): (DVec2, DVec2)| a + (b - a) / 3.0;
     let several = |pair: Result<Alignments, _>| {
-        let found = align::lines_of(player.packet(), &picks, pair.ok()?).ok()?;
+        let found = align::lines_of(player.packet(), pair.ok()?, align::Side::Smaller(&picks)).ok()?;
         (found.len() > 1).then_some(found)
     };
     for &p in &points {
@@ -343,4 +405,301 @@ fn the_keys_choose_the_tools_and_advanced_opens_and_closes() {
     let mut phone = Player::phone(Origin::BlankSheet);
     phone.push("tool-menu");
     assert!(phone.app.control("tool-choice-4").is_some(), "the phone lists all five tools");
+}
+
+/// The line that waits, as a draft.
+fn waiting_draft(player: &Player) -> Draft {
+    match player.action() {
+        Action::Line(Gesture::Proposed { draft, .. }) => *draft,
+        other => panic!("no line waits: {other:?}; the hint says {:?}", player.hint_line()),
+    }
+}
+
+/// D112: the drag says which feature moves. A crease dragged onto the
+/// middle of the bottom edge, the left edge clicked (O7): the crease moves,
+/// though it lies on the larger part of the sheet. Then the pair as the
+/// engine gives it.
+#[test]
+fn a_line_dragged_onto_a_point_moves_the_line() {
+    for mut player in players() {
+        let (w, h) = size(&player);
+        let mut program = player.program().clone();
+        program.steps = vec![Step::Crease(LineSpec::Through(p(0.0, h / 4.0), p(w, h / 4.0)))];
+        player.open(program);
+        player.tool(FoldTool::Align);
+        player.click_sheet(0.0, h * 0.8);
+        player.drag_sheet((w / 3.0, h / 4.0), (w / 2.0, h));
+        let Draft::Aligned { pair, .. } = waiting_draft(&player) else { panic!("an aligned line") };
+        let (a, b) = pair.alignments();
+        assert!(
+            [a, b].iter().any(|alignment| matches!(alignment, Alignment::LineOntoPoint { .. })),
+            "{:?}: the crease was dragged, yet the screen stores {:?}",
+            player.device,
+            pair.alignments()
+        );
+        let before = player.packet().clone();
+        player.push("fold-commit");
+        let crease = segment((0.0, h / 4.0), (w, h / 4.0));
+        let said = (
+            Alignment::LineOntoItself(segment((0.0, h / 4.0), (0.0, h))),
+            Alignment::LineOntoPoint { line: crease, point: p(w / 2.0, h) },
+        );
+        stored_as_the_engine_says(&player, &before, 1, said);
+    }
+}
+
+/// The same with a point dragged onto a line, where the point lies on the
+/// larger part of the sheet: creases at 0.6 h and 0.9 h, the left edge
+/// clicked, the end of the upper crease on the right edge dragged onto the
+/// lower crease (O7): the point moves.
+#[test]
+fn a_point_dragged_onto_a_line_moves_the_point() {
+    for mut player in players() {
+        let (w, h) = size(&player);
+        let mut program = player.program().clone();
+        program.steps = vec![
+            Step::Crease(LineSpec::Through(p(0.0, 0.6 * h), p(w, 0.6 * h))),
+            Step::Crease(LineSpec::Through(p(0.0, 0.9 * h), p(w, 0.9 * h))),
+        ];
+        player.open(program);
+        player.tool(FoldTool::Align);
+        player.click_sheet(0.0, 0.67 * h);
+        player.drag_sheet((w, 0.6 * h), (w / 3.0, 0.9 * h));
+        let Draft::Aligned { pair, .. } = waiting_draft(&player) else { panic!("an aligned line") };
+        let (a, b) = pair.alignments();
+        assert!(
+            [a, b].iter().any(|alignment| matches!(alignment, Alignment::PointOntoLine { .. })),
+            "{:?}: the point was dragged, yet the screen stores {:?}",
+            player.device,
+            pair.alignments()
+        );
+        let before = player.packet().clone();
+        player.push("fold-commit");
+        let said = (
+            Alignment::LineOntoItself(segment((0.0, 0.6 * h), (0.0, 0.9 * h))),
+            Alignment::PointOntoLine { point: p(w, 0.6 * h), line: segment((0.0, 0.9 * h), (w, 0.9 * h)) },
+        );
+        stored_as_the_engine_says(&player, &before, 2, said);
+    }
+}
+
+/// "Choose the line again" replaces only the landing (D112), also for a
+/// step whose moving feature lies on the larger part of the sheet: the left
+/// edge laid onto the far corner.
+#[test]
+fn choosing_again_keeps_the_pair_of_the_step() {
+    for mut player in players() {
+        let (w, h) = size(&player);
+        let left = segment((0.0, 0.0), (0.0, h));
+        let pair =
+            Alignments::new(Alignment::OnFold(p(0.0, 0.0)), Alignment::LineOntoPoint { line: left, point: p(w, 0.0) })
+                .expect("a pair");
+        let stale = LineSpec::Aligned { pair, lands: p(0.0, w - 0.05) };
+        let mut program = player.program().clone();
+        let crease = Step::Crease(LineSpec::Through(p(0.0, h / 2.0), p(w, h / 2.0)));
+        program.steps = vec![Step::Fold { line: stale, direction: Direction::Valley, flaps: FlapChoice::All }, crease];
+        player.open(program);
+        assert!(matches!(
+            player.plane().fold_failure(),
+            Some(FoldFailure::Step { step: 0, error: FoldError::Unaligned(Unaligned::NoneNear { .. }) })
+        ));
+        choose_again(&mut player);
+        player.key(Key::Enter);
+        let LineSpec::Aligned { pair: now, lands } = *player.program().steps[0].line() else { panic!() };
+        assert_eq!(now, pair, "{:?}: choosing again changed which feature moves", player.device);
+        assert!(lands.0.distance(DVec2::new(0.0, w)) < 1e-9, "the edge lands on the corner at {lands:?}");
+        assert!(player.plane().fold_failure().is_none());
+    }
+}
+
+/// Presses "Choose the line again" in the step list, on a phone in its
+/// sheet, which then closes.
+fn choose_again(player: &mut Player) {
+    if player.device == Device::Finger {
+        player.push("tab-steps");
+        player.app.advance(0.5);
+    }
+    player.push("step-choose-again");
+    if player.device == Device::Finger {
+        player.close_the_sheet();
+    }
+}
+
+/// A stale aligned step and its mirror image, made with "Mirror" on, are
+/// chosen again together: the line taken for the first gives the second
+/// its partner, as "Mirror" made it. The fold lays the left edge onto a
+/// point, through a point of the bottom edge: a corner, which leaves room
+/// for its image, and whose features the fold does not move.
+#[test]
+fn a_stale_step_and_its_mirror_image_are_chosen_again_together() {
+    for mut player in [Player::desktop(Origin::BlankSheet), Player::phone(Origin::BlankSheet)] {
+        let (_, h) = size(&player);
+        let left = segment((0.0, 0.0), (0.0, h));
+        let pair = Alignments::new(
+            Alignment::OnFold(p(0.05, 0.0)),
+            Alignment::LineOntoPoint { line: left, point: p(0.02, 0.05) },
+        )
+        .expect("a pair");
+        let fold = |lands| Step::Fold {
+            line: LineSpec::Aligned { pair, lands },
+            direction: Direction::Valley,
+            flaps: FlapChoice::All,
+        };
+        let program = player.program().clone();
+        let sheet = player.packet().clone();
+        let lands = candidate_lines(&sheet, &pair)
+            .expect("lines")
+            .into_iter()
+            .map(|candidate| candidate.lands)
+            .find(|lands| lands.0.distance(DVec2::new(0.0, 0.03)) < 1e-9)
+            .expect("the corner fold");
+        let partner = paper_fold::partner(&sheet, &program.mirror, &fold(lands)).expect("a mirror image");
+        let Step::Fold { line: LineSpec::Aligned { pair: image, lands: image_lands }, direction, flaps } =
+            partner.clone()
+        else {
+            panic!("{partner:?}")
+        };
+        let aside = |at: PaperPoint| p(at.0.x, at.0.y + 0.005);
+        let stale_partner =
+            Step::Fold { line: LineSpec::Aligned { pair: image, lands: aside(image_lands) }, direction, flaps };
+        let mut stale = program.clone();
+        stale.steps = vec![fold(aside(lands)), stale_partner];
+        player.open(stale);
+        assert!(matches!(player.plane().fold_failure(), Some(FoldFailure::Step { step: 0, .. })));
+        choose_again(&mut player);
+        player.key(Key::Enter);
+        assert!(player.plane().fold_failure().is_none(), "{:?}: {:?}", player.device, player.plane().fold_failure());
+        assert_eq!(player.program().steps, vec![fold(lands), partner.clone()], "{:?}", player.device);
+    }
+}
+
+/// O6 through the screen: two points dragged onto two lines, a pair with
+/// several lines; the second taken by key, folded, and compared with the
+/// engine's line for the pair the drags said.
+#[test]
+fn two_points_dragged_onto_two_lines_fold_as_the_engine_says() {
+    for mut player in players() {
+        player.tool(FoldTool::Align);
+        let (acts, lines) = several_lines(&mut player);
+        let [Act::Drag(a, onto_a), Act::Drag(b, onto_b)] = acts else { panic!("an O6 pair: {acts:?}") };
+        let before = player.packet().clone();
+        acts.into_iter().for_each(|act| player.act(act));
+        let Aligning::Choosing(choice) = aligning(&player).clone() else { panic!("{:?}", player.action()) };
+        assert_eq!(choice.lines.len(), lines.len(), "every line of the engine shows");
+        player.key(Key::Num4);
+        player.key(Key::Enter);
+        player.push("fold-commit");
+        player.settle();
+        // The edge or the diagonal crease a point was let go on.
+        let (w, h) = size(&player);
+        let corners = [DVec2::ZERO, DVec2::new(w, 0.0), DVec2::new(w, h), DVec2::new(0.0, h)];
+        let lines: Vec<(DVec2, DVec2)> =
+            (0..4).map(|at| (corners[at], corners[(at + 1) % 4])).chain([(corners[0], corners[2])]).collect();
+        let line_through = |at: DVec2| {
+            let (a, b) = *lines
+                .iter()
+                .find(|(a, b)| Line2::through(*a, *b).is_some_and(|line| passes(&line, at.x, at.y)))
+                .expect("let go on a line");
+            Segment::new(PaperPoint(a), PaperPoint(b)).expect("a segment")
+        };
+        let said = (
+            Alignment::PointOntoLine { point: PaperPoint(a), line: line_through(onto_a) },
+            Alignment::PointOntoLine { point: PaperPoint(b), line: line_through(onto_b) },
+        );
+        stored_as_the_engine_says(&player, &before, 1, said);
+    }
+}
+
+/// Two lines that land at one place after an edit (`TwoNear`): the step
+/// list offers the line again, and the hint says what the screen shows.
+#[test]
+fn two_lines_that_land_at_one_place_are_chosen_again() {
+    for mut player in players() {
+        let short = Alignments::new(
+            Alignment::OnFold(p(0.10075, 0.15)),
+            Alignment::LineOntoItself(segment((0.1, 0.0), (0.1015, 0.0))),
+        )
+        .expect("a pair");
+        let spec = LineSpec::Aligned { pair: short, lands: p(0.10075, 0.0) };
+        let mut program = player.program().clone();
+        program.steps = vec![Step::Fold { line: spec, direction: Direction::Valley, flaps: FlapChoice::All }];
+        player.open(program);
+        assert!(matches!(
+            player.plane().fold_failure(),
+            Some(FoldFailure::Step { error: FoldError::Unaligned(Unaligned::TwoNear), .. })
+        ));
+        if player.device == Device::Finger {
+            player.push("tab-steps");
+            player.app.advance(0.5);
+        }
+        player.push("step-choose-again");
+        let Aligning::Choosing(choice) = aligning(&player).clone() else { panic!("{:?}", player.action()) };
+        if choice.lines.len() < 2 {
+            assert!(
+                !player.hint_says("Two lines"),
+                "{:?}: one line shows, the hint says {:?}",
+                player.device,
+                player.hint_line()
+            );
+        }
+        if player.device == Device::Finger {
+            player.close_the_sheet();
+        }
+        player.key(Key::Enter);
+        assert!(player.plane().fold_failure().is_none(), "{:?}", player.plane().fold_failure());
+    }
+}
+
+/// A tool key or Escape in the middle of the second action of "Align"
+/// drops the action: the press does nothing when it ends.
+#[test]
+fn a_tool_key_or_escape_in_the_middle_of_a_drag_drops_it() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.mirror(false);
+    let (w, h) = size(&player);
+    player.tool(FoldTool::Align);
+    player.click_sheet(0.0, 0.0);
+    let (from, to) = (player.at(w, 0.0), player.at(0.0, h / 3.0));
+    player.down(from);
+    player.to(from + (to - from) * 0.5);
+    player.key(Key::Num1);
+    player.to(to);
+    player.up(to);
+    assert_eq!(player.state().tool, FoldTool::PointToPoint);
+    assert_eq!(player.action(), &Action::Line(Gesture::Idle), "the drag of \"Align\" makes no line of the next tool");
+    player.key(Key::Num4);
+    player.click_sheet(0.0, 0.0);
+    player.down(from);
+    player.to(from + (to - from) * 0.5);
+    player.key(Key::Escape);
+    player.to(to);
+    player.up(to);
+    assert_eq!(player.action(), &Action::Aligning(Aligning::default()), "Escape drops both actions");
+}
+
+/// D111: the second action of "Align" let go behind the message that the
+/// window is too small; when it is large again, the first action is kept
+/// and the next drag makes the line.
+#[test]
+fn a_drag_let_go_behind_the_too_small_message_is_dropped() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.mirror(false);
+    let (w, h) = size(&player);
+    player.tool(FoldTool::Align);
+    player.click_sheet(0.0, 0.0);
+    let (from, to) = (player.at(w, 0.0), player.at(0.0, h / 3.0 + 0.01));
+    player.down(from);
+    player.to(from + (to - from) / 2.0);
+    player.to(to);
+    player.app.resize(700.0, 360.0);
+    player.up(to);
+    player.app.resize(1280.0, 800.0);
+    player.app.advance(0.0);
+    assert!(
+        matches!(player.action(), Action::Aligning(Aligning::Half { hand: align::Hand::Up, .. })),
+        "{:?}",
+        player.action()
+    );
+    player.drag_sheet((w, 0.0), (0.0, h / 3.0 + 0.01));
+    waiting(&player);
 }

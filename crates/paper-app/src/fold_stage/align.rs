@@ -14,10 +14,10 @@
 
 use egui::Pos2;
 use paper_fold::{
-    Alignment, Alignments, FoldError, FoldFailure, LineSpec, Packet, PaperPoint, Pick as Feature, Segment, Unaligned,
-    ViewFrom, candidate_lines, readings,
+    Alignment, Alignments, FoldError, FoldFailure, LineSpec, Packet, PaperPoint, Pick as Feature, Segment, Step,
+    Unaligned, candidate_lines, readings,
 };
-use paper_geom::{DVec2, Line2};
+use paper_geom::DVec2;
 
 use super::FoldTool;
 use super::gesture::{Grip, PointerInput, Reach};
@@ -110,27 +110,59 @@ pub fn pair_of(first: Said, second: Said) -> Option<Alignments> {
     })
 }
 
-/// The lines of `pair` on `packet`, each as a line that can wait. The two
-/// sides of one line, as a point on the fold and a line onto itself give,
-/// are one line, with the smaller side moving (D18 "Which side moves").
-pub fn lines_of(packet: &Packet, picks: &Picks, pair: Alignments) -> Result<Vec<Draft>, FoldError> {
+/// Which side of one line moves, where the engine gives both sides as two
+/// candidates: a point on the fold and a line onto itself (O4) say nothing
+/// about it. A pair with an incidence names the feature that moves, and so
+/// the side; its candidates are taken as they are.
+#[derive(Debug, Clone, Copy)]
+pub enum Side<'a> {
+    /// The smaller part of the paper, for a new line (D18 "Which side
+    /// moves").
+    Smaller(&'a Picks),
+    /// The side whose landing lies nearest to the one a step stores, for a
+    /// line chosen again: the end of the line onto itself that stays.
+    Stored(PaperPoint),
+}
+
+/// The lines of `pair` on `packet`, each as a line that can wait: the
+/// engine's candidates, one per line, never turned. Of the two candidates
+/// that are the two sides of one line, `side` takes one.
+pub fn lines_of(packet: &Packet, pair: Alignments, side: Side<'_>) -> Result<Vec<Draft>, FoldError> {
+    let drafts: Vec<Draft> = candidate_lines(packet, &pair)?
+        .into_iter()
+        .map(|candidate| Draft::Aligned { pair, line: candidate.line, lands: candidate.lands })
+        .collect();
     let mut lines: Vec<Draft> = Vec::new();
-    for candidate in candidate_lines(packet, &pair)? {
-        let draft = Draft::Aligned { pair, line: candidate.line, lands: candidate.lands };
-        let one_line = |kept: &Draft| match kept {
-            Draft::Aligned { line, .. } => same_line(line, &candidate.line),
-            _ => false,
-        };
-        if !lines.iter().any(one_line) {
-            lines.push(draft.with_the_smaller_side_moving(picks));
+    for draft in &drafts {
+        if lines.iter().any(|kept| same_line(kept, draft)) {
+            continue;
         }
+        let sides: Vec<Draft> = drafts.iter().filter(|other| same_line(other, draft)).copied().collect();
+        let chosen = match side {
+            Side::Smaller(picks) => {
+                sides.iter().find(|side| side.with_the_smaller_side_moving(picks) == **side).copied()
+            }
+            Side::Stored(stored) => {
+                let distance = |draft: &Draft| match draft {
+                    Draft::Aligned { lands, .. } => lands.0.distance(stored.0),
+                    _ => f64::INFINITY,
+                };
+                sides.iter().min_by(|a, b| distance(a).total_cmp(&distance(b))).copied()
+            }
+        };
+        lines.push(chosen.unwrap_or(*draft));
     }
     Ok(lines)
 }
 
-/// True if two lines lie on each other, whichever way they run.
-fn same_line(a: &Line2, b: &Line2) -> bool {
-    a.dir().perp_dot(b.dir()).abs() < SAME_LINE && a.signed_distance(b.point()).abs() < SAME_LINE
+/// True if two aligned lines lie on each other, whichever way they run.
+fn same_line(a: &Draft, b: &Draft) -> bool {
+    match (a, b) {
+        (Draft::Aligned { line: a, .. }, Draft::Aligned { line: b, .. }) => {
+            a.dir().perp_dot(b.dir()).abs() < SAME_LINE && a.signed_distance(b.point()).abs() < SAME_LINE
+        }
+        _ => false,
+    }
 }
 
 /// The pointer in the middle of one action.
@@ -372,16 +404,16 @@ fn paired(first: Said, second: Said, hand: Hand, lines: &dyn Fn(Alignments) -> R
 
 /// The lines of the aligned step at `step` of `plane`, which no longer
 /// lands where it did after an edit of an earlier step, to choose again
-/// (D112): on the packet before the step, seen from `side`. `None` if the
-/// step is no aligned line, or its pair gives no line there.
-pub fn again(plane: &Plane, step: usize, side: ViewFrom) -> Option<Choice> {
+/// (D112): on the packet before the step, the lines of the pair it stores,
+/// so that only the landing changes. `None` if the step is no aligned line,
+/// or its pair gives no line there.
+pub fn again(plane: &Plane, step: usize) -> Option<Choice> {
     let LineSpec::Aligned { pair, lands } = *plane.program().steps.get(step)?.line() else { return None };
     let packet = plane.packet_after(step);
     if packet.step_count() != step {
         return None;
     }
-    let picks = Picks::of(packet, Ticks::Off, side);
-    let lines = lines_of(packet, &picks, pair).ok().filter(|lines| !lines.is_empty())?;
+    let lines = lines_of(packet, pair, Side::Stored(lands)).ok().filter(|lines| !lines.is_empty())?;
     let nearest = match plane.fold_failure() {
         Some(FoldFailure::Step { error: FoldError::Unaligned(Unaligned::NoneNear { nearest }), .. }) => Some(*nearest),
         _ => None,
@@ -389,9 +421,26 @@ pub fn again(plane: &Plane, step: usize, side: ViewFrom) -> Option<Choice> {
     Some(Choice { lines, strong: 0, again: Some(Again { step, stored: lands, nearest }) })
 }
 
+/// The mirror image of `chosen`, the line chosen again for the aligned step
+/// at `step`, if the next step is that step's image: "Mirror" made the two
+/// together, and an edit of an earlier step left both stale. The next step
+/// is the image if the partner of `chosen` (`paper_fold::partner`) stores
+/// the same pair; it is then replaced by that partner, so both are chosen
+/// again together. `None` otherwise: the next step stays as it is.
+pub fn image_chosen_again(plane: &Plane, step: usize, chosen: &Step) -> Option<Step> {
+    let program = plane.program();
+    let LineSpec::Aligned { pair: stored, .. } = *program.steps.get(step + 1)?.line() else { return None };
+    let packet = plane.packet_after(step);
+    if packet.step_count() != step {
+        return None;
+    }
+    let partner = paper_fold::partner(packet, &program.mirror, chosen).ok()?;
+    matches!(*partner.line(), LineSpec::Aligned { pair, .. } if pair == stored).then_some(partner)
+}
+
 #[cfg(test)]
 mod tests {
-    use paper_fold::Paper;
+    use paper_fold::{Paper, ViewFrom};
 
     use super::*;
 
@@ -424,7 +473,7 @@ mod tests {
 
     /// A click and a drag, frame by frame.
     fn act(aligning: Aligning, from: Pos2, to: Pos2, reach: &Reach<'_>, packet: &Packet) -> Next {
-        let lines = |pair: Alignments| lines_of(packet, reach.picks, pair);
+        let lines = |pair: Alignments| lines_of(packet, pair, Side::Smaller(reach.picks));
         let mut next = Next::Aligning(aligning);
         for input in [press(from), hold(to), LET_GO] {
             next = match next {

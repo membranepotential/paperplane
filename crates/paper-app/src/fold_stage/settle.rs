@@ -78,9 +78,9 @@ pub enum Edit {
     Turn(Range<usize>),
     /// Keep the first `keep` steps and make `steps` after them.
     FoldOn { keep: usize, steps: Vec<Step> },
-    /// Make `step` in place of the step at `at`: an aligned line chosen
-    /// again (D112). The later steps stay.
-    Replace { at: usize, step: Step },
+    /// Make `steps` in place of as many steps from `at` on: an aligned line
+    /// chosen again (D112), with its mirror image. The later steps stay.
+    Replace { at: usize, steps: Vec<Step> },
 }
 
 /// What an edit of the steps took from the shape, in the controls of the
@@ -204,9 +204,9 @@ fn steps_after(program: &FoldProgram, old: &Run, edit: &Edit) -> Option<(Vec<Ste
             let all = program.steps[..keep].iter().chain(steps).cloned().collect();
             (all, (0..count).map(|at| (at < keep).then_some(at)).collect())
         }
-        Edit::Replace { at, step } => {
+        Edit::Replace { at, steps } => {
             let mut all = program.steps.clone();
-            *all.get_mut(*at)? = step.clone();
+            all.get_mut(*at..*at + steps.len())?.clone_from_slice(steps);
             (all, (0..count).map(Some).collect())
         }
     })

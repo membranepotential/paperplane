@@ -44,7 +44,7 @@ pub(super) fn after(
         other => other,
     };
     let Action::Aligning(aligning) = action else { return (action, None) };
-    let lines = |pair| align::lines_of(packet, reach.picks, pair);
+    let lines = |pair| align::lines_of(packet, pair, align::Side::Smaller(reach.picks));
     match aligning.after(input, reach, &lines) {
         Next::Waits(draft) => (Action::Line(Gesture::Proposed { draft, pick: Pick::default() }), None),
         Next::Aligning(Aligning::Choosing(mut choice)) => {
