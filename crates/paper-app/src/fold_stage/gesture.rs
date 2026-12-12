@@ -11,6 +11,7 @@
 //! picks another line, or cancels.
 
 use egui::Pos2;
+use paper_fold::PaperPoint;
 use paper_geom::DVec2;
 
 use super::FoldTool;
@@ -113,6 +114,10 @@ pub struct Reach<'a> {
     /// The player holds the key for a free hand: the ends of a free line
     /// snap to nothing.
     pub free_hand: bool,
+    /// Where the screen shows the layers of a place apart (the shaped
+    /// plane, D114): the point of the sheet of the layer the pointer took
+    /// at a place of the packet. Without it a point is the top layer's.
+    pub layer: Option<&'a dyn Fn(DVec2, Pos2) -> Option<PaperPoint>>,
 }
 
 impl std::fmt::Debug for Reach<'_> {
@@ -142,7 +147,9 @@ impl Reach<'_> {
                 };
                 let point =
                     landmark(near).or_else(|| measured(self.within * ON_EDGE)).or_else(|| landmark(self.within));
-                Grip::Point(point?)
+                let point = point?;
+                let layer = self.layer.and_then(|layer| layer(point.on_packet, pointer));
+                Grip::Point(layer.map_or(point, |layer| Anchor { point: layer, ..point }))
             }
             // "Align" takes a landmark right under the pointer, else an
             // edge or a crease, else a landmark farther away (D112). It
@@ -372,7 +379,7 @@ mod tests {
     }
 
     fn reach_of(picks: &Picks) -> Reach<'_> {
-        Reach { picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0, free_hand: false }
+        Reach { picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0, free_hand: false, layer: None }
     }
 
     fn press(at: Pos2) -> PointerInput {

@@ -46,6 +46,8 @@ struct Shown {
 pub struct Image {
     pub world: DVec3,
     pub window: Pos2,
+    /// The point of the sheet that shows there: the layer's own.
+    pub paper: PaperPoint,
 }
 
 /// The shaped plane in the view, for the pointer.
@@ -128,8 +130,10 @@ impl<'a> Aim<'a> {
             .packet
             .layers_at(on_packet, ViewFrom::Above)
             .iter()
-            .filter_map(|layer| self.world(layer.point.0))
-            .filter_map(|world| Some(Image { world, window: self.seen(world)? }))
+            .filter_map(|layer| {
+                let world = self.world(layer.point.0)?;
+                Some(Image { world, window: self.seen(world)?, paper: layer.point })
+            })
             .collect();
         self.images.borrow_mut().insert(key, images.clone());
         images
@@ -138,11 +142,22 @@ impl<'a> Aim<'a> {
     /// Where a place of the packet shows in the window: of its images the
     /// viewer sees, the one nearest to the pointer.
     pub fn to_window(&self, on_packet: DVec2) -> Option<Pos2> {
-        let mut windows = self.images(on_packet).into_iter().map(|image| image.window);
         match self.pointer {
-            Some(pointer) => windows.min_by(|a, b| a.distance(pointer).total_cmp(&b.distance(pointer))),
-            None => windows.next(),
+            Some(pointer) => self.nearest(on_packet, pointer).map(|image| image.window),
+            None => self.images(on_packet).first().map(|image| image.window),
         }
+    }
+
+    /// The point of the sheet of the layer that the player took at a place
+    /// of the packet with the pointer at `pointer`: of its images, the one
+    /// nearest to the pointer.
+    pub fn layer(&self, on_packet: DVec2, pointer: Pos2) -> Option<PaperPoint> {
+        self.nearest(on_packet, pointer).map(|image| image.paper)
+    }
+
+    fn nearest(&self, on_packet: DVec2, pointer: Pos2) -> Option<Image> {
+        let images = self.images(on_packet).into_iter();
+        images.min_by(|a, b| a.window.distance(pointer).total_cmp(&b.window.distance(pointer)))
     }
 
     /// The pieces of a line of the packet on the plane, in the world: on
