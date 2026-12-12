@@ -1,0 +1,4 @@
+# The precision check on the processor: the same short fall in single and in double precision.
+#     JOBS=2 ./sweep.sh sweeps/precision-cpu.txt out/night-gpu 1 36000
+a4-210-drop L=64 theta0=5 drop=Inf tend=8 name=prec-cpu-single
+a4-210-drop L=64 theta0=5 drop=Inf tend=8 double=true name=prec-cpu-double

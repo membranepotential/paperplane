@@ -1,0 +1,3 @@
+# a small sweep to test the queue
+a4-210-drop L=32 beta=1/8 Re=500 box=4 theta0=20 drop=Inf tend=2 name=q1
+a4-210-drop L=32 beta=1/8 Re=500 box=4 theta0=10 drop=Inf tend=1 stiffness=0.05 links=12 name=q2

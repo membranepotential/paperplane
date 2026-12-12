@@ -1,0 +1,148 @@
+Flow simulation of a falling sheet (experiment E1, request 126): the key tables
+==============================================================================
+Code: tools/flow-sim. Units: chord L, speed
+ut = sqrt(2 (m - m_displaced) g / (rho L)), time L/ut. A4 80 g/m2 with chord 210 mm:
+ut = 1.1318 m/s, time unit 0.1855 s, 2 m = 9.524 chords. "L=64" means 64 cells per chord.
+Folders, all in tools/flow-sim/out/ (not in git): runs/ and test/ (Andersen's plates and
+the checks), a4/ (the A4 section), fast/ (the fast model's runs of the same plates),
+night-box/ (the runs on the rented machine), night-gpu/ (the runs on the laptop's card).
+Review R27 of 2026-12-12 weakened conclusions 2, 3 and 4 drawn from these tables; see
+"State" in ../README.md.
+
+1. Validation: plates of Andersen, Pesavento, Wang 2005 (aluminium in water), section in 2D
+---------------------------------------------------------------------------------------
+plate                 quantity          measured        L=64          L=128      fast model (force of D103)
+1/14 thick, I* 0.16   <|vx|> cm/s       19.8 +- 0.3     18.8-19.0     19.30      31.5
+flutter               vy cm/s           -9.0 +- 0.2     -7.7..-8.0    -7.88      -12.6
+                      <|omega|> rad/s   6.8 +- 0.1      7.10          6.88       5.49
+                      frequency rad/s   9.8             11.5-11.6     10.83      7.41
+1/5 thick, I* 0.48    vx cm/s           14.2 +- 0.1     15.16         14.69      does not tumble (flutter,
+tumble                vy cm/s           -8.1 +- 0.3     -7.33         -8.37      |vx| 18.8, vy -11.4)
+                      omega rad/s       25.5 +- 0.3     24.02         24.17
+                      descent angle     29.7 deg        25.8 deg      29.7 deg
+                      omega*chord/speed 1.26            1.155         1.158
+1/8 thick, I* 0.29    vx, vy cm/s       15.9, -11.5     12.5, -21.0   14.5, -17.7   tumble 24.9 deg,
+tumble, 35.8 deg      omega rad/s       14.5            10.7          11.9          omega*chord/speed 0.28
+                      character         steady tumble   irregular     irregular
+The 1/8 plate lies next to the border between flutter and tumble. The simulated plate
+tumbles with edge-on dives and reversals (as Andersen's "apparently chaotic" 1/6 plate).
+A box of 10 chords instead of 6 at L=64: 14.2, -17.0 cm/s, 12.4 rad/s (same scatter).
+
+Checks: added mass of an ellipse 1.096 (L=32), 1.057 (L=64) of ideal theory along the
+normal; turning 1.161, 1.098. Held thin section (1/32, L=128, Re 8000, 3 deg): normal force
+slope 8.12 per rad (theory 6.28), moment slope 1.48 (1.57), centre of pressure 0.183 chord
+ahead of the middle (0.25).
+
+2. The stiff A4 section, chord 210 mm (I* 0.264), simulated 1/32 chord thick, Re(ut) 4000, L=128
+-------------------------------------------------------------------------------------------
+Long fall from 5 deg (averages over t = 25..80):
+case                         motion              vx     vy      |omega|  descent   omega*chord/speed
+flow, 1/32, Re 4000, L=128   tumble by half turns -1.79  -0.59   0.445    17-18 deg 0.23
+flow, 1/16, Re 4000, L=128   tumble               -1.48  -0.56   0.514    20.7 deg  0.33
+flow, 1/16, Re 4000, L=64    tumble               -1.17  -0.37   0.710    17.4 deg  0.58
+flow, 1/32, Re 1000, L=128   mixed (5 reversals)  1.20   -0.52   0.70     -         -
+flow, 1/32, Re 16000, L=128  swoops, then locks into a vertical edge-on dive at 7.35 ut
+fast model, section          tumble               2.87   -1.70   -        30.7 deg  0.067
+(speeds in ut)
+
+Dropped from 2 m, release angle varied:
+angle   flow simulation                                     fast model, section        fast model, sheet with ends (paper-cli, D103's force)
+0 deg   2.64 s, x -0.27 m, +24..-63 deg, no turn-over       2.40 s, straight down      2.10 s
+2 deg   2.91 s, x +1.94 m, -84..+132 deg                    2.71 s, 0.61 m, -52..148
+5 deg   1.98 s, x -0.53 m, +42..-106 deg, falls to 3.9 ut   2.76 s, -1.23 m, -113..59  1.98 s, -0.16 m, -65..28
+10 deg  1.48 s, x +0.39 m, -43..+89 deg, falls to 4.3 ut    2.57 s, 1.46 m             1.82 s, 0.08 m, -47..65
+20 deg  3.59 s, x +4.16 m, turned +472 deg (tumbles)        2.55 s, -2.56 m
+
+Thrown at 10.1 m/s, 25.5 deg above the horizon, nose 5 deg above the path, from 1.8 m:
+case                          time     distance   highest   turned
+flow, 1/32, Re 4000           > 7.4 s  > 13.2 m   +2.65 m   966 deg at 7.4 s (not landed when the run ended)
+flow, the same run again      5.64 s   11.32 m    +2.65 m   651 deg   (night-gpu/a4-210-throw-full; equal to the first
+                                                                      until 1.9 s, 1 chord apart at 2.8 s, unrelated from 4.6 s)
+flow, 1/32, Re 1000           7.59 s   9.33 m     +2.30 m   1717 deg
+flow, 1/32, Re 16000          3.44 s   7.48 m     +2.78 m   246 deg
+flow, 1/16, Re 4000           4.88 s   8.35 m     +2.09 m   637 deg
+fast model, section           1.99 s   3.77 m     +3.01 m   +89 deg
+fast model, sheet with ends   3.62 s   6.45 m     +2.93 m   472 deg   (chord 297: 3.11 s, 6.26 m, 279 deg)
+Thrown gently (3 m/s, same angles): flow 1.12 s, 1.37 m, pitches up to 99 deg and falls
+edge-on; fast model, section: 2.45 s, 4.41 m, turns over (262 deg).
+
+3. Loads: flow simulation against the fast model at the simulated motion (weights, weight * chord)
+-----------------------------------------------------------------------------------------------
+flutter plate 1/14, glide part of the swing: moment rms 0.013 (flow), 0.125 (fast model),
+  0.24 (thin plate with full circulation), 0.096 (thin plate with 73 % circulation);
+  normal force rms 1.34 (flow), 1.86 (fast model).
+tumbling plate 1/5, two turns: mean moment -0.0015 (flow), -0.033 (fast model); in the
+  pitch-up part of the turn +0.057, +0.045, +0.013 (flow) against -0.049, -0.045, -0.048.
+A4 section, one swoop: moment rms 0.016 (flow), 0.068 (fast model); normal force rms 1.62, 2.07.
+
+4. The bending A4 section (K = D / (rho ut^2 L^3) = 0.017, 24 links, L=128, Re 4000)
+---------------------------------------------------------------------------------
+long fall from 5 deg, t = 14..49: no tumbling in one direction: +0.3 turns net, 44 reversals;
+  |vx| 0.50, vy -0.56 ut (0.64 m/s); within 9 chords of the release point over 26 chords of
+  fall (stiff: 140 chords sideways in 80 time units); bend rms 0.12 chord, largest 0.28;
+  fastest fall 1.8 ut (stiff 3.9 to 5.6). 2 m: 3.66 s, x -1.39 m.
+thrown at 10.1 m/s: load 13 weights after 3 ms, 33 weights after 15 ms; bend 0.10 chord after
+  11 ms, 0.26 after 19 ms; folded to half its length after 31 ms (0.9 chord travelled).
+  A chain 60 times stiffer bends 2 to 3 % and flies like the stiff section.
+
+More bending runs (night-gpu/, chord 210 mm, K = 0.017):
+case                     bending                                              stiff
+dropped level, 2 m       2.75 s, x -0.04 m, -71..+29 deg, falls to 1.3 ut     2.64 s, x -0.27 m, +24..-63 deg
+dropped at 20 deg, 2 m   3.42 s, x +0.07 m, -143..+265 deg, 9 reversals       3.59 s, x +4.16 m, +472 deg
+thrown at 3 m/s          3.52 s, 0.48 m, highest +0.32 m, -308..+118 deg,     1.12 s, 1.37 m, up to 99 deg,
+                         14 reversals, falls to 1.7 ut, bend rms 0.13         then edge-on at 3.7 ut
+chord 297 mm (K = 0.006) thrown at 10.1 m/s: folded after 38 ms (night-box/).
+
+5. The stiff sheet with ends in three dimensions (span 297, chord 210 mm), coarse
+---------------------------------------------------------------------------------
+Grid: 32 cells per chord, 4 cells thick (1/8 chord), Re(ut) 1000, box 5 x 5 x 3.9 chords,
+3.2 million cells. The sheet moves in its plane of symmetry only.
+case                               sheet with ends                            its section twin (same grid, no ends)
+dropped at 5 deg from 2 m          1.69 s, x +0.27 m, -14..+17 deg,           2.74 s, x +0.50 m, -77..+90 deg,
+                                   1 reversal, falls at 1.2 to 1.27 ut        4 reversals
+released at 20 deg, long fall      turns over at t = 3.5 to 4.7, then spins   mixed: -0.8 turns, 4 reversals in
+                                   up without bound (time step 0.25 and 0.1)  t = 8..30, |vx| 0.85, vy -1.23 ut
+                                   FAILED, stopped at t = 5.6
+thrown at 10.1 m/s                 not run                                    3.39 s, x -1.98 m, highest +0.92 m, -446 deg
+Checks of this grid: a held plate with ends broadside to a stream has a drag coefficient
+of 0.77 over the first 8 chords of travel (measured plates: about 1.15 to 1.2); the falling
+sheet's steady fall gives 0.62 to 0.69. A plate turned at a fixed rate of 2 (rate * chord /
+speed) in a stream is driven by the fluid, mean moment coefficient +0.08 with ends; the
+section the same: +0.10, +0.12, +0.15 on 32, 64, 128 cells per chord (test/spun_plate.jl).
+The coarse twin differs strongly from the fine thin section of table 2 (thrown: -1.98 m
+against +7.5 to +13 m), so thickness 1/8 and Re 1000 change the answer by themselves.
+
+5b. The 297 mm edge as chord (I* 0.187; night-gpu/, card, single precision, 1/32 thick, Re 4000, L=128)
+------------------------------------------------------------------------------------------------
+stiff, long fall from 5 deg (stopped at t = 43.8 of 60): flutter, never turns over (angle
+  within -80..+76 deg after t = 12); swings 10 chords (3 m) to each side with a full period
+  of about 16 time units (4.2 s); |vx| 2.4 to 2.7 ut, vy -1.05 to -1.17 ut, speed up to 4.9 ut.
+  First 2 m: 2.60 s, x -0.56 m, -82..+49 deg, 3 reversals.
+  Fast model, section: flutter, |vx| 3.30, vy -1.67 ut, period 24.6.
+bending (K = 0.006), long fall from 5 deg (stopped at t = 33.1 of 50): mixed, -0.8 turns and
+  14 reversals in t = 8..32; |vx| 0.73, vy -0.66 ut; within -2.4..+5.4 chords of the release
+  point; bend rms 0.14 chord, largest 0.31, end-to-end length down to 0.63 chord.
+  First 2 m: 2.60 s, x +1.59 m, -29..+182 deg.
+
+6. Precision and machine (night-gpu/prec-*, the section, 64 cells per chord, 8 time units)
+-----------------------------------------------------------------------------------------
+All runs are in single precision (Float32), on the card and on the processor.
+                                   card against processor (both single)   single against double (processor)
+force, median difference           0.003 weights                          0.002 weights
+force, averaged over 0.125 t.u.    0.008 weights (signal rms 0.42)        0.012 weights
+moment, averaged over 0.125 t.u.   0.0017 (signal rms 0.030)              0.0018
+place after 8 time units           0.012 chord, angle 0.019 rad           0.004 chord, 0.005 rad
+Single steps differ by up to 2 weights where the plate's edge crosses a cell (spikes of one
+step, in every run); they do not show in the motion.
+Stop and continue (test/checkpoint.jl): identical series with one thread; with several
+threads two equal runs in one piece differ in the last printed digits, and a continued run
+differs by the same amount. a4-210-throw-full was stopped and continued three times.
+
+7. Cost
+-------
+One coarse sheet with ends dropped 2 m: 1218 steps, 0.34 to 0.65 s per step on the card
+(3.2 million cells), 10 minutes. On the rented machine with 8 threads beside other load:
+3.3 s per step.
+GTX 1650 (4 GB): 45-75 ns per cell and step in 2D, 70-100 ns in 3D, 150 bytes per cell.
+Rented machine (64 processors): 2D 100 ns with 8 threads, 63 with 16; 3D about 300 ns
+with 16 threads, no gain from 32.
