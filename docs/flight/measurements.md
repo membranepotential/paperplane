@@ -202,6 +202,8 @@ The marks give the scale of the picture; the distances to the wall correct it fo
 15. Throw the A4 sheet ten times as you would throw a plane: held at the middle of its rear edge, level, pushed forward at about waist to chest height with a medium throw. For each throw note how often it turned over, how far from you it landed in m, and whether it bowed or folded back in the air. Film two or three throws from the side.
 16. Do step 15 with the board.
 
+A shorter test of the stiff model's sheet, five minutes: [the drop on edge](blank-sheet.md#what-to-measure). It says whether a sheet that stays flat falls along its own plane as the model's does.
+
 A film from the side of two or three drops is worth more than all the counts: it shows how far each swing goes and how steep the sheet stands at the turn, which the model can be compared with frame by frame. The three sizes show where a sheet changes from swinging to turning over, if it does.
 
 Why the board: computed on 2026-12-11, a sheet that stays flat falls from 2 m without turning over under one change of the air law that the sources support, but thrown at 10 m/s it still turns over once and lands 6 m away. A small sheet of real paper that stays flat does tumble (Li and others, [research 16](../research/16-flight-modes.md)). So the model says that a real A4 sheet keeps from turning over because it bends. The board tests that: if the board turns over in a throw and the paper does not, bending is what the model lacks; if the board does not turn over either, the air law is wrong. Any board will do: with its weight the model flies the same board.

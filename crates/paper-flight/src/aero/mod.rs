@@ -9,7 +9,8 @@
 //! - [`guard`]: the guard that keeps the air from adding energy to the
 //!   motion ([`EnergyGuard`]).
 //! - `probe`, in tests only: experiment E4, the moment of Andersen and
-//!   others in place of the model's own.
+//!   others in place of the model's own, and the terms that the probe of
+//!   the thrown sheet leaves out one at a time.
 
 mod guard;
 #[cfg(test)]
@@ -102,12 +103,12 @@ pub(crate) struct StripParts {
     pub rest: StripLoad,
     /// The part of the attached force that the vortices along the side edges
     /// add. The other part comes from the lattice.
-    edge_vortices: DVec3,
+    pub edge_vortices: DVec3,
     /// The part of the other loads that is skin friction.
-    friction: DVec3,
+    pub friction: DVec3,
     /// The part of the other loads that comes from turning in separated
     /// flow.
-    turning: DVec3,
+    pub turning: DVec3,
 }
 
 /// How a strip of a bent plane lies and moves (D48). The strip keeps its
@@ -137,7 +138,13 @@ pub(crate) fn strip_parts<'a>(
     flow: &'a Flow,
     pose: impl Fn(usize, usize) -> Option<Pose> + Copy + 'a,
 ) -> impl Iterator<Item = StripParts> + 'a {
-    let products = products(&motion(flow.air, flow.omega));
+    // The probe of the thrown sheet, in tests only (`aero/probe.rs`): the
+    // lattice of a sheet that turns sees the air as if the sheet did not.
+    #[cfg(test)]
+    let seen = if probe::terms().lattice_turning { flow.omega } else { DVec3::ZERO };
+    #[cfg(not(test))]
+    let seen = flow.omega;
+    let products = products(&motion(flow.air, seen));
     let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
     lattices.iter().zip(weights).enumerate().filter(|(_, (_, weight))| *weight > 0.0).flat_map(
         move |(index, (lattice, weight))| {
@@ -256,6 +263,10 @@ pub(crate) fn air_load(lattices: &[Lattice; 6], flow: &Flow) -> (DVec3, DVec3) {
 pub(crate) fn air_load_and_kept(lattices: &[Lattice; 6], flow: &Flow) -> ((DVec3, DVec3), f64) {
     let sums = group_sums(lattices, flow);
     let guard = energy_guard(sums, flow);
+    // The probe of the thrown sheet, in tests only: the loads without the
+    // guard.
+    #[cfg(test)]
+    let guard = if probe::terms().guard { guard } else { EnergyGuard { attached: 1.0, rest: 1.0 } };
     let [attached, rest] = sums;
     let load = (attached.0 * guard.attached + rest.0 * guard.rest, attached.1 * guard.attached + rest.1 * guard.rest);
     (load, guard.attached.min(guard.rest))

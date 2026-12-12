@@ -1527,6 +1527,8 @@ The README lists five more simplifications of the flow model itself ([What the m
 
 **Direction.** A model that flutters where real sheets do would fall more slowly and land closer to the point below the release. The experiment "Ten drops of a blank sheet" on [measurements.md](measurements.md#steps-for-the-next-round) measures it.
 
+**The thrown sheet, 2026-12-12.** Thrown at 5.8 to 8 m/s, the stiff sheet climbs, stops twice and ends in a dive along its own plane; [the blank sheet](blank-sheet.md#question-1-why-the-stiff-sheet-ends-vertical) follows that flight in numbers. The term that decides is the lift and the torque of attached flow on a sheet that turns: with it the path of 5 g of paper turns almost as fast as the sheet, and the sheet flies as if on a rail; without it the model's sheet stops every 0.2 to 0.5 s and sinks at 1.5 m/s. A drop of a real sheet on edge tests it ([what to measure](blank-sheet.md#what-to-measure)).
+
 ### All effects side by side
 
 "+" means the real plane would do better than the model in that respect, "−" worse, "±" either way, "0" no change worth naming.
