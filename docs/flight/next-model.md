@@ -87,7 +87,7 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
 | A thrown blank A4 sheet does not turn over | the same | **not met**: one turn-over, 6.3 m |
 | Li's plates: tumble, unsteady, glide, dive by the place of the centre of mass | Li and others 2022 | met, as on `main`; the second plate turns over without net progress |
 | Plates without ends flutter below and tumble above an inertia of about 0.2 to 0.27 | Li; Andersen and others 2005 | met |
-| A tumbling plate descends at about 36° | Andersen and others 2005 | **not met** (13°); see D103 |
+| A tumbling plate descends at about 36° | Andersen and others 2005 | **not met** (13° for the paper plate of D103's test; 26.7° for the plate as measured, [E4](#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm)); see D103 |
 | The presets keep their class, and their distance within 15 % | the program on `main` | met for seven; `front_four` gets a new test |
 | The hanging sheet at 74 mm drops about 15 mm | the owner, 2026-12-11 | met by the reference (14.3 mm) |
 | The coin at the wing's corner: 22 to 27 mm | the owner, 2026-12-11 | 26 to 30 mm by the reference |
@@ -99,9 +99,139 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
 1. **Does bending keep a thrown sheet from turning over?** A small real sheet that stays flat does tumble (Li's 5 cm sheet), and the stiff A4 lies near the border between fluttering and tumbling, so the likely reason a real A4 sheet stays upright is that it bends. No model here can show it (D107).
    - The measurement: the owner's [experiment 6](measurements.md#experiment-6-ten-drops-of-a-blank-sheet), the sheet beside a stiff board of the same size, dropped and thrown, filmed from the side. If the board turns over and the sheet does not, bending is what is missing.
    - The computation: a section of the sheet in the vertical plane. The chord as about 12 segments with exact angles, the air on the bent chord from thin-aerofoil theory below the stall and the plate law with the force of D103 above it. It needs one assumption with a source: where the load sits on a stalled bent chord.
-2. **Does a tumbling plate descend as measured?** A filmed drop of a small stiff card (D103).
+2. **Does a tumbling plate descend as measured?** A filmed drop of a small stiff card (D103). [Experiment E4](#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm) of 2026-12-12 tried the moment of the paper that measured the plates in place of the model's. It fails: no plate tumbles, and five presets of eight change. The question stays open. The plate as measured descends at 26.7° in the program; the 13° belong to another plate.
 3. **Can the coupled modes pass with exact shapes in their set?** Candidate 1 of D106, against its test.
 4. **How does the dart bend at release?** The dart under the release air load on the exact mesh: it says whether the 20° to 33° of `main` or the 15° to 25° of the coupled modes is nearer.
+
+### E4: the moment of Andersen and others in place of the lift's arm
+
+Run 2026-12-12 on the branch `e4-lift-arm`. It is an experiment: the probes in `crates/paper-flight/src/sim/probe.rs` print and assert nothing, the switch in `crates/paper-flight/src/aero/probe.rs` exists only in builds for tests, and nothing in the program changed. **Outcome: the test fails. With the paper's moment no plate tumbles.**
+
+**The question.** Andersen, Pesavento and Wang (2005) filmed aluminium plates that fall in water and worked out the torque of the water on them. They found that the water's force acts within about 1 % of the chord from the plate's centre, and that a lift placed a quarter chord ahead of the centre gives 2 to 4 times the measured torque. The fast model places its attached lift there; this page calls that distance the **lift's arm**. Their second paper writes the water's torque with two terms and none for the lift:
+
+- **Munk's moment**: the couple that a fluid without friction puts on a body which moves at an angle to its own axes, `−v × p`, where `p` is the momentum of the added mass ([model.md, section 8](model.md#8-rotation-damping-rotational-lift-added-mass-yaw-and-roll)). The fast model leaves it out.
+- A **braking torque** against the turning, `π ρ a⁴ (μ1 U/a + μ2 |ω|) ω` per length of span, with the half chord `a`, the turning rate `ω` and a speed scale `U` from the plate's weight. The paper sets both constants to 0.2 so that its solutions swing at the right pace. They are the paper's fit, not a measurement.
+
+Does the fast model reproduce the measured plates when its moment is this one: no lift's arm, Munk's moment in full, the paper's braking torque?
+
+**The test, fixed before any run.** It was committed with the switch before the first flight (commit `594a5ee`). Speeds in cm/s, turning rates in rad/s, from the paper's tables 1 and 3 and its section 4.1:
+
+| Plate (thickness over chord) | Must come out as | Sideways | Descent | Turning rate | Other |
+|---|---|---|---|---|---|
+| 1/14 | flutters: swings from side to side and never turns over | 19.8 | 9.0 | 6.8 | frequency 9.8 rad/s |
+| 1/5 | tumbles: turns over and over in one direction | 14.2 | 8.1 | 25.5 | descent angle 29.7° |
+| 1/8 | tumbles | 15.9 | 11.5 | 14.5 | descent angle 35.8° |
+
+Pass: the kind of motion is right from every start angle for all three plates, and every number, averaged over the start angles, is within 15 % of the measurement. For the 1/14 plate the paper averages the sizes of the sideways speed and of the turning rate, for the tumbling plates the values themselves; the probe does the same. The paper states a descent angle for the 1/8 plate only; the 29.7° are the angle of the two speeds of the 1/5 plate.
+
+Each plate is let go at rest with its nose 10°, 30°, 45° and 60° up and falls for 30 s. The first 5 s are left out, and the rest is cut to whole swings or whole turns. A plate tumbles if it makes at least 3 turns and its net turn is at least 0.9 of all its turning. It flutters if its upper face never points down and its sideways speed reverses at least 4 times. Anything else is "other".
+
+**The plates in the model.** Aluminium, 2.7 times as dense as the water, 19 cm long, 0.81 mm thick (1/14 and 1/8) or 1.62 mm (1/5 and 1/6); water of 1000 kg/m³ and a viscosity of 0.0089 cm²/s. The model has no buoyancy, so gravity is scaled by `1 − 1/2.7`. The model's plates have their moment of inertia without dimension (the paper's `I*`) at 0.164, 0.458 and 0.286 where the paper states 0.16, 0.48 and 0.29: the model's sheet has no thickness in its inertia. The motion stays in its plane (the speed out of it stays below 1e-9 m/s), and a flight at half the time step gives the same averages for every regular motion.
+
+**The switch.** The environment variable `E4_MOMENT` names the parts; `paper` turns on all three.
+
+| Part | What it does |
+|---|---|
+| `centred` | Every strip's force, attached and separated, acts at the strip's mid-chord. That removes the lift's arm, and with it the moment of a bent-up trailing edge and the lattice's own damping of pitching. |
+| `munk` | Munk's moment in full, from the model's own added mass. |
+| `paper-damping` | The paper's braking torque in place of the model's turning drag. |
+
+One check of the switch: for a flat plate without ends at a small angle, Munk's moment equals the lift times a quarter chord. On three presets at 5° Munk's couple is 25 % more (`classic_dart`), 4 % less (`suzanne`) and 10 % less (`the_stable`) than the moment that `centred` takes away.
+
+**Result.** The mean over the four start angles; a range in brackets where the starts differ; the error against the measurement behind it. "Program" is the fast model as it is.
+
+| Plate | Number | Measured | Program | The paper's moment |
+|---|---|---|---|---|
+| 1/14 | kind | flutters | flutters, 4 of 4 | flutters from 45° and 60°; from 10° and 30° it falls face down (flat, its face to the flow) without a swing |
+| | sideways | 19.8 | 31.6, +60 % | 6.3 (0.5 to 12.2), −68 % |
+| | descent | 9.0 | 12.8, +43 % | 9.1 (4.4 to 13.7), +1 % |
+| | turning rate | 6.8 | 5.5, −19 % | 7.3 (1.8 to 12.8), +7 % |
+| | frequency | 9.8 | 7.4, −25 % | 20.8 in the two falls that swing, +113 % |
+| 1/5 | kind | tumbles | other, 4 of 4: turns over both ways, 1 to 4 net turns in 25 s | falls face down, 4 of 4, and trembles (0.7 cm/s at 93 rad/s) |
+| | sideways | 14.2 | 0.9 (0.5 to 1.2), −94 % | 0.0, −100 % |
+| | descent | 8.1 | 11.8 (11.3 to 12.3), +46 % | 18.5, +128 % |
+| | turning rate | 25.5 | 0.7 (0.3 to 1.0), −97 % | 0.0, −100 % |
+| | descent angle | 29.7° | 85.7° | 90.0° |
+| 1/8 | kind | tumbles | tumbles, 4 of 4 | none tumbles: face down and trembling from 10°, 30° and 45°, a wide flutter from 60° |
+| | sideways | 15.9 | 25.0, +57 % | 0.0, −100 % |
+| | descent | 11.5 | 12.5, +9 % | 11.0 (6.3 to 12.6), −4 % |
+| | turning rate | 14.5 | 10.8, −25 % | 0.0, −100 % |
+| | descent angle | 35.8° | 26.7°, −26 % | 90.0° |
+
+Neither moment passes. The program has the kind right for two plates of three and one number of twelve within 15 %. The paper's moment has the kind right for no plate from every start; the three numbers it has within 15 % are means over falls of different kinds.
+
+**The two further variants.** Both were named with their reasons in the probe before their runs (commit `b9d0369`).
+
+1. `centred,munk`: the paper's moment with the model's own turning drag. Reason: the two constants of the braking torque are the paper's fit, so this run says whether they or the form of the moment make the test fail.
+2. `paper-damping`: the program's moment with the paper's braking torque. Reason: it is the only part that leaves a glide its moment.
+
+| Plate | Measured: sideways, descent, turning rate, other | Variant 1: Munk's moment, the model's turning drag | Variant 2: the program's moment, the paper's braking torque |
+|---|---|---|---|
+| 1/14 | flutters; 19.8, 9.0, 6.8, 9.8 rad/s | flutters from 3 starts of 4 (from 30° its upper face points down once); 28.1 (+42 %), 9.1 (+1 %), 7.1 (+4 %), 9.0 rad/s (−8 %) | flutters from every start, in two different ways: 11.5 (1.3 to 14.9), 7.6 (5.6 to 13.6), 5.6 (1.4 to 7.0), 18.2 rad/s (+86 %) |
+| 1/5 | tumbles; 14.2, 8.1, 25.5, 29.7° | other: turns over both ways; 0.5, 9.7 (+20 %), 0.8, 87° | small swings face down (from 10° and 30°) or turns over both ways; 1.6, 14.9 (+84 %), 0.6, 82° |
+| 1/8 | tumbles; 15.9, 11.5, 14.5, 35.8° | tumbles; 12.8 (−19 %), 3.3 (−71 %), 26.9 (+86 %), 14.5° (−60 %) | flutters, does not tumble; 0.0, 7.7, 0.0, 90° |
+
+Both fail. A third combination needs no run: with every force at mid-chord and without Munk's moment, only a braking torque acts about the span of a flat plate, so the plate keeps the angle it was let go at.
+
+**Beside the test.**
+
+- The 1/6 plate, which the paper calls apparently chaotic (sizes 15.2 and 16.1, descent 16.2): the program turns it over both ways without a pattern (18.6, 17.3, descent 12.8); with the paper's moment it falls face down.
+- Every plate with a span of 50 chords, which the model takes as a plate without ends: the same kinds with both moments. The program's 1/8 plate then descends at 29.5°.
+- The 13° that [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) and the [targets](#targets) hold against the measured 35.8° are not the aluminium plate's. They belong to the plate of D103's own test, a sheet of paper 50 mm by 1 m in air with `I*` 0.30, which this harness puts at 14.0°. A sheet of paper with the 1/8 plate's own proportions (span 29.3 chords, `I*` 0.286) descends at 22.9°, the aluminium plate in water at 26.7°. So the program misses the measured plate by 26 %, not by 64 %, and its descent angle grows with the span of the plate.
+
+**The presets with the paper's moment.** From the probe `the_presets_with_this_moment`: where a preset balances (the angle of attack at which the air's moment is zero), and how far it flies thrown 10° up from 1.8 m at 6, 8 and 10 m/s.
+
+| Preset | Balance angle: program | forces at mid-chord only | the paper's moment | Distance in m: program | the paper's moment | Class |
+|---|---|---|---|---|---|---|
+| `classic_dart` | 5.0° | 1.3° | 7.8° | 6.7, 9.9, 12.4 | 7.3, 8.8, 8.7 (−30 % at 10 m/s) | changes at 10 m/s: a stall |
+| `front_four` | 15.4° | 0.0° | 24.7° | 3.4, 3.4, −9.0 | −0.2, −1.8, 0.7 | changes at every speed |
+| `heavy_nosed` | 6.3° | 2.4° | 6.7° | 7.2, 9.8, 11.1 | 7.4, 9.4, 10.2 (−8 %) | the same |
+| `nakamura_lock` | 5.9° | 0.9° | 7.6° | 7.7, 9.8, 10.9 | 7.5, 8.1, 7.5 (−31 %) | changes at 10 m/s: a stall |
+| `suzanne` | 5.2° | 0.6° | 4.7° | 6.8, 10.6, 13.6 | 6.5, 10.3, 13.8 (−5 %) | the same |
+| `the_basic` | 13.2° | −1.0° | 19.4° | 5.8, 8.3, 4.2 | −0.9, −2.1, −7.4 | changes at every speed |
+| `the_champ` | 6.3° | 0.5° | 13.4° | 8.3, 9.9, 10.6 | 7.5, 8.1, −2.1 | changes at 6 and 8 m/s: stalls and a turn-over |
+| `the_stable` | 6.4° | 2.2° | 5.9° | 7.3, 9.4, 10.3 | 7.0, 9.5, 10.6 (−3 %) | the same |
+
+Three presets keep their class and their distance within 15 %; five do not. With every force at mid-chord and nothing else, no preset glides: the air's force then acts 13 % to 24 % of the plane's length behind the centre of mass at every angle (three presets looked at), the plane balances near the angle at which it carries no lift, and all eight dive. Munk's couple then takes the place of the lift's arm, and a glider is stable because the force at the centre of the wing's area lies behind the centre of mass by more than that couple pushes the nose up. But the couple and the arm agree only for a flat plate without ends. On a folded plane they differ by −10 % to +25 % at the balance angle, the balance is the small difference of two large moments, and the moment of the bent-up trailing edge is gone, so the balance angle moves by up to 9°. In a preset's glide the turning rate times the length over the speed is 0.012 to 0.037, and a change that only acted on a turning plane would vanish there. This one does not, because it changes the moment of a plane that does not turn.
+
+**The existing tests with the paper's moment.** The crate's tests outside `src/` link the library without the switch. For this one run the four `#[cfg(test)]` marks of the switch were removed in the working tree, the whole suite was run, and the marks were restored; that edit is not committed. Without `E4_MOMENT` all 252 tests pass but one, which fails only because of the edit itself: the test of the module cycles sees the probe. With `E4_MOMENT=paper`, 53 change, all from pass to fail:
+
+| Tests | With the paper's moment |
+|---|---|
+| Li's plates (`the_plates_fly_lis_four_modes_in_his_order`) | all 25 plates dive; none tumbles and none glides |
+| The plates without ends (`plates_without_ends_flutter_when_light_and_tumble_when_heavy`) | fails at all six inertias: none flutters at 0.16 and 0.19, none tumbles at 0.27 to 2.2 |
+| The tumbling plate of D103 (`a_tumbling_plate_descends_at_the_measured_angle`, `a_tumbling_plate_is_carried_by_the_lift_from_turning`) | falls face down, 90° |
+| The 120 drops of an A4 sheet (`a_dropped_a4_sheet_swings_down_and_never_turns_over`) | passes as before |
+| `front_four` (`front_four_stalls_and_lands_in_front_at_every_speed_from_5_5_to_6_5`) | fails: repeated stalls, lands 1.0 m behind the thrower at 5.5 m/s |
+| The presets (`corpus_flights`: 5 of 8; `report_grid`: 1 of 2; `handling`: 9 of 18) | the classic dart misses its published distance at 9 m/s; `the_basic` and `the_stable` turn their noses more than 30° from the path |
+| Plain gliders (`validation`: the glide ratio, the phugoid, the plate balanced near the quarter chord) | glide ratio 0.15 where 3 to 8 is asked; the neutral point of a rectangular wing at 8 % of the chord |
+| The air adds no energy (`robustness`: 4 of 9) | fail: Munk's moment is outside the guard on the power of the air loads |
+| The rest | 9 unit tests, 3 of `derivatives`, 3 of `lateral`, 4 of `flex_flight`, 1 of `fold_up`, 5 examples of the crate's README |
+
+**What it shows.**
+
+1. The paper's moment does not make the fast model reproduce the measured plates. It is further off than the program's moment: the program tumbles the 1/8 plate and flutters the 1/14 plate, the paper's moment tumbles none.
+2. The reason is Munk's moment in full. It turns a plate face down and holds it there. The experiment paper says so itself: in its section 6.4 the torque of the fluid without friction is 10 to 100 times the torque it measured. That is further off than the lift's arm, which it puts at 2 to 4 times. The second paper keeps the term all the same, in equations that it offers for the kind of motion, not for the numbers: by its own map of solutions (its figure 4b, read off, not run here) they flutter for every `I*` it draws below 1.2 in its measure (from about 0.2), and the two measured plates that tumble have 0.34 and 0.54 in that measure.
+3. The two fitted constants are not what fails. With the model's own turning drag in their place (variant 1) the 1/8 plate tumbles, but at 14.5° and with 1.9 times the measured turning rate, and the 1/5 plate turns both ways. The paper's braking torque alone (variant 2) is 3.4 to 4.1 times the model's turning drag at the measured turning rates of the two tumbling plates (by the two formulas, for fully separated flow), and with it no plate tumbles.
+4. The moment of a glider cannot be exchanged this way. Five presets of eight change, Li's plates and the plates without ends fail, and the plain gliders stop gliding.
+5. The program's moment fails the test as well, by the numbers in the table. Open question 2 stays open, with a better number: the plate as measured descends at 26.7° in the program, not at 13°.
+
+**What it does not show.**
+
+- It does not show that the lift's arm is right for a turning plate. The measurement stands: the torque on these plates is small. No law with a source was found here that makes it small in a turning plate and leaves a glide alone.
+- It does not test the second paper's equations as a whole. Only the moment was exchanged; the forces stayed the model's (the lattice, the plate law, a rotational lift of 1.1 where the paper's equations use π, the force of D103). Whether the paper's own equations give the three plates within 15 % was not run.
+- The model's plates have ends. The 19 cm span gives a plate coefficient of 1.45 to 1.70 where the paper works with 2.0. The run with 50 chords of span gives the same kinds.
+- Buoyancy is a scaled gravity. That is exact for the weight of a body of one material.
+- The run of the existing tests cannot be repeated from the committed code without removing the four marks again.
+
+**To repeat.** From the repository's root:
+
+```text
+cargo test -p paper-flight --lib sim::probe -- --ignored --nocapture --test-threads 1
+E4_MOMENT=paper cargo test -p paper-flight --lib sim::probe -- --ignored --nocapture --test-threads 1
+E4_MOMENT=centred,munk cargo test -p paper-flight --lib sim::probe -- --ignored --nocapture --test-threads 1
+E4_MOMENT=paper-damping cargo test -p paper-flight --lib sim::probe -- --ignored --nocapture --test-threads 1
+```
 
 ## Slices
 
@@ -114,5 +244,6 @@ Each slice is one round, merges alone and brings its tests. They replace slices 
 | N3 | D105: the exact solver as test code, the targets of the hanging sheet and the coin, the predictions on the measurements page computed anew | `crates/paper-flight/src/flex/energy/`, the probes | the elastica within 4 % at 6 mm |
 | 4a | The paper's values as optional fields of `paper` in the fold program file; the default derived from the thickness, so that today's presets (0.1, 0.11 and 0.125 mm) keep their values | `paper-fold`'s file format, `StiffnessParams` | every preset flies as before |
 | E1 to E3 | The experiments of open questions 1 (the section), 3 and 4; each ends with a report, not with a merge | a branch each | |
+| E4 | The experiment of open question 2 with the moment of Andersen and others; run, the test failed | the branch `e4-lift-arm` | its own, fixed before the runs |
 
 What a larger native budget buys was ranked by the review before any run. After the runs: a renewal every step is taken and a finer mesh (8 mm) is withdrawn (D104); a stiffness that couples the modes is the first candidate of D106; a finer lattice for bending air is rejected (D107); air with memory is the likely answer to open question 2 and has not been costed.

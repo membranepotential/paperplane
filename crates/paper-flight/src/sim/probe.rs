@@ -69,7 +69,11 @@
 //! **D103's own plate** flies in the same harness, also beside the test: a
 //! sheet of paper 50 mm by 1 m in air whose moment of inertia without
 //! dimension is 0.30 (`plate_without_ends` in `tests/turning_air.rs`). The
-//! 13° of D103 are that plate's, not the aluminium plate's.
+//! 13° of D103 are that plate's, not the aluminium plate's. A second sheet
+//! of paper with the 1/8 plate's proportions says whether the difference
+//! comes from the water or from the proportions.
+//!
+//! The results are in `docs/flight/next-model.md`, section E4.
 
 use std::f64::consts::{PI, TAU};
 
@@ -490,21 +494,33 @@ fn the_plates_of_andersen_and_others_without_ends() {
 /// by 1 m in air with the moment of inertia without dimension 0.30
 /// (`plate_without_ends` in `tests/turning_air.rs`), through the same
 /// measure. Andersen's 1/8 plate has that moment of inertia and descends at
-/// 35.8°.
+/// 35.8°. A second sheet of paper has the 1/8 plate's own proportions (its
+/// span 29.3 chords, its moment of inertia 0.286): if the two sheets fall
+/// alike, the difference to the aluminium plate comes from the water.
 #[test]
 #[ignore = "experiment E4: the paper plate of D103's test through the measure of the aluminium plates"]
 fn the_plate_of_d103s_test() {
     println!("moment: {}", moment().label());
-    let (chord, span, inertia) = (0.05, 1.0, 0.30);
     let environment = Environment { hall: water().hall, ..Environment::default() };
-    let paper = Paper {
-        size: SheetSize { width: span, height: chord },
-        grammage: Grammage::from_gsm(inertia * 3.0 * PI * environment.air_density * chord / 8.0 * 1000.0),
-        thickness: Thickness::from_mm(0.1),
-    };
-    let model = FlightModel::new(&flat(paper)).expect("a plate can fly");
-    println!("paper, {chord} m by {span} m, I* {inertia}, in air; speeds in cm/s");
-    falls(&model, environment);
+    let chord = 0.05;
+    for (span, inertia) in [(1.0, 0.30), (chord * LENGTH / PLATES[2].chord(), 0.286)] {
+        let grammage = inertia * 3.0 * PI * environment.air_density * chord / 8.0;
+        let paper = Paper {
+            size: SheetSize { width: span, height: chord },
+            grammage: Grammage::from_gsm(grammage * 1000.0),
+            thickness: Thickness::from_mm(0.1),
+        };
+        let model = FlightModel::new(&flat(paper)).expect("a plate can fly");
+        let strip = &model.lattices()[0].strips[0];
+        println!(
+            "\npaper, {chord} m by {span:.3} m, I* {inertia}, in air: plate coefficient {:.2}, share of the \
+             circulation {:.2}; speeds in cm/s, the speed scale (weight over density and chord) is {:.1} cm/s",
+            strip.plate_coefficient,
+            strip.span.circulation_share,
+            100.0 * (grammage * environment.gravity / environment.air_density).sqrt()
+        );
+        falls(&model, environment);
+    }
 }
 
 const PRESETS: [&str; 8] =
