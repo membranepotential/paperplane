@@ -1,15 +1,20 @@
 //! The corpus that asks whether the flight model holds for planes it was
 //! not set up on (request 128). This file is the fold test: every program
 //! of `planes/` folds, is mirror-symmetric where its source says so, and
-//! the expectations are whole. **No test here flies a plane**, and none
-//! asks the flight model for a force. The flights and the test that judges
-//! them come in a later round; the rules for it are in
+//! the expectations are whole. No test of this file flies a plane.
+//!
+//! The flights are in the modules: [`flight`] is the program that flies an
+//! entry and decides it, [`seen`] proves it on the presets, and
+//! [`held_out`] flies the corpus. The rules for them are in
 //! `docs/flight/corpus.md`.
 
 mod expectation;
 mod expectations;
+mod flight;
+mod held_out;
 mod measure;
 mod planes;
+mod seen;
 
 use std::collections::BTreeSet;
 use std::fs;
