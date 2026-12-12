@@ -1,0 +1,52 @@
+window 828x300 pixels
+control view at 0.0 48.0 508.0x180.0
+control step-fold at 12.0 8.0 229.3x32.0
+control step-shape at 241.3 8.0 229.3x32.0
+control step-throw at 470.7 8.0 229.3x32.0
+control app-menu at 784.0 8.0 32.0x32.0
+control sheet-grip at 520.0 80.0 296.0x16.0
+control tab-steps at 520.0 48.0 98.7x32.0
+control tab-pattern at 618.7 48.0 98.7x32.0
+control tab-balance at 717.3 48.0 98.7x32.0
+control undo at 708.0 8.0 32.0x32.0 disabled
+control redo at 744.0 8.0 32.0x32.0 disabled
+control tool-menu at 89.5 56.0 102.0x45.0 disabled
+control kind-menu at 195.5 56.0 78.0x45.0 disabled
+control fold-move at 277.5 56.0 88.0x45.0
+control fold-mirror at 369.5 56.0 49.0x45.0 disabled
+control fold-commit at 8.0 109.0 109.0x45.0 disabled
+control fold-cancel at 121.0 109.0 51.0x45.0 disabled
+control fold-flip at 176.0 109.0 71.0x45.0 disabled
+control fold-flaps at 251.0 109.0 56.0x45.0 disabled
+control fold-nearest at 319.0 109.0 181.0x45.0 disabled
+control move-choice-0 at 137.0 133.0 100.1x32.0
+control move-choice-1 at 137.0 165.0 100.1x32.0
+control move-choice-2 at 241.1 133.0 167.4x32.0
+control move-choice-3 at 241.1 165.0 167.4x32.0 disabled
+control move-choice-4 at 412.5 133.0 83.9x32.0
+text "1  Fold" at 104.6 16.0 size 13 B612 Bold colour #edf1e7ff
+text "2  Shape" at 328.9 16.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 557.4 16.0 size 13 Proportional colour #1f2a2eff
+text "Steps" at 552.8 56.0 size 13 B612 Bold colour #1f2a2eff
+text "Pattern" at 646.1 56.0 size 13 Proportional colour #5e6a6bff
+text "Balance" at 742.6 56.0 size 13 Proportional colour #5e6a6bff
+text "3" at 180.3 58.0 size 11 Proportional colour #5e6a6bff
+text "Two points" at 105.9 84.0 size 11 Proportional colour #5e6a6bff
+text "V" at 262.3 58.0 size 11 Proportional colour #5e6a6bff
+text "Valley" at 212.7 84.0 size 11 Proportional colour #5e6a6bff
+text "T" at 354.9 58.0 size 11 Proportional colour #edf1e7ff
+text "Other folds" at 285.5 84.0 size 11 Proportional colour #edf1e7ff
+text "Mirror" at 377.5 84.0 size 11 Proportional colour #5e6a6bff
+text "Fold both sides" at 22.3 137.0 size 11 Proportional colour #5e6a6bff
+text "Cancel" at 129.3 137.0 size 11 Proportional colour #5e6a6bff
+text "Other side" at 184.0 137.0 size 11 Proportional colour #5e6a6bff
+text "Flaps" at 259.4 137.0 size 11 Proportional colour #5e6a6bff
+text "Use the nearest line that works" at 327.3 137.0 size 11 Proportional colour #5e6a6bff
+text "The flap lands on top of all the paper." at 12.0 256.0 size 13 Proportional colour #1f2a2eff
+text "What the line does" at 137.0 117.0 size 13 Proportional colour #5e6a6bff
+text "✓" at 145.0 141.0 size 13 Proportional colour #1f2a2eff
+text "Plain fold" at 169.0 141.0 size 13 Proportional colour #1f2a2eff
+text "Tuck" at 169.0 173.0 size 13 Proportional colour #1f2a2eff
+text "Inside reverse fold" at 273.1 141.0 size 13 Proportional colour #1f2a2eff
+text "Outside reverse fold" at 273.1 173.0 size 13 Proportional colour #5e6a6bff
+text "Squash" at 444.5 141.0 size 13 Proportional colour #1f2a2eff

@@ -71,6 +71,7 @@ mod pattern_view;
 pub(crate) use panels::{Emphasis, paint_crease_pattern};
 mod pick;
 mod propose;
+mod reopen;
 mod settle;
 mod shaping;
 pub use shaping::{Slider, sliders};
@@ -84,7 +85,7 @@ mod tools;
 use std::ops::Range;
 
 use egui::{Key, Modifiers, Ui};
-use paper_fold::{Bend, FoldProgram, MirrorLine, ShapeError, Step as FoldStep, ViewFrom};
+use paper_fold::{Bend, Direction, FoldProgram, MirrorLine, ShapeError, Step as FoldStep, ViewFrom};
 
 use self::align::Aligning;
 use self::gesture::Gesture;
@@ -92,7 +93,7 @@ pub use self::propose::Kind;
 use self::propose::{Draft, FlapPick, FlapRun, Move, Pick};
 use self::settle::{Dropped, Edit};
 use self::sight::Sight;
-use self::steps::{Apart, Drag, History, Insight, Snapshot};
+use self::steps::{Apart, Drag, History, Insight, Seen, Snapshot};
 use crate::journal::Noted;
 use crate::plane::Plane;
 use crate::screen::{ScreenFrame, ScreenOutput};
@@ -385,6 +386,12 @@ enum Command {
     /// Choose again the aligned line of this step, which no longer lands
     /// where it did (D112).
     Again(usize),
+    /// The line that waits behind the open list of moves makes this move,
+    /// chosen there with an arrow key: the list stays open.
+    Choose(Move),
+    /// Choose again where the tip of this reverse fold or squash opens,
+    /// after the place it opened at is gone (D113).
+    Reopen(usize),
     /// The step at `step` takes this line in place of its own, after it
     /// was chosen again.
     Reland {
@@ -665,6 +672,13 @@ impl FoldState {
                 self.pattern = view;
             }
             Command::Fold { steps, keep } => match self.action.waiting() {
+                // A place chosen again folds in place of the steps it opened
+                // before; the later steps stay.
+                Some(Waiting { pick, .. })
+                    if pick.replaces().is_some_and(|old| old.at == keep && old.count == steps.len()) =>
+                {
+                    self.change_steps(plane, &Edit::Replace { at: keep, steps });
+                }
                 // A fold at an earlier step asks before it replaces the later
                 // ones, also when it comes from behind an open list.
                 Some(Waiting { draft, pick }) if keep < plane.program().steps.len() => {
@@ -691,11 +705,32 @@ impl FoldState {
                     self.action = Action::Aligning(Aligning::Choosing(choice));
                 }
             }
+            Command::Choose(how) => {
+                if let Action::Choosing(Menu::Moves(line)) = &mut self.action {
+                    line.pick = Pick::of(how);
+                }
+            }
+            Command::Reopen(step) => {
+                if let Some(again) = reopen::waiting_again(plane, step, self.mirror) {
+                    self.progress = Progress::at(step, folded);
+                    self.turning = None;
+                    self.kind = match again.hinge.map(|stored| Seen::from_stored(stored, self.side).direction()) {
+                        Some(Direction::Valley) => Kind::Valley,
+                        Some(Direction::Mountain) => Kind::Mountain,
+                        None if self.kind == Kind::Crease => Kind::Valley,
+                        None => self.kind,
+                    };
+                    self.action = Action::Line(Gesture::Proposed { draft: again.draft, pick: again.pick });
+                }
+            }
             Command::Reland { step, line } => {
                 if let Some(old) = plane.program().steps.get(step) {
                     let new = propose::with_line(old.clone(), line.spec());
-                    let steps =
-                        std::iter::once(new.clone()).chain(align::image_chosen_again(plane, step, &new)).collect();
+                    let image = match align::image_chosen_again(plane, step, &new) {
+                        align::Image::Made(image) => Some(image),
+                        align::Image::Unrelated | align::Image::Kept(_) => None,
+                    };
+                    let steps = std::iter::once(new.clone()).chain(image).collect();
                     self.change_steps(plane, &Edit::Replace { at: step, steps });
                 }
                 self.action = Action::default();

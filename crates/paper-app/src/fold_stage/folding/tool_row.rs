@@ -26,6 +26,9 @@ const NEAREST_LINE: f64 = 0.1;
 pub(in crate::fold_stage) struct Row {
     pub(super) command: Option<Command>,
     pub(super) hovered: Option<Pick>,
+    /// The second line of an entry of the list of moves, for the hint
+    /// line, where the entries are one line each.
+    pub(super) detail: Option<&'static str>,
     pub(super) free: Rect,
 }
 
@@ -386,13 +389,16 @@ pub(super) fn tool_row(
     }
     let from_list = open.zip(drawn.opener).map(|(menu, opener)| match (menu, waiting) {
         (Menu::Moves(line), Some(_)) => {
-            let picked = move_list::show(ui, drawn.places.free, state, line, opener, moves);
-            (picked.command, picked.hovered)
+            let picked = move_list::show(ui, drawn.places.free, state, line, opener, moves, keys.arrow);
+            (picked.command, picked.hovered, picked.detail)
         }
-        _ => menu_list(ui, drawn.places.free, state, menu, opener, offered),
+        _ => {
+            let (command, hovered) = menu_list(ui, drawn.places.free, state, menu, opener, offered);
+            (command, hovered, None)
+        }
     });
-    let (chosen, hovered) = from_list.unwrap_or((None, None));
-    Row { command: command.or(chosen), hovered, free: drawn.places.free }
+    let (chosen, hovered, detail) = from_list.unwrap_or((None, None, None));
+    Row { command: command.or(chosen), hovered, detail, free: drawn.places.free }
 }
 
 fn kind_id(kind: Kind) -> TestId {

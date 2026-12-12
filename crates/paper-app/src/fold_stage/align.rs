@@ -14,15 +14,15 @@
 
 use egui::Pos2;
 use paper_fold::{
-    Alignment, Alignments, FoldError, FoldFailure, LineSpec, Packet, PaperPoint, Pick as Feature, Segment, Step,
-    Unaligned, candidate_lines, readings,
+    Alignment, Alignments, FoldError, FoldFailure, FoldProgram, LineSpec, Packet, PairError, PairFold, PaperPoint,
+    Pick as Feature, Segment, Shape, Step, Unaligned, candidate_lines, fold_pair, partner, readings, symmetry,
 };
 use paper_geom::DVec2;
 
 use super::FoldTool;
 use super::gesture::{Grip, PointerInput, Reach};
 use super::pick::{Anchor, Edge, Picks};
-use super::propose::Draft;
+use super::propose::{Draft, with_line};
 use crate::plane::Plane;
 
 /// Two lines closer than this on the packet are one line, in metres.
@@ -260,13 +260,29 @@ pub struct Choice {
 }
 
 /// A step whose aligned line no longer lands where it did, chosen again.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Again {
     pub step: usize,
     /// The landing the step stores.
     pub stored: PaperPoint,
     /// The landing nearest to it, where the engine names one.
     pub nearest: Option<PaperPoint>,
+    /// What becomes of the next step with each line of the choice, in the
+    /// order of [`Choice::lines`].
+    pub images: Vec<Image>,
+}
+
+/// What becomes of the step after an aligned step chosen again, with one
+/// line of the choice.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Image {
+    /// The next step is not the step's mirror image: it stays as it is.
+    Unrelated,
+    /// The next step is its mirror image, made again from the line taken.
+    Made(Step),
+    /// The next step is its mirror image, but the line taken has none, or
+    /// the two do not fold: the next step keeps its own line.
+    Kept(PairError),
 }
 
 impl Choice {
@@ -418,24 +434,71 @@ pub fn again(plane: &Plane, step: usize) -> Option<Choice> {
         Some(FoldFailure::Step { error: FoldError::Unaligned(Unaligned::NoneNear { nearest }), .. }) => Some(*nearest),
         _ => None,
     };
-    Some(Choice { lines, strong: 0, again: Some(Again { step, stored: lands, nearest }) })
+    let old = plane.program().steps.get(step)?;
+    let follows = image_follows(plane, step);
+    let images = lines
+        .iter()
+        .map(|line| {
+            let chosen = with_line(old.clone(), line.spec());
+            if follows { made_again(plane, step, &chosen) } else { Image::Unrelated }
+        })
+        .collect();
+    Some(Choice { lines, strong: 0, again: Some(Again { step, stored: lands, nearest, images }) })
 }
 
-/// The mirror image of `chosen`, the line chosen again for the aligned step
-/// at `step`, if the next step is that step's image: "Mirror" made the two
-/// together, and an edit of an earlier step left both stale. The next step
-/// is the image if the partner of `chosen` (`paper_fold::partner`) stores
-/// the same pair; it is then replaced by that partner, so both are chosen
-/// again together. `None` otherwise: the next step stays as it is.
-pub fn image_chosen_again(plane: &Plane, step: usize, chosen: &Step) -> Option<Step> {
-    let program = plane.program();
-    let LineSpec::Aligned { pair: stored, .. } = *program.steps.get(step + 1)?.line() else { return None };
-    let packet = plane.packet_after(step);
-    if packet.step_count() != step {
-        return None;
+/// What becomes of the next step when the aligned step at `step` takes the
+/// line of `chosen`. If the next step is the step's mirror image
+/// ([`image_follows`]), it is made again as the partner of `chosen`, so both
+/// are chosen again together; where `chosen` has no partner, or the two do
+/// not fold, it keeps its own line.
+pub fn image_chosen_again(plane: &Plane, step: usize, chosen: &Step) -> Image {
+    if image_follows(plane, step) { made_again(plane, step, chosen) } else { Image::Unrelated }
+}
+
+/// The next step made again as the mirror image of `chosen`, as
+/// [`fold_pair`] folds the two: what it refuses, the next step keeps.
+fn made_again(plane: &Plane, step: usize, chosen: &Step) -> Image {
+    let (packet, mirror) = (plane.packet_after(step), &plane.program().mirror);
+    match fold_pair(packet, mirror, chosen) {
+        Ok(PairFold { partner: Some(partner), .. }) => Image::Made(partner),
+        // A line that is its own mirror image has none; `partner` says why.
+        Ok(PairFold { partner: None, .. }) => partner(packet, mirror, chosen)
+            .err()
+            .map_or(Image::Unrelated, |none| Image::Kept(PairError::NoPartner(none))),
+        Err(refused) => Image::Kept(refused),
     }
-    let partner = paper_fold::partner(packet, &program.mirror, chosen).ok()?;
-    matches!(*partner.line(), LineSpec::Aligned { pair, .. } if pair == stored).then_some(partner)
+}
+
+/// True if the step after the aligned step at `step` is its mirror image:
+/// "Mirror" made the two together, and an edit of an earlier step left the
+/// step stale. The program does not fold past it, so the step list has no
+/// pair there. The next step is the image if it stores the mirror image of
+/// the step's pair, or if the two make a pair by the rule of
+/// [`symmetry`], judged by their creases, with the step along one of the
+/// lines its pair gives now: so a partner that the engine stored as a line
+/// through two points of the image's crease is one too (review R32). Where
+/// the edit moved the step's crease on the sheet and the partner is no
+/// mirrored pair, no line of the pair pairs with it, and it stays as it is.
+fn image_follows(plane: &Plane, step: usize) -> bool {
+    let program = plane.program();
+    let packet = plane.packet_after(step);
+    let (Some(old), Some(next)) = (program.steps.get(step), program.steps.get(step + 1)) else { return false };
+    let LineSpec::Aligned { pair, .. } = *old.line() else { return false };
+    if packet.step_count() != step {
+        return false;
+    }
+    let across = program.mirror.on_paper(&program.paper);
+    let image = across.and_then(|across| pair.mapped(|PaperPoint(point)| PaperPoint(across.reflect(point))));
+    if matches!(next.line(), LineSpec::Aligned { pair: theirs, .. } if image == Some(*theirs)) {
+        return true;
+    }
+    let pairs_with = |lands: PaperPoint| {
+        let mut steps = program.steps[..step].to_vec();
+        steps.extend([with_line(old.clone(), LineSpec::Aligned { pair, lands }), next.clone()]);
+        let trial = FoldProgram { steps, shape: Shape::default(), ..program.clone() };
+        symmetry(&trial).is_ok_and(|found| found.pairs.contains(&(step, step + 1)))
+    };
+    candidate_lines(packet, &pair).is_ok_and(|lines| lines.iter().any(|line| pairs_with(line.lands)))
 }
 
 #[cfg(test)]
@@ -527,5 +590,62 @@ mod tests {
             panic!("refused")
         };
         assert_eq!(unfixed.why, FoldError::Unaligned(Unaligned::Parallel));
+    }
+
+    fn at(x: f64, y: f64) -> PaperPoint {
+        PaperPoint(DVec2::new(x, y))
+    }
+
+    /// The plane of A4 with these steps, "Mirror" along its long centre line.
+    fn plane_of(steps: Vec<Step>) -> Plane {
+        let mut plane = Plane::new(crate::plane::Origin::BlankSheet);
+        let program = FoldProgram { paper: Paper::A4_80, steps, ..plane.program().clone() };
+        plane.set_program(program);
+        plane
+    }
+
+    /// An O5 fold: through `on_fold`, the point `point` onto the segment
+    /// from `a` to `b`, landing at `lands`.
+    fn o5(on_fold: PaperPoint, point: PaperPoint, (a, b): (PaperPoint, PaperPoint), lands: PaperPoint) -> LineSpec {
+        let onto = Alignment::PointOntoLine { point, line: Segment::new(a, b).expect("a segment") };
+        LineSpec::Aligned { pair: Alignments::new(Alignment::OnFold(on_fold), onto).expect("a pair"), lands }
+    }
+
+    /// Review R32: the partner of an aligned fold that the engine stores as
+    /// a line through two points of the image's crease is its mirror image
+    /// too, and is made again with the line chosen again. A fold along
+    /// `x = 0.067` that lays the corner onto the bottom edge (fuzz seed 1).
+    #[test]
+    fn a_partner_through_two_points_is_made_again_with_the_line_chosen_again() {
+        let line = o5(
+            at(0.06664468234354382, 0.12116461182357238),
+            at(0.0, 0.0),
+            (at(0.0, 0.0), at(W, 0.0)),
+            at(0.13328936468708763, 0.0),
+        );
+        let step = Step::Fold { line, direction: paper_fold::Direction::Mountain, flaps: paper_fold::FlapChoice::All };
+        let sheet = Packet::unfolded(Paper::A4_80).expect("A4");
+        let made = fold_pair(&sheet, &paper_fold::MirrorLine::default(), &step).expect("the pair folds");
+        let partner = made.partner.expect("a partner");
+        assert!(matches!(partner.line(), LineSpec::Through(..)), "{partner:?}");
+        let plane = plane_of(vec![step.clone(), partner.clone()]);
+        assert_eq!(image_chosen_again(&plane, 0, &step), Image::Made(partner));
+    }
+
+    /// Review R32: a partner that `paper_fold::partner` names but that does
+    /// not fold after the line chosen again is not put in: the next step
+    /// keeps its own line, and the refusal says why. An O5 fold whose
+    /// mirror image is blocked by the paper it folds over (fuzz seed 1).
+    #[test]
+    fn a_partner_that_does_not_fold_is_kept_with_its_refusal() {
+        let line = o5(at(W, 0.0), at(W, H), (at(0.0, 0.0), at(0.0, H)), at(0.0, 0.21002142747824565));
+        let step =
+            Step::Fold { line, direction: paper_fold::Direction::Valley, flaps: paper_fold::FlapChoice::Only(vec![0]) };
+        let sheet = Packet::unfolded(Paper::A4_80).expect("A4");
+        let mirror = paper_fold::MirrorLine::default();
+        let named = partner(&sheet, &mirror, &step).expect("the engine names a partner");
+        let plane = plane_of(vec![step.clone(), named]);
+        let image = image_chosen_again(&plane, 0, &step);
+        assert!(matches!(image, Image::Kept(PairError::Partner { .. })), "{image:?}");
     }
 }

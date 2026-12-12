@@ -573,6 +573,46 @@ fn a_stale_step_and_its_mirror_image_are_chosen_again_together() {
     }
 }
 
+/// A stale aligned step whose mirror image cannot be made with the line
+/// chosen again says so while it is chosen, with why and what follows; the
+/// next step, its old mirror image, then keeps its own line. Here an
+/// earlier fold of one corner leaves the paper not symmetric.
+#[test]
+fn a_line_chosen_again_without_its_mirror_image_says_why() {
+    for mut player in [Player::desktop(Origin::BlankSheet), Player::phone(Origin::BlankSheet)] {
+        let (w, h) = size(&player);
+        let left = segment((0.0, 0.0), (0.0, h));
+        let pair = Alignments::new(
+            Alignment::OnFold(p(0.05, 0.0)),
+            Alignment::LineOntoPoint { line: left, point: p(0.02, 0.05) },
+        )
+        .expect("a pair");
+        let mut program = player.program().clone();
+        let across = program.mirror.on_paper(&program.paper).expect("a mirror line");
+        let image = pair.mapped(|at| PaperPoint(across.reflect(at.0))).expect("its mirror image");
+        let corner = Step::Fold {
+            line: LineSpec::Through(p(w - 0.03, h), p(w, h - 0.03)),
+            direction: Direction::Valley,
+            flaps: FlapChoice::All,
+        };
+        let fold = |pair, lands| Step::Fold {
+            line: LineSpec::Aligned { pair, lands },
+            direction: Direction::Valley,
+            flaps: FlapChoice::All,
+        };
+        let kept = fold(image, p(w, 0.035));
+        program.steps = vec![corner, fold(pair, p(0.0, 0.035)), kept.clone()];
+        player.open(program);
+        assert!(matches!(player.plane().fold_failure(), Some(FoldFailure::Step { step: 1, .. })));
+        choose_again(&mut player);
+        let said = "Its mirror image is not made with it: the paper is not symmetric here. The next step keeps its \
+                    own line; if it no longer fits, choose it again by itself.";
+        assert!(player.hint_line().join(" ").contains(said), "{:?}: {:?}", player.device, player.hint_line());
+        player.key(Key::Enter);
+        assert_eq!(player.program().steps[2], kept, "{:?}: the next step keeps its line", player.device);
+    }
+}
+
 /// O6 through the screen: two points dragged onto two lines, a pair with
 /// several lines; the second taken by key, folded, and compared with the
 /// engine's line for the pair the drags said.

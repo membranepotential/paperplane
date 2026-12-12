@@ -29,7 +29,7 @@ use crate::{
     Alignment, Alignments, Bend, CreaseKind, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LandmarkKind,
     LineSpec, MirrorLine, NoPartner, Orientation, Packet, PairError, Panel, Paper, PaperPoint, Pick, PlaneGeometry,
     Preset, ReverseWay, Segment, Shape, ShapeError, SheetSize, Step, Up, candidate_lines, flaps, fold, fold_pair,
-    fold_step, parse_program, readings, shape, symmetry,
+    fold_step, parse_program, preview_step, readings, shape, symmetry,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -961,6 +961,28 @@ fn check_pairs(draw: &PairsDraw, tally: &mut Tally) -> Result<(), String> {
             }
             Err(error) => {
                 *tally.entry(format!("pair refused: {}", variant(&error))).or_default() += 1;
+                if let LineSpec::Aligned { .. } = step.line()
+                    && !matches!(error, PairError::First(_))
+                {
+                    *tally.entry(format!("aligned partner refused: {}", partner_refusal(&error))).or_default() += 1;
+                }
+                // D19: the partner is a fold whose crease is the mirror image
+                // of the step's, and which moves the mirror image of the
+                // paper the step moved. A refusal that says no fold makes it
+                // is wrong where one does. A refusal that says only that the
+                // search found none is counted.
+                if !matches!(error, PairError::First(_))
+                    && let Some(hand) = partner_by_hand(&packet, &mirror, &step)
+                {
+                    if claims_none(&error) {
+                        return Err(format!(
+                            "the partner is refused as {error:?}, but one fold makes it: {hand:?}\n{step:?}\n{}",
+                            as_text(&steps)
+                        ));
+                    }
+                    *tally.entry(format!("found none, one fold makes it: {}", partner_refusal(&error))).or_default() +=
+                        1;
+                }
                 continue;
             }
         };
@@ -981,6 +1003,165 @@ fn check_pairs(draw: &PairsDraw, tally: &mut Tally) -> Result<(), String> {
         packet = pair.after;
     }
     Ok(())
+}
+
+/// True if the refusal of a partner says that no fold makes it, where
+/// [`NoPartner::NoneFound`] and a mirrored construction refused as
+/// `Unaligned` say only that the search found none.
+fn claims_none(error: &PairError) -> bool {
+    !matches!(
+        error,
+        PairError::NoPartner(NoPartner::NoneFound) | PairError::Partner { error: FoldError::Unaligned(_), .. }
+    )
+}
+
+/// What refuses the partner of a step, for the tally.
+fn partner_refusal(error: &PairError) -> String {
+    match error {
+        PairError::Partner { error: FoldError::Unaligned(why), .. } => format!("Unaligned {}", variant(why)),
+        PairError::Partner { error, .. } | PairError::NoPartner(NoPartner::Refused(error)) => variant(error),
+        PairError::NoPartner(none) => variant(none),
+        PairError::First(error) => variant(error),
+    }
+}
+
+/// A fold that a hand makes on the packet after `step` that is its
+/// partner (D19): the same move either way, whose crease is the mirror
+/// image of the step's crease, valleys where it has valleys, and which
+/// moves the mirror image of the paper that the step moved. `None` if no
+/// fold along the line of that image does, with any run of flaps.
+///
+/// It finds its line by its own method, not by the engine's search
+/// (`Made::partner` in `mirror.rs`): the search names the image's line by
+/// two ends of the image that it chooses, and a choice can name no line,
+/// as two ends that lie on each other in the packet do (review R32). Here
+/// every ordered pair of the ends and middles of the image's pieces names
+/// a line on the packet, and each line that results is tried once. A
+/// crease alone does not tell a partner (review R32, seed 10): a fold can
+/// make the image's crease and move other paper.
+fn partner_by_hand(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Option<Step> {
+    let across = mirror.on_paper(packet.paper())?;
+    let (motion, _) = Motion::of(step)?;
+    let first = preview_step(packet, step).ok()?;
+    let after = &first.after;
+    let Some(Some((_, crease))) = after.fold_creases().last() else { return None };
+    let image: Vec<(DVec2, DVec2, bool)> =
+        crease.iter().map(|piece| (across.reflect(piece.from), across.reflect(piece.to), piece.valley)).collect();
+    let to_image = Isometry2::reflection(&across);
+    let image_paper: Vec<ConvexPolygon> =
+        first.moving.iter().map(|piece| piece.outline.transformed(&to_image)).collect();
+    let near = |point: DVec2, valley: bool, pieces: &[(DVec2, DVec2, bool)]| {
+        pieces.iter().any(|&(a, b, its)| {
+            let along = b - a;
+            let at = ((point - a).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+            its == valley && point.distance(a + along * at) < 1e-5
+        })
+    };
+    let covers = |these: &[(DVec2, DVec2, bool)], those: &[(DVec2, DVec2, bool)]| {
+        these.iter().all(|&(a, b, valley)| [a, (a + b) / 2.0, b].iter().all(|&point| near(point, valley, those)))
+    };
+    let points: Vec<PaperPoint> = image.iter().flat_map(|&(a, b, _)| [a, (a + b) / 2.0, b]).map(PaperPoint).collect();
+    let mut lines: Vec<(LineSpec, Line2)> = Vec::new();
+    for &one in &points {
+        for &other in &points {
+            let spec = LineSpec::Through(one, other);
+            let Ok(line) = constructed_line(packet.paper(), after.facets(), &spec) else { continue };
+            let seen = |known: &Line2| {
+                known.dir().dot(line.dir()) > 1.0 - 1e-9 && known.signed_distance(line.point()).abs() < 1e-7
+            };
+            if !lines.iter().any(|(_, known)| seen(known)) {
+                lines.push((spec, line));
+            }
+        }
+    }
+    for (line, _) in lines {
+        let count = flaps(after, &line).map_or(0, |flaps| flaps.len());
+        let runs =
+            (0..count).flat_map(|first| (first..count).map(move |last| FlapChoice::Only((first..=last).collect())));
+        for flaps in std::iter::once(FlapChoice::All).chain(runs) {
+            for motion in [motion, motion.turned_over()] {
+                let hand = motion.step(line, flaps.clone());
+                let Ok(made) = preview_step(after, &hand) else { continue };
+                let Some(Some((_, pieces))) = made.after.fold_creases().last() else { continue };
+                let pieces: Vec<(DVec2, DVec2, bool)> =
+                    pieces.iter().map(|piece| (piece.from, piece.to, piece.valley)).collect();
+                let moved: Vec<ConvexPolygon> = made.moving.iter().map(|piece| piece.outline.clone()).collect();
+                if !pieces.is_empty()
+                    && covers(&pieces, &image)
+                    && covers(&image, &pieces)
+                    && same_paper(&moved, &image_paper)
+                {
+                    return Some(hand);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Review R32, seed 10: a fold along an existing crease whose crease's
+/// image one fold makes, but that fold moves other paper than the image
+/// of what the step moves. No fold by hand is its partner.
+#[test]
+fn a_fold_that_makes_the_image_crease_and_moves_other_paper_is_no_partner() {
+    let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
+    let free = |x: f64, y: f64, degrees: f64| {
+        Step::Crease(LineSpec::Free { point: DVec2::new(x, y), direction: Angle::from_degrees(degrees) })
+    };
+    let fold = |line: LineSpec, direction: Direction, flaps: FlapChoice| Step::Fold { line, direction, flaps };
+    let before = [
+        free(0.21, 0.297, 197.95994310257615),
+        free(0.0, 0.297, 162.04005689742385),
+        fold(
+            LineSpec::EdgeOnto { moving: (at(0.0, 0.297), at(0.0, 0.0)), target: (at(0.21, 0.0), at(0.21, 0.297)) },
+            Direction::Valley,
+            FlapChoice::All,
+        ),
+        fold(LineSpec::Through(at(0.105, 0.297), at(0.0, 0.0)), Direction::Valley, FlapChoice::Only(vec![0])),
+        fold(LineSpec::Through(at(0.105, 0.297), at(0.21, 0.0)), Direction::Mountain, FlapChoice::All),
+    ];
+    let sheet = Packet::unfolded(Paper::A4_80).expect("A4");
+    let packet = before.iter().fold(sheet, |packet, step| fold_step(&packet, step).expect("the step folds"));
+    let step = fold(
+        LineSpec::Through(at(0.1157955816423046, 0.26646392621176695), at(0.105, 0.297)),
+        Direction::Mountain,
+        FlapChoice::Only(vec![2, 1]),
+    );
+    assert_eq!(partner_by_hand(&packet, &MirrorLine::default(), &step), None);
+}
+
+/// Review R32: on A4 folded in half across, the image of a fold along
+/// `x = 0.15` has two pieces whose far ends lie on each other in the
+/// packet. The line through two other points of it makes the partner.
+#[test]
+fn a_partner_whose_far_ends_lie_on_each_other_is_found_by_hand() {
+    let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
+    let across = Step::Fold {
+        line: LineSpec::Through(at(0.0, 0.1485), at(0.21, 0.1485)),
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    };
+    let packet = fold_step(&Packet::unfolded(Paper::A4_80).expect("A4"), &across).expect("folds across");
+    let step = Step::Fold {
+        line: LineSpec::Free { point: DVec2::new(0.15, 0.05), direction: Angle::from_degrees(90.0) },
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    };
+    let hand = partner_by_hand(&packet, &MirrorLine::default(), &step).expect("one fold makes the partner");
+    let pair = fold_pair(&packet, &MirrorLine::default(), &step).expect("the pair folds");
+    let after = fold_step(&fold_step(&packet, &step).expect("the step folds"), &hand).expect("the hand folds");
+    assert_eq!(super::spine::as_it_lies(&pair.after), super::spine::as_it_lies(&after));
+}
+
+/// True if two sets of pieces of the sheet cover the same paper, to a
+/// hundredth of a square millimetre (as `same_paper` in the app's
+/// `fold_stage/settle.rs` compares the paper that two steps move).
+fn same_paper(a: &[ConvexPolygon], b: &[ConvexPolygon]) -> bool {
+    const SAME_PAPER: f64 = 1e-8;
+    let area = |pieces: &[ConvexPolygon]| pieces.iter().map(ConvexPolygon::area).sum::<f64>();
+    let shared: f64 =
+        a.iter().flat_map(|a| b.iter().filter_map(move |b| a.intersection(b))).map(|part| part.area()).sum();
+    (area(a) - shared).abs() < SAME_PAPER && (area(b) - shared).abs() < SAME_PAPER
 }
 
 /// A bend of this angle turns its flap by almost nothing, so the parts of a
@@ -1107,6 +1288,10 @@ fn random_programs_keep_the_paper_whole() {
 fn a_pair_of_folds_leaves_the_program_symmetric() {
     let tally = run_checks(1000, seed(), pairs_draw(), check_pairs);
     println!("{tally:?}");
+    let refused: u64 =
+        tally.iter().filter(|(what, _)| what.starts_with("aligned partner refused")).map(|(_, count)| count).sum();
+    let missed: u64 = tally.iter().filter(|(what, _)| what.starts_with("found none")).map(|(_, count)| count).sum();
+    println!("partners of aligned folds refused: {refused}; partners found none of that one fold makes: {missed}");
     assert!(tally["pair folded"] > 100, "the run folded too few pairs: {tally:?}");
 }
 

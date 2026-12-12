@@ -376,7 +376,7 @@ pub(crate) fn place(facets: &[Facet], point: PaperPoint) -> Result<DVec2, FoldEr
 /// nearest one within [`FINEST_DETAIL`], or the point itself. A
 /// coordinate written with five or six decimals lies some micrometres
 /// beside the corner it names; a line through it would cut a sliver off there.
-fn snapped(facets: &[Facet], point: PaperPoint) -> PaperPoint {
+pub(crate) fn snapped(facets: &[Facet], point: PaperPoint) -> PaperPoint {
     let corners = facets.iter().flat_map(|facet| facet.outline.vertices());
     let nearest = corners.min_by(|a, b| a.distance_squared(point.0).total_cmp(&b.distance_squared(point.0)));
     match nearest {

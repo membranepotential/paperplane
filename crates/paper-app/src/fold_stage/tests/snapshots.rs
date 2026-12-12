@@ -13,10 +13,14 @@ use super::folding::{H, HALF, aim_the_corner_fold, crease_the_centre};
 use super::moves::{INSIDE, the_line_of_step};
 use super::squash::{boomerang_hinge, sky_king_hinge};
 use super::{Device, Player};
+use crate::core::Core;
 use crate::fold_stage::propose::Move;
 use crate::fold_stage::{FoldTool, Kind};
 use crate::golden;
+use crate::headless::Headless;
 use crate::plane::Origin;
+use crate::state::App;
+use crate::ui::room::FOR_A_MOUSE;
 
 const FOLDER: &str = "src/fold_stage/snapshots";
 
@@ -132,16 +136,22 @@ fn the_list_of_moves_says_what_each_move_does() {
     }
 }
 
-/// The same list on a phone on its side, too low for its five entries: it
-/// scrolls, and its bar stands beside the entries without a pointer.
+/// The same list on a phone on its side, and for a mouse at its lowest
+/// size, too low for its five entries in one column: they stand in
+/// columns of one line each, and the hint line says the second line of the
+/// move the line makes.
 #[test]
-fn a_list_of_moves_too_low_for_its_entries_shows_its_bar() {
+fn a_list_of_moves_too_low_for_one_column_stands_in_columns() {
     let player = Player::phone_of(Origin::BlankSheet, 844.0, 390.0);
     let mut player = the_line_of_step(player, 3);
     player.push("fold-move");
-    player.app.advance(0.5);
-    assert!(!player.app.core().controls().scrolls().is_empty(), "the list scrolls");
     check(&mut player, "moves-on-its-side", "phone");
+    let lowest = FOR_A_MOUSE.sizes[0];
+    let app = Headless::with_core(Core::new(App::new(Origin::BlankSheet)), lowest.x, lowest.y);
+    let player = Player::with(app, Device::Mouse);
+    let mut player = the_line_of_step(player, 3);
+    player.push("fold-move");
+    check(&mut player, "moves-lowest", "desktop");
 }
 
 /// The two inside reverse folds of the waterbomb base wait for their

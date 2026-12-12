@@ -165,6 +165,258 @@ fn each_spine_of_the_sky_king_folds_as_the_engine_says() {
     }
 }
 
+/// A squash whose spine is gone after an edit says what happened, names
+/// its first step as part of a squash, and opens again at a place chosen
+/// on the paper: "Choose the place again" puts its line back on the paper
+/// before it, with the spines marked, and the squash folded there takes the
+/// place of the old one. The step after it stays.
+#[test]
+fn a_squash_whose_spine_is_gone_opens_again_at_a_place_chosen() {
+    let mut player = sky_king_hinge(Player::desktop(Origin::BlankSheet));
+    let before = player.packet().clone();
+    player.choose_move(Move::Squash).expect("squash listed");
+    let spines = player.state().sight.spines.value().cloned().expect("spines");
+    let Action::Line(Gesture::Proposed { draft, .. }) = player.action().clone() else { panic!() };
+    let made = squash(&before, &draft.spec(), &FlapChoice::All, Direction::Valley, Some(spines[0].0)).expect("squash");
+    // The stored spine off every fold, as an edit of an earlier step that
+    // moved the fold it named leaves it; then one more step.
+    let mut steps = sky_king().steps;
+    let Step::Reverse { line, way, flaps, .. } = made.steps[0].clone() else { panic!("{:?}", made.steps[0]) };
+    steps.push(Step::Reverse { line, way, flaps, spine: Some(mm(1.0, 1.0)) });
+    steps.push(made.steps[1].clone());
+    let last = fold(free_mm(0.0, 20.0, 0.0), Direction::Valley);
+    steps.push(last.clone());
+    let mut player = opened(Player::desktop(Origin::BlankSheet), sky_king().paper, steps);
+    let said = "This step opens the flap of a squash, at a fold that is no longer where it was: an earlier step \
+                changed. Choose the place again, or delete the step.";
+    assert!(player.hint_line().join(" ").contains(said), "{:?}", player.hint_line());
+    assert!(player.app.shows_text(said), "the step list says it too");
+    player.push("step-choose-place");
+    let shown = player.state().sight.spines.value().cloned().expect("the spines are marked");
+    assert_eq!(shown.len(), 3, "the nose opens at three folds");
+    let near = |a: DVec2, b: DVec2| a.distance(b) < 1e-9;
+    assert!(spines.iter().all(|then| shown.iter().any(|now| near(now.0.0, then.0.0))), "the same three places");
+    let Action::Line(Gesture::Proposed { draft, .. }) = player.action().clone() else { panic!() };
+    let again = squash(&before, &draft.spec(), &FlapChoice::All, Direction::Valley, Some(shown[0].0)).expect("squash");
+    player.key(Key::ArrowRight);
+    assert_eq!(spine_of(&player), Some(shown[0].0));
+    player.push("fold-commit");
+    player.settle();
+    let steps = &player.program().steps;
+    assert_eq!(steps.len(), 15, "the squash takes the place of the old one: {:?}", player.hint_line());
+    assert_eq!(steps[12..14], again.steps, "the squash at the spine chosen");
+    assert!(near(steps[12].spine().expect("a spine").0, made.steps[0].spine().expect("a spine").0));
+    assert_eq!(steps[14], last, "the step after it stays");
+}
+
+/// Review R32: a plain reverse fold whose place is gone says so in the
+/// words of a reverse fold, offers "Choose the place again", and its line
+/// waits again as the step stores it; "Fold" puts the new step in place of
+/// the old one, and the step after it stays. A4 folded in half, and the
+/// tip at the top of its keel reversed inside along a line built through
+/// two points of the paper, at a spine that names no fold (the numbers of
+/// `paper_fold`'s test of such a name).
+#[test]
+fn a_reverse_fold_whose_spine_is_gone_opens_again_at_a_place_chosen() {
+    let in_half = fold(free_mm(105.0, 0.0, 270.0), Direction::Valley);
+    let line = LineSpec::Through(mm(55.0, 250.0), mm(105.0, 200.0));
+    let way = paper_fold::ReverseWay::Inside;
+    let stale = Step::Reverse { line, way, flaps: FlapChoice::All, spine: Some(mm(50.0, 290.0)) };
+    let last = fold(free_mm(0.0, 20.0, 0.0), Direction::Valley);
+    let mut player = opened(Player::desktop(Origin::BlankSheet), Paper::A4_80, vec![in_half, stale, last.clone()]);
+    let said = "This reverse fold opened its tip at a fold that is no longer where it was: an earlier step changed. \
+                Choose the place again, or delete the step.";
+    assert!(player.hint_line().join(" ").contains(said), "{:?}", player.hint_line());
+    assert!(player.app.shows_text(said), "the step list says it too");
+    player.push("step-choose-place");
+    let Action::Line(Gesture::Proposed { draft, pick }) = player.action().clone() else { panic!() };
+    assert_eq!(draft.spec(), line, "the line waits as the step stores it");
+    assert_eq!(pick.how, Move::Reverse(paper_fold::ReverseWay::Inside));
+    player.push("fold-commit");
+    player.settle();
+    let steps = &player.program().steps;
+    assert_eq!(steps.len(), 3, "the reverse fold takes the place of the old one: {:?}", player.hint_line());
+    assert!(matches!(&steps[1], Step::Reverse { line: kept, .. } if *kept == line), "{:?}", steps[1]);
+    assert_eq!(steps[2], last, "the step after it stays");
+    assert!(player.plane().fold_failure().is_none(), "{:?}", player.plane().fold_failure());
+}
+
+/// Review R32: what a stale reverse fold opens is found by folding its
+/// mirror image. The screen finds it once for the steps, as it finds their
+/// pairs: frames without a change, which still show the stale step's text,
+/// do not look for it again.
+#[test]
+fn a_frame_without_a_change_does_not_look_again_at_what_a_stale_step_opens() {
+    use crate::fold_stage::reopen::OPENERS_FOUND;
+    let in_half = fold(free_mm(105.0, 0.0, 270.0), Direction::Valley);
+    let line = LineSpec::Through(mm(55.0, 250.0), mm(105.0, 200.0));
+    let way = paper_fold::ReverseWay::Inside;
+    let stale = Step::Reverse { line, way, flaps: FlapChoice::All, spine: Some(mm(50.0, 290.0)) };
+    let mut player = opened(Player::desktop(Origin::BlankSheet), Paper::A4_80, vec![in_half, stale]);
+    let said = "This reverse fold opened its tip at a fold that is no longer where it was: an earlier step changed. \
+                Choose the place again, or delete the step.";
+    assert!(player.app.shows_text(said), "the step list names the reverse fold");
+    let before = OPENERS_FOUND.get();
+    player.settle();
+    assert!(player.app.shows_text(said), "and still does");
+    assert_eq!(OPENERS_FOUND.get(), before, "frames without a change look again");
+}
+
+/// Review R32: a reverse fold whose tip opens nowhere after an edit says
+/// to undo the change or delete the step, and offers no place to choose
+/// (the paper of `paper_fold`'s test of two flaps that no fold joins).
+#[test]
+fn a_reverse_fold_whose_tip_opens_nowhere_says_to_undo_or_delete() {
+    let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
+    let first = |line: LineSpec| Step::Fold { line, direction: Direction::Mountain, flaps: FlapChoice::Only(vec![0]) };
+    let onto = |moving: PaperPoint, target: PaperPoint| LineSpec::PointOnto { moving, target };
+    let steps = vec![
+        first(LineSpec::Through(at(0.105, 0.297), at(0.0, 0.1485))),
+        first(onto(at(0.0, 0.22275), at(0.0525, 0.297))),
+        fold(onto(at(0.0, 0.278435606060606), at(0.21, 0.06497537878787871)), Direction::Mountain),
+        Step::Reverse {
+            line: LineSpec::Through(at(0.1575, 0.297), at(0.0, 0.28771780303030303)),
+            way: paper_fold::ReverseWay::Outside,
+            flaps: FlapChoice::All,
+            spine: None,
+        },
+    ];
+    let player = opened(Player::desktop(Origin::BlankSheet), Paper::A4_80, steps);
+    let said = "This reverse fold opened its tip at a fold that is no longer where it was: an earlier step changed. \
+                Undo that change, or delete the step.";
+    assert!(player.hint_line().join(" ").contains(said), "{:?}", player.hint_line());
+    assert!(player.app.shows_text(said), "the step list says it too");
+    assert!(player.app.control("step-choose-place").is_none(), "no place to choose");
+    assert!(player.app.control("step-delete-failed").is_some(), "the step can be deleted");
+}
+
+/// Review R32: an inside reverse fold drawn freely from a point of the
+/// next fold's line, at a chosen spine, is no squash where it does not run
+/// halfway between that line and a fold of the paper. The Sky King's
+/// squash with the line of its reverse fold turned by 15 degrees about the
+/// corner, its spine off every fold: the step list names a reverse fold.
+#[test]
+fn a_reverse_fold_from_the_next_line_that_is_not_halfway_is_no_squash() {
+    let mut player = sky_king_hinge(Player::desktop(Origin::BlankSheet));
+    let before = player.packet().clone();
+    player.choose_move(Move::Squash).expect("squash listed");
+    let spines = player.state().sight.spines.value().cloned().expect("spines");
+    let Action::Line(Gesture::Proposed { draft, .. }) = player.action().clone() else { panic!() };
+    let made = squash(&before, &draft.spec(), &FlapChoice::All, Direction::Valley, Some(spines[0].0)).expect("squash");
+    let Step::Reverse { line: LineSpec::Free { point, direction }, way, flaps, .. } = made.steps[0].clone() else {
+        panic!("{:?}", made.steps[0])
+    };
+    let turned = LineSpec::Free { point, direction: Angle::from_degrees(direction.degrees() + 15.0) };
+    let mut steps = sky_king().steps;
+    steps.push(Step::Reverse { line: turned, way, flaps, spine: Some(mm(1.0, 1.0)) });
+    steps.push(made.steps[1].clone());
+    let player = opened(Player::desktop(Origin::BlankSheet), sky_king().paper, steps);
+    let said = player.hint_line().join(" ");
+    assert!(said.contains("This reverse fold opened its tip at a fold that is no longer where it was"), "{said}");
+}
+
+/// The squash of the Sky King on a hinge built through two points of the
+/// paper, not drawn freely, folded at `spine`, with its stored spine then
+/// off every fold, as an edit of an earlier step leaves it; and the plane
+/// opened with it and one more step. Returns the hinge.
+fn sky_king_with_a_stale_constructed_squash(spine: PaperPoint) -> (Player, LineSpec) {
+    let before = paper_fold::fold(&sky_king()).expect("the Sky King folds");
+    // Two points of the top layer on the line of the hinge, the paper on
+    // the left of the way from the first to the second moving, as on the
+    // free hinge drawn upwards.
+    let paper_at = |y: f64| {
+        let layers = before.layers_at(DVec2::new(SKY_KING_HINGE, y), paper_fold::ViewFrom::Above);
+        layers.first().expect("paper there").point
+    };
+    let hinge = LineSpec::Through(paper_at(0.11), paper_at(0.125));
+    let made = squash(&before, &hinge, &FlapChoice::All, Direction::Valley, Some(spine)).expect("squash");
+    assert_eq!(made.steps[1].line(), &hinge, "the squash keeps the hinge as built");
+    let mut steps = sky_king().steps;
+    let Step::Reverse { line, way, flaps, .. } = made.steps[0].clone() else { panic!("{:?}", made.steps[0]) };
+    steps.push(Step::Reverse { line, way, flaps, spine: Some(mm(1.0, 1.0)) });
+    steps.push(made.steps[1].clone());
+    steps.push(fold(free_mm(0.0, 20.0, 0.0), Direction::Valley));
+    let player = opened(Player::desktop(Origin::BlankSheet), sky_king().paper, steps);
+    (player, hinge)
+}
+
+/// Review R32: "Choose the place again" keeps the construction of the
+/// stored hinge, and changes only the place where the squash opens. An edit
+/// of an earlier step afterwards treats the hinge as any built line: the
+/// program is the one that the same edit makes of the squash never chosen
+/// again.
+#[test]
+fn a_squash_chosen_again_keeps_its_built_hinge() {
+    let mut player = sky_king_hinge(Player::desktop(Origin::BlankSheet));
+    player.choose_move(Move::Squash).expect("squash listed");
+    let spines = player.state().sight.spines.value().cloned().expect("spines");
+    let (mut player, hinge) = sky_king_with_a_stale_constructed_squash(spines[0].0);
+    player.push("step-choose-place");
+    let Action::Line(Gesture::Proposed { draft, .. }) = player.action().clone() else { panic!() };
+    assert_eq!(draft.spec(), hinge, "the hinge waits as it is built");
+    let shown = player.state().sight.spines.value().cloned().expect("the spines are marked");
+    let before = paper_fold::fold(&sky_king()).expect("the Sky King folds");
+    let made = squash(&before, &hinge, &FlapChoice::All, Direction::Valley, Some(shown[0].0)).expect("squash").steps;
+    player.key(Key::ArrowRight);
+    player.push("fold-commit");
+    player.settle();
+    assert_eq!(player.program().steps[12..14], made, "the squash on the built hinge, at the spine chosen");
+    assert_eq!(player.program().steps[13].line(), &hinge);
+    // The crease of step 11, an earlier step, deleted.
+    player.push("fold-step-11");
+    player.push("step-delete");
+    let mut expected = player.program().clone();
+    expected.steps = sky_king().steps;
+    expected.steps.remove(10);
+    expected.steps.extend(made);
+    expected.steps.push(fold(free_mm(0.0, 20.0, 0.0), Direction::Valley));
+    assert_eq!(*player.program(), expected, "the edit leaves the built hinge as it is");
+}
+
+/// Review R32, not checked there: with "Mirror" on, the boomerang's
+/// squash is made with its mirror image, four steps. With the spines of
+/// both reverse folds then off every fold, as an edit of an earlier step
+/// leaves them, "Choose the place again" puts the four steps in place of
+/// the old ones, as the squash made anew with Mirror on makes them, and
+/// the step after them stays.
+#[test]
+fn a_mirrored_squash_whose_spine_is_gone_is_chosen_again_with_its_mirror_image() {
+    let mut player = boomerang_hinge(Player::desktop(Origin::BlankSheet));
+    player.mirror(true);
+    player.choose_move(Move::Squash).expect("squash listed");
+    player.push("fold-commit");
+    player.settle();
+    let made = player.program().steps.clone();
+    assert_eq!(made.len(), 5, "the fold in half, and the squash with its mirror image: {:?}", player.hint_line());
+    let stale = |step: &Step, x: f64| match step.clone() {
+        Step::Reverse { line, way, flaps, .. } => Step::Reverse { line, way, flaps, spine: Some(mm(x, 1.0)) },
+        other => panic!("{other:?}"),
+    };
+    let width = made_paper(&player).size.width * 1000.0;
+    let last = fold(free_mm(0.0, 20.0, 0.0), Direction::Valley);
+    let mut steps = made.clone();
+    steps[1] = stale(&made[1], 1.0);
+    steps[2] = stale(&made[2], width - 1.0);
+    steps.push(last.clone());
+    let paper = made_paper(&player);
+    let mut player = opened(Player::desktop(Origin::BlankSheet), paper, steps);
+    player.mirror(true);
+    let said = "This step opens the flap of a squash, at a fold that is no longer where it was: an earlier step \
+                changed. Choose the place again, or delete the step.";
+    assert!(player.hint_line().join(" ").contains(said), "{:?}", player.hint_line());
+    player.push("step-choose-place");
+    player.push("fold-commit");
+    player.settle();
+    let steps = &player.program().steps;
+    assert_eq!(steps[..5], made[..], "the squash and its mirror image, as made anew: {:?}", player.hint_line());
+    assert_eq!(steps[5..], [last], "the step after them stays");
+}
+
+/// The paper of the program open.
+fn made_paper(player: &Player) -> Paper {
+    player.program().paper
+}
+
 /// A sentence of a refused spine that says "marked" has its mark (D113):
 /// a sheet folded in half with the free corner of both layers folded
 /// over, whose tip the corner holds shut (the paper of `paper_fold`'s

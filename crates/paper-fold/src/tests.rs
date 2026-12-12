@@ -5,6 +5,7 @@
 
 mod fuzz;
 mod layering;
+mod mirrored_aligned;
 mod moves;
 mod paper_through_paper;
 mod spine;

@@ -11,13 +11,14 @@ use std::ops::Range;
 
 use paper_flight::{AeroParams, Balance, Environment, FlightModel};
 use paper_fold::{
-    Asymmetry, Bend, Direction, FoldProgram, HingeAngle, MirrorLine, NoPartner, Paper, ReverseWay, Shape, ShapeError,
-    Step, Symmetry, ViewFrom, partner, shape, symmetry,
+    Asymmetry, Bend, Direction, FoldFailure, FoldProgram, HingeAngle, MirrorLine, NoPartner, Paper, ReverseWay, Shape,
+    ShapeError, Step, Symmetry, ViewFrom, partner, shape, symmetry,
 };
 use paper_geom::{Angle, DVec2};
 
 use super::orient::{Folded, toward_the_thick_end};
 use super::propose::halves_lie_on_each_other;
+use super::reopen::{self, Opener};
 use super::settle::Renumbering;
 use crate::plane::{FlightReady, Plane};
 
@@ -348,6 +349,9 @@ pub struct Insight {
     pub openings: Vec<Opening>,
     /// The folds that stay shut, with the reason.
     pub shut: Vec<Shut>,
+    /// What the step that stops the plane opens, if it opens a tip
+    /// ([`reopen::opener`]): finding it folds the step's mirror image.
+    stopper: Option<Opener>,
     /// [`toward_the_thick_end`] of the finished packet.
     thick: DVec2,
     /// Counts the changes of the steps, the paper and the mirror line.
@@ -377,6 +381,10 @@ impl Insight {
             });
             self.entries = entries(&program.steps, &self.pairs);
             (self.openings, self.shut) = openings(plane, &self.pairs);
+            self.stopper = match plane.fold_failure() {
+                Some(FoldFailure::Step { step, .. }) => reopen::opener(plane, *step),
+                _ => None,
+            };
             self.thick = toward_the_thick_end(plane.packet());
             self.steps_of = Some(steps.clone());
             self.version += 1;
@@ -424,6 +432,11 @@ impl Insight {
         let current =
             self.steps_of.as_ref().is_some_and(|(paper, steps, _)| *paper == program.paper && *steps == program.steps);
         if current { Folded { packet: plane.packet(), thick: self.thick } } else { Folded::of(plane.packet()) }
+    }
+
+    /// What the step that stops the plane opens, if it opens a tip.
+    pub fn stopper(&self) -> Option<Opener> {
+        self.stopper
     }
 
     /// The first fold of the plane that has no partner and is not its own

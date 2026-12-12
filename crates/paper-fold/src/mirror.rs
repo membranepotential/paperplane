@@ -9,7 +9,7 @@ use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
 use crate::construction::constructed_line;
 use crate::cut::{Cut, Part, cut_bend, cut_for, flaps_holding};
-use crate::detail::FINEST_DETAIL;
+use crate::detail::{FINEST_DETAIL, place};
 use crate::guide::GuideLine;
 use crate::joined::joined_pairs;
 use crate::motion::{Ways, directions, halves};
@@ -44,12 +44,20 @@ pub enum NoPartner {
     /// moves, and nothing else.
     #[error("no flaps hold the mirror image of the paper that the fold moves")]
     NoSuchFlaps,
-    /// The mirrored construction does not give the mirror image of the
-    /// crease: the step moves paper that the construction of its partner
-    /// stands on, as a flap does that reaches over the mirror line onto a
-    /// point of the other half.
-    #[error("the fold moves paper that its mirror image is built on")]
+    /// No fold on the packet as the step leaves it makes the mirror image of
+    /// the step's crease: neither the mirrored construction nor a fold
+    /// through that image, either way. The step moved paper that the image
+    /// crosses, so that one fold would crease it the other way or elsewhere,
+    /// as a flap does that reaches over the mirror line.
+    #[error("no single fold makes the mirror image of the fold's crease")]
     NotAMirrorImage,
+    /// The search found no fold that makes the mirror image of the step's
+    /// crease, but it did not see the crease of every fold it tried: where
+    /// the cut is refused or a tip opens in more than one way, only folding
+    /// shows the crease, and the search folds no more than the partner it
+    /// chose. So one fold may still make the image.
+    #[error("the search found no single fold that makes the mirror image of the fold's crease")]
+    NoneFound,
     /// The two points of the mirror line coincide.
     #[error("the mirror line is no line")]
     NoMirrorLine,
@@ -144,6 +152,9 @@ pub fn partner(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Step
 struct Search {
     /// The packet after the step.
     after: Packet,
+    /// The mirror image of the step's crease on the sheet, which its
+    /// partner must make. Empty for a crease step.
+    image: Vec<CreasePiece>,
     /// The partner, or why the step has none.
     partner: Result<Step, NoPartner>,
 }
@@ -155,6 +166,8 @@ fn search(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Search, N
     let across = mirror.on_paper(packet.paper()).ok_or(NoPartner::NoMirrorLine)?;
     let symmetry = packet_symmetry(packet, &across)?;
     let preview = preview_step(packet, step).map_err(NoPartner::Refused)?;
+    let crease = preview.after.fold_creases().last().flatten().map(|(_, crease)| crease).unwrap_or_default();
+    let image = if Motion::of(step).is_some() { image_of(crease, &across) } else { Vec::new() };
     let partner = match Motion::of(step) {
         None => match alone(&guides_of_last_step(&preview.after), &across) {
             Some(alone) => Err(alone.into()),
@@ -162,7 +175,6 @@ fn search(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Search, N
         },
         Some((motion, _)) => {
             let moving = preview.moving.iter().map(|piece| piece.outline.clone()).collect();
-            let crease = preview.after.fold_creases().last().flatten().map(|(_, crease)| crease).unwrap_or_default();
             let guides = GuideLine::all(&preview.after);
             let (paper, after) = (preview.after.paper(), preview.after.facets());
             let spine = step.spine().map(|PaperPoint(point)| point);
@@ -175,7 +187,7 @@ fn search(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Search, N
             })
         }
     };
-    Ok(Search { after: preview.after, partner })
+    Ok(Search { after: preview.after, image, partner })
 }
 
 /// The guide lines that the last step of a packet left, as a crease on the
@@ -292,25 +304,95 @@ impl Made<'_> {
         let to_image = Isometry2::reflection(across);
         let wanted: Vec<ConvexPolygon> = self.moving.iter().map(|piece| piece.transformed(&to_image)).collect();
         let is_wanted = |outline: &ConvexPolygon| wanted.iter().any(|wanted| wanted.contains(outline.centroid()));
-        let spec = mirrored(self.spec, across, symmetry).ok_or(NoPartner::NotAMirrorImage)?;
+        let spec = mirrored(self.spec, across, symmetry);
         // A reflection of the packet shows the partner from the same side of
         // the paper; the identity, on a packet folded in half, from the other.
         let motion = if symmetry.is_mirrored() { self.motion } else { self.motion.turned_over() };
-        let Ok(constructed) = constructed_line(self.paper, self.after, &spec) else {
-            // The fold of the partner says why its line cannot be built.
-            return Ok((spec, motion, FlapChoice::All));
+        let image = image_of(self.crease, across);
+        // The partner makes the mirror image of the crease (D19), on the
+        // paper as the first fold leaves it. The mirrored construction names
+        // its line while the first fold leaves the construction's points and
+        // lines where their images were; where it moved them, the mirrored
+        // construction names another line or none, and the line through two
+        // points of the mirrored crease is the partner's. Where the first
+        // fold turned the partner's paper over, the partner is made the other
+        // way on the packet, so that its crease is a valley where the first
+        // one is.
+        //
+        // The flaps along the line of `spec` made by `motion`, and whether
+        // its crease was read and is the mirrored one. A crease that cannot
+        // be read here (the cut is refused, or a tip opens in no single way)
+        // is left to the fold of the partner, which says why, if the image
+        // lies on its line: a crease lies on the line of its fold, so a line
+        // that leaves the image is not the partner's (fuzz seed 8, a reverse
+        // fold whose mirrored construction names another line). Each of the
+        // two lines may have been moved onto a corner by up to
+        // `FINEST_DETAIL` (D7).
+        let image_ends: Vec<DVec2> = image
+            .iter()
+            .flat_map(|piece| [piece.from, piece.to])
+            .filter_map(|end| place(self.after, PaperPoint(end)).ok())
+            .collect();
+        let along = |spec: &LineSpec, motion: Motion| -> Result<(FlapChoice, bool), NoPartner> {
+            let constructed = constructed_line(self.paper, self.after, spec).map_err(NoPartner::Refused)?;
+            let flaps = flaps_holding(self.after, constructed, is_wanted).ok_or(NoPartner::NoSuchFlaps)?;
+            let crease = cut_for(self.after, self.guides, constructed, &flaps)
+                .ok()
+                .and_then(|cut| crease_of_cut(&cut, motion, self.partner_spine(across)));
+            let on_line = |&end: &DVec2| constructed.signed_distance(end).abs() < 2.0 * FINEST_DETAIL;
+            match crease {
+                Some(crease) if !same_crease(&image, &crease, true) => Err(NoPartner::NotAMirrorImage),
+                None if !image_ends.iter().all(on_line) => Err(NoPartner::NotAMirrorImage),
+                crease => Ok((flaps, crease.is_some())),
+            }
         };
-        let flaps = flaps_holding(self.after, constructed, is_wanted).ok_or(NoPartner::NoSuchFlaps)?;
-        // The construction is read on the packet after the first fold. If
-        // that fold moved a point of it, the line lies elsewhere.
-        if let Ok(cut) = cut_for(self.after, self.guides, constructed, &flaps)
-            && let Some(crease) = crease_of_cut(&cut, motion, self.partner_spine(across))
-            && !same_crease(&image_of(self.crease, across), &crease, true)
-        {
-            return Err(NoPartner::NotAMirrorImage);
+        let refused = match spec.map(|spec| (spec, along(&spec, motion))) {
+            Some((spec, Ok((flaps, _)))) => return Ok((spec, motion, flaps)),
+            Some((spec, Err(refused))) => Some((spec, refused)),
+            None => None,
+        };
+        let through = farthest_points(&image, self.after)
+            .map(|(from, to)| [LineSpec::Through(from, to), LineSpec::Through(to, from)])
+            .into_iter()
+            .flatten();
+        // Whether a fold was skipped because its crease could not be read:
+        // then the search cannot tell that no fold makes the image.
+        let mut unread = false;
+        for spec in spec.into_iter().chain(through) {
+            for motion in [motion, motion.turned_over()] {
+                match along(&spec, motion) {
+                    Ok((flaps, true)) => return Ok((spec, motion, flaps)),
+                    Ok((_, false)) => unread = true,
+                    Err(_) => {}
+                }
+            }
         }
-        Ok((spec, motion, flaps))
+        match refused {
+            // The fold of the partner says why its line cannot be built.
+            Some((spec, NoPartner::Refused(_))) => Ok((spec, motion, FlapChoice::All)),
+            _ if unread => Err(NoPartner::NoneFound),
+            Some((_, refused)) => Err(refused),
+            None => Err(NoPartner::NotAMirrorImage),
+        }
     }
+}
+
+/// The two ends of the pieces of a crease that lie farthest apart on the
+/// packet of `facets`, as points of the paper: the line through them is
+/// the crease's line on that packet. Ends far apart on the sheet can lie on
+/// each other in the packet, where a fold across laid one half onto the
+/// other. `None` if no two ends lie apart there.
+fn farthest_points(crease: &[CreasePiece], facets: &[Facet]) -> Option<(PaperPoint, PaperPoint)> {
+    let ends: Vec<(PaperPoint, DVec2)> = crease
+        .iter()
+        .flat_map(|piece| [piece.from, piece.to])
+        .filter_map(|end| place(facets, PaperPoint(end)).ok().map(|placed| (PaperPoint(end), placed)))
+        .collect();
+    let pairs =
+        ends.iter().enumerate().flat_map(|(index, one)| ends[index + 1..].iter().map(move |other| (one, other)));
+    let apart = |(one, other): &(&(PaperPoint, DVec2), &(PaperPoint, DVec2))| one.1.distance(other.1);
+    let (one, other) = pairs.max_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+    (one.1.distance(other.1) > FINEST_DETAIL).then_some((one.0, other.0))
 }
 
 /// A step folded together with its partner.
@@ -341,12 +423,25 @@ pub enum PairError {
 /// [`partner`]. Makes both folds or neither. A step that is symmetric alone
 /// is folded alone.
 pub fn fold_pair(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<PairFold, PairError> {
-    let Search { after, partner } = search(packet, mirror, step).map_err(|none| match none {
+    let Search { after, image, partner } = search(packet, mirror, step).map_err(|none| match none {
         NoPartner::Refused(error) => PairError::First(error),
         none => PairError::NoPartner(none),
     })?;
     match partner {
         Ok(partner) => match fold_step(&after, &partner) {
+            // Where the search could not foresee the crease (a tip that opens
+            // in more than one way), the fold made shows whether it is the
+            // mirror image.
+            Ok(made)
+                if !image.is_empty()
+                    && made
+                        .fold_creases()
+                        .last()
+                        .flatten()
+                        .is_some_and(|(_, crease)| !same_crease(&image, crease, true)) =>
+            {
+                Err(PairError::NoPartner(NoPartner::NoneFound))
+            }
             Ok(after) => Ok(PairFold { partner: Some(partner), after }),
             Err(error) => Err(PairError::Partner { partner: Box::new(partner), error }),
         },

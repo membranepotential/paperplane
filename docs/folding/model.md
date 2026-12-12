@@ -876,7 +876,8 @@ Then the crease that the partner would make is compared with the mirror image of
 | `OnMirrorLine`, `OwnMirrorImage` | The fold is symmetric alone (`needs_none()` is true). |
 | `PacketNotSymmetric { at }` | An earlier fold has no partner and is not its own mirror image, so the mirror image of a fold is no fold of this packet. `at` is a stretch of that earlier crease. |
 | `NoSuchFlaps` | No choice of flaps moves the mirror image of the moved paper and nothing else. |
-| `NotAMirrorImage` | The mirrored construction does not give the mirror image of the crease: the first fold moved paper that the partner's construction stands on. |
+| `NotAMirrorImage` | No single fold makes the mirror image of the crease: neither the mirrored construction nor the line through the image, made either way, and the search saw the crease of each. The first fold moved paper that the image crosses. |
+| `NoneFound` | The search found no fold that makes the mirror image, but it skipped one whose crease it could not see (a refused cut, a tip that opens in more than one way), or the partner it chose folded another crease. One fold may still make it. |
 | `NoMirrorLine` | The two points of the mirror line coincide. |
 | `Refused(FoldError)` | The step itself is refused. |
 

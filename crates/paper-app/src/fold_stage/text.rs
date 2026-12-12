@@ -1,9 +1,12 @@
 //! Text of the fold screen (D18 "Words").
 
-use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ReverseWay, ShapeError, Unaligned, ViewFrom, WhyNoSpine};
+use paper_fold::{
+    Asymmetry, Direction, FoldError, NoPartner, PairError, ReverseWay, ShapeError, Unaligned, ViewFrom, WhyNoSpine,
+};
 
-use super::align::{Mover, Said};
+use super::align::{Image, Mover, Said};
 use super::propose::{FlapRun, Kind, Move, NotHere, Why};
+use super::reopen::Opener;
 use super::settle::Dropped;
 use super::shaping::BendWhy;
 use super::steps::{Held, Made, Role, Seen, What};
@@ -171,18 +174,44 @@ pub fn progress(shown: usize, total: usize, one_side: bool) -> String {
 }
 
 /// The hint line for a program with a step that the engine refuses. `row`
-/// is the step's row in the step list.
-pub fn cannot_fold(row: usize, error: &FoldError) -> String {
-    format!("Step {row} cannot be folded. {}", stale_step(error))
+/// is the step's row in the step list; `opener` says what the step opens,
+/// if it opens a tip.
+pub fn cannot_fold(row: usize, error: &FoldError, opener: Option<Opener>) -> String {
+    format!("Step {row} cannot be folded. {}", stale_step(error, opener))
 }
 
 /// Why a step of the list does not fold: after a change to an earlier
 /// step, or in a plane read from a file. The shell's words for a line that
-/// is no line tell the player to pick other points; nobody is picking.
-pub fn stale_step(error: &FoldError) -> &'static str {
-    match error {
-        FoldError::LineUndefined | FoldError::LineMissesPaper => "The line of this step is not on the paper.",
-        other => fold_error(other),
+/// is no line tell the player to pick other points; nobody is picking. A
+/// reverse fold or squash whose place to open is gone says so, not what a
+/// new line needs (D113).
+pub fn stale_step(error: &FoldError, opener: Option<Opener>) -> String {
+    match (error, opener) {
+        (FoldError::LineUndefined | FoldError::LineMissesPaper, _) => {
+            "The line of this step is not on the paper.".to_owned()
+        }
+        (
+            FoldError::NoSpine { why: why @ (WhyNoSpine::NoFold | WhyNoSpine::Several), candidates, .. },
+            Some(opener),
+        ) => {
+            let what = match (opener, why) {
+                (Opener::Reverse, WhyNoSpine::Several) => {
+                    "The tip of this reverse fold now opens at more than one fold"
+                }
+                (Opener::Reverse, _) => "This reverse fold opened its tip at a fold that is no longer where it was",
+                (Opener::Squash, WhyNoSpine::Several) => {
+                    "This step opens the flap of a squash, and its tip now opens at more than one fold"
+                }
+                (Opener::Squash, _) => "This step opens the flap of a squash, at a fold that is no longer where it was",
+            };
+            let then = if candidates.is_empty() {
+                "Undo that change, or delete the step."
+            } else {
+                "Choose the place again, or delete the step."
+            };
+            format!("{what}: an earlier step changed. {then}")
+        }
+        (other, _) => fold_error(other).to_owned(),
     }
 }
 
@@ -539,11 +568,40 @@ pub fn align_choose(lines: usize, touch: bool) -> String {
 }
 
 /// While an aligned line that no longer lands where it did is chosen again.
-pub fn align_again(lines: usize, touch: bool) -> String {
-    match (lines, touch) {
+/// `image` is what becomes of the next step with the bold line: where it
+/// is the step's mirror image and that line has none, the hint says why
+/// and what follows.
+pub fn align_again(lines: usize, touch: bool, image: &Image) -> String {
+    let choose = match (lines, touch) {
         (1, _) => format!("{} the line to take it for this step.", press(touch)),
         (_, true) => format!("{lines} lines fit: tap one to make it bold, then tap it again to take it for this step."),
         (_, false) => format!("{lines} lines fit: click the one you want for this step, or press 4 and Enter."),
+    };
+    match image {
+        Image::Kept(none) => format!(
+            "{choose} Its mirror image is not made with it: {}. The next step keeps its own line; if it no longer \
+             fits, choose it again by itself.",
+            no_image(none)
+        ),
+        Image::Unrelated | Image::Made(_) => choose,
+    }
+}
+
+/// Why a line chosen again has no mirror image, as a clause.
+fn no_image(refused: &PairError) -> &'static str {
+    let none = match refused {
+        PairError::First(_) => return "the fold of this line is refused",
+        PairError::Partner { .. } => return "the fold of its mirror image is refused",
+        PairError::NoPartner(none) => none,
+    };
+    match none {
+        NoPartner::PacketNotSymmetric { .. } => "the paper is not symmetric here",
+        NoPartner::NoSuchFlaps => "no flaps on the other side match this line",
+        NoPartner::NotAMirrorImage => "no single fold makes it on the paper as this line leaves it",
+        NoPartner::NoneFound => "the program found no single fold that makes it",
+        NoPartner::NoMirrorLine => "the mirror line is no line",
+        NoPartner::Refused(_) => "the fold of this line is refused",
+        NoPartner::OnMirrorLine | NoPartner::OwnMirrorImage => "this line is its own mirror image",
     }
 }
 
@@ -557,6 +615,7 @@ pub fn align_refused(why: &FoldError) -> &'static str {
 
 /// The button that chooses an aligned line again.
 pub const CHOOSE_AGAIN: &str = "Choose the line again";
+pub const CHOOSE_PLACE_AGAIN: &str = "Choose the place again";
 
 /// The hint line once the first thing is chosen by a click.
 pub fn second(tool: FoldTool, touch: bool) -> String {
@@ -693,6 +752,9 @@ pub fn discard(later: usize) -> String {
 
 const WITHOUT_MIRROR: &str = "Switch Mirror off to fold one side only.";
 
+/// What the player does where no single fold makes the mirror image (D112).
+const EACH_SIDE_ALONE: &str = "Switch Mirror off and fold each side by itself.";
+
 /// A fold refused by the engine, for the line a tool made with the move
 /// `how`. The shell's words for a line that is no line speak of two points;
 /// two edges that lie on one line need their own.
@@ -732,10 +794,13 @@ pub fn refusal(
         Why::Fold(error) if nearest => format!("{} The grey line works.", refused(error)),
         Why::Fold(error) => refused(error),
         // An aligned line's mirror image is built on points that the fold
-        // itself moves (D112).
+        // itself moves, and the search found no fold through its crease
+        // (D112). It did not see every crease, so it does not claim that
+        // none exists.
         Why::Partner(FoldError::Unaligned(_)) => {
             format!(
-                "The mirror image of this line finds no fold: this fold moves the paper it is built on. {WITHOUT_MIRROR}"
+                "The program found no single fold that makes the mirror image of this line: this fold moves the \
+                 paper it is built on. {EACH_SIDE_ALONE}"
             )
         }
         Why::Partner(error) => {
@@ -768,7 +833,13 @@ fn no_partner(none: &NoPartner, lone: Option<usize>) -> String {
         }
         (NoPartner::NoSuchFlaps, _) => format!("No flaps on the other side match this fold. {WITHOUT_MIRROR}"),
         (NoPartner::NotAMirrorImage, _) => {
-            format!("This fold moves paper that its mirror image is built on. {WITHOUT_MIRROR}")
+            format!(
+                "No single fold makes the mirror image of this fold: this fold moves paper that the mirror image \
+                 crosses. {EACH_SIDE_ALONE}"
+            )
+        }
+        (NoPartner::NoneFound, _) => {
+            format!("The program found no single fold that makes the mirror image of this fold. {EACH_SIDE_ALONE}")
         }
         (NoPartner::NoMirrorLine, _) => "The mirror line is no line. Use the centre line.".to_owned(),
         (NoPartner::Refused(error), _) => fold_error(error).to_owned(),
@@ -870,6 +941,27 @@ mod tests {
             words,
             "This line runs a hair beside the guide line of step 3. Fold along it or clearly away from it. \
              The grey line works."
+        );
+    }
+
+    /// Review R32: a refusal claims that no single fold makes the mirror
+    /// image only where the engine looked at every fold that could. Where
+    /// it skipped one whose crease it could not see, or found the mirrored
+    /// construction refused, it says that the program found none.
+    #[test]
+    fn a_refusal_claims_no_fold_only_where_the_engine_checked_them_all() {
+        let words = |why: Why| refusal(&why, FoldTool::TwoPoints, Move::Fold, false, None, |step| step);
+        let checked = words(Why::NoPartner(NoPartner::NotAMirrorImage));
+        assert!(checked.starts_with("No single fold makes the mirror image"), "{checked}");
+        for why in [Why::NoPartner(NoPartner::NoneFound), Why::Partner(FoldError::Unaligned(Unaligned::NoLine))] {
+            let said = words(why);
+            assert!(said.starts_with("The program found no single fold"), "{said}");
+            assert!(said.ends_with(EACH_SIDE_ALONE), "{said}");
+        }
+        assert_eq!(
+            no_image(&PairError::NoPartner(NoPartner::NoneFound)),
+            "the program found no single fold that makes it",
+            "the clause for a line chosen again"
         );
     }
 }
