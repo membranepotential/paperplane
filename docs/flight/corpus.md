@@ -382,10 +382,38 @@ None. No entry was found wrong about its source (rule 6). The sources were not r
 
 ### What the result says about request 128
 
-- **The constructions** asked whether one change of the dart moves the model's numbers the way physics says: 16 of 18 hits. Plan area, span, dihedral and the side area of the keel move stall speed, glide ratio, sideslip and yaw in the expected direction, and by the expected amount where a band was set (the stall speed of the wide and the narrow wing, the glide speed with the keel corner). The two misses are an effect of about 2 mm. A hit here says that the model follows a change of geometry; it says nothing about whether the dart's own numbers are right.
-- **The book planes** asked whether designs the model was not set up on fly as their authors say, with a trim rule written before the flights: 6 of 14 hits. Seven of the eight other entries depend on the trim rule. With more elevator than the rule gives, six of the seven would be hits and entry 5 a miss (checked above); that is no result, because the rule was fixed first. The result cannot tell the model's error from the rule's.
-- **No entry is a measured number.** Every entry has the code C, H or P. So the test says nothing about distances, speeds or glide ratios of real held-out planes. Measurement 1 below is the first step toward that.
-- With 32 entries, a share of hits is a coarse measure. 16 of 18 for one-change constructions and 6 of 14 for book planes are the result of this batch only.
+**In short:** the test shows neither that the model generalises nor that it fails to. Measurement 1 below, a measured flight of an unseen plane, is the first thing that could.
+
+**The constructions: 16 of 18 hits, a check of the code, not of the model.**
+
+- The expected directions are the first-order physics that the model itself is built from. Lift comes from plan area, the drag that comes with lift falls with the span, a tilted wing rolls, and side area behind the centre of mass turns the nose.
+- Several hits are close to identities:
+  - the stall speed of the wide wing is 0.861 times the dart's, against 0.873 from the formula that set the band;
+  - the keel corner leaves the wings untouched, and the glide speed stays within 0.2 %;
+  - taking keel area from the rear lowers the yaw stiffness.
+- Any correct code of the same physics would hit these entries, whether or not it predicts real paper planes. So 16 of 18 says that the code follows changes of geometry as it means to. It is not evidence that the model predicts held-out planes.
+- The nose folds are the only entries where the model's lattice and the entries' plan-area reasoning disagree on the outcome. There the two misses may as well be the entries' crude physics: an effect of about 2 mm, read from the centre of the plan area, not from a lattice.
+
+**Two hits of the constructions come about otherwise than their entries say (checked):**
+
+- **Entry 20 hits through the yaw stiffness, not through the roll.** The sideslip stiffness is the yaw part `N cos α` less the roll part (`handling/mod.rs`, `Handling::sideslip_stiffness`). From 10° to 20° of dihedral:
+  - the roll part falls from 1.03e-4 to 0.80e-4 m³;
+  - the yaw stiffness `N` rises from 2.13e-4 to 2.42e-4 m³.
+
+  So the sum grows, from 3.15e-4 to 3.22e-4 m³, although the roll that the entry describes shrinks. Entries 19 and 21 do go mostly through the roll part: +0.40e-4 m³ on the dart, +1.03e-4 at 10° of dihedral, −0.41e-4 at 10° of anhedral.
+- **Anhedral lowers the stall speed.** This is not an entry, only context. At 10° of anhedral the stall speed is 1.88 m/s against the dart's 1.94 m/s. The argument for entry 22 (tilted wings show less plan area from below) predicts no drop for a wing tilted down either.
+
+**The book planes: 6 of 14 hits, and the hits carry less than the count says.**
+
+- **Entry 10 cannot miss in a way that tells anything.** The model calls The Basic itself balanced, with its centre of mass 12.4 % of the length behind the neutral point (`seen.rs`), so The Basic would pass entry 10 too.
+- **Entry 9 hits by 1.1 % of the length.** The static margin is −11.3 % against −12.4 %, with both centres of mass more than 11 % behind their neutral points.
+- **Entries 1 and 4 hit on the class "Glide" for steep flights.** The flights end 38° and 36° below the horizon; Very Easy's toss covers 4.28 m. At the same trim, entry 2 says that Very Easy takes no speed.
+- All four hits are fair under the readings fixed before the flights, but they are weak.
+- **The trim rule.** Seven of the eight other entries depend on it. At a rise of 4.0 mm, beyond the rule, six of the seven would be hits and entry 5 a miss (checked above). That is no result, because the rule was fixed first. The result cannot tell the model's error from the rule's.
+
+**No entry is a measured number.** Every entry has the code C, H or P. So the test says nothing about distances, speeds or glide ratios of real held-out planes.
+
+With 32 entries, a share of hits is a coarse measure, and the shares above belong to this batch only.
 
 ## What the test needs that does not exist
 
