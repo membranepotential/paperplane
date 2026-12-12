@@ -4,7 +4,7 @@
 
 mod common;
 
-use std::time::Instant;
+use std::time::Duration;
 
 use common::{corpus_planes, flex_model, presets};
 use paper_flight::FlightModel;
@@ -61,20 +61,44 @@ fn paper_ten_thousand_times_stiffer_gives_no_shape_coordinates() {
     assert_eq!(bent.panels().len(), dart.geometry.panels().len());
 }
 
-/// D46 allows 0.5 s for the dart in a native release build; tests build
-/// this crate optimised too, and a busy machine runs slower.
-const GENEROUS_BUILD_TIME: f64 = 5.0;
+/// The processor time `FlexModel::new` may take for the dart in a test
+/// build. D46 allows 0.5 s in a native release build. Tests build this crate
+/// with `opt-level = 3` but with debug assertions; ten runs on 2026-12-12,
+/// on a machine with a load of 20 to 35, took 0.128, 0.138, 0.135, 0.128,
+/// 0.133, 0.139, 0.128, 0.228, 0.247 and 0.136 s. Even the processor time
+/// varies under load (shared caches, a lower clock rate), so the limit is
+/// five times the largest, 0.247 s. It catches a cost that grows several
+/// times over; it is not D46's budget itself, which a quiet release run
+/// judges.
+const BUILD_TIME: Duration = Duration::from_millis(1250);
 
 #[test]
+#[cfg_attr(not(unix), ignore = "the processor time of a thread is read through rustix, on unix only")]
 fn the_dart_builds_its_modes_in_time() {
     let dart = presets().into_iter().find(|p| p.name == "classic_dart").expect("the dart");
     let model = FlightModel::new(&dart.geometry).unwrap();
     let structure = Structure::new(&dart.geometry, &model, StiffnessParams::default()).unwrap();
-    let start = Instant::now();
+    let start = thread_time();
     let flex = FlexModel::new(&dart.geometry, structure, Layers::Loose).unwrap();
-    let seconds = start.elapsed().as_secs_f64();
-    println!("classic_dart: {} modes in {seconds:.3} s", flex.coordinates());
-    assert!(seconds < GENEROUS_BUILD_TIME, "{seconds} s");
+    let used = thread_time() - start;
+    println!("classic_dart: {} modes in {:.3} s of processor time", flex.coordinates(), used.as_secs_f64());
+    assert!(used < BUILD_TIME, "{used:?} of processor time, the limit is {BUILD_TIME:?}");
+}
+
+/// The processor time this thread has used so far. `FlexModel::new` works
+/// on the calling thread alone, so this is all of its work; other programs
+/// on a busy machine, and the time the thread waits for a processor, do
+/// not count, as they would on the clock on the wall.
+#[cfg(unix)]
+fn thread_time() -> Duration {
+    let used = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+    Duration::new(used.tv_sec.unsigned_abs(), used.tv_nsec.unsigned_abs() as u32)
+}
+
+/// Never called: the one test that asks is ignored where rustix is missing.
+#[cfg(not(unix))]
+fn thread_time() -> Duration {
+    unreachable!("the processor time of a thread is read on unix only")
 }
 
 #[test]
