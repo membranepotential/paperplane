@@ -43,7 +43,7 @@ Each step names what it closes, which paths it owns and how it is checked. The s
 
 ### Where the project stands
 
-State on 2026-12-12, 16:33, after bundle 10.
+State on 2026-12-12, 17:00, after bundle 11.
 
 **On `main`**, which is what the owner runs: the gallery, the fold screen and the throw screen, as a native program and in the browser. Eight planes are built in. The flight is a stiff plane by default, with a switch for bending paper. One hall for flight and picture, a replay, saving.
 
@@ -55,7 +55,8 @@ State on 2026-12-12, 16:33, after bundle 10.
 - Since bundle 8 (73a052a, 2026-12-12): the fold screen has the tool "Align" for fold lines from two alignments, the squash fold and the choice where a tip opens (D112, D113), with the advanced tools behind one button and each tool's key on its button. In the flight, the energy guard also judges the force of the turning air, after a random throw gained energy (weakness 132: fast tumbles are not validated). The flow simulation of experiment E1 is in `tools/flow-sim/`, with its results written up as [research page 18](research/18-flow-simulation.md).
 - Since bundle 9 (7a6391c, 2026-12-12): the points that the fold tools' fix round had found in its own work are fixed: with "Mirror" on, the second fold of a pair made with "Align" comes from a search of its own; a reverse-fold step that no longer fits after an edit says so and can be placed again; the list "What the line does" lies in columns on a low screen (weaknesses 129, 139 to 141 stay).
 - Since bundle 10 (25d4705, 2026-12-12): in the Shape step the corner bend is marked on the plane in its shape (D114); a keel opened and set back no longer shows "changed"; the mirror line shows on the plane; a tap on an off button says why. On the throw screen the line under the speed slider names no speed above the slider's top, and a stiff plane that folds up is drawn folded up. The arrows for weight, lift and drag are designed (D115), not built.
-- Checks: all ten parts of `tools/check` passed on each merge, the last with 1,535 tests, 949 of them again on OpenGL, and the browser tests, in 34 minutes.
+- Since bundle 11 (95353b2, 2026-12-12): the Zero Fighter, Takuo Toda's record plane of 29.2 s, is a fold program of the corpus, folded from A5 in 29 steps ([folding/zero-fighter.md](folding/zero-fighter.md)); the program opens it with `--program`. It is no plane of the gallery yet, and its nose lock is an approximation (weaknesses 145 to 148).
+- Checks: all ten parts of `tools/check` passed on each merge, the last with 1,538 tests, 950 of them again on OpenGL, and the browser tests, in 24 minutes on a quiet machine.
 
 **On `main`, but not repaired:**
 
@@ -71,7 +72,7 @@ No row of rank 1A is left in [the ranked list](WEAKNESSES.md); one row of rank 1
 - How paper bends inside a part (the one row of rank 1C). No method is chosen: experiment E2 passed 16 of its 17 rows and E3 missed on two presets, so D106 stays open and the program keeps its linear shapes ([flight/next-model.md](flight/next-model.md)).
 - Whether a dropped flat sheet turns over. The flow simulation says yes in 4 of 5 runs, the owner's memory says no; his experiment 6 decides it.
 - What a thick folded front edge does to the air. The model sees every surface as a thin plate (request 131).
-- Which of the books' squash folds the two steps of D109 cover on real planes: the list is in [folding/fold-moves.md](folding/fold-moves.md#the-squash-folds-of-real-planes); none of these planes is folded as a corpus program yet.
+- Which of the books' squash folds the two steps of D109 cover on real planes: the list is in [folding/fold-moves.md](folding/fold-moves.md#the-squash-folds-of-real-planes); one of these planes, the Zero Fighter, is folded as a corpus program to its last step (bundle 11), with one step as an approximation.
 - The owner's measurements 1 to 7 ([flight/measurements.md](flight/measurements.md)) are open; the model's paper values and the keel's rest angle wait for them.
 - The CI workflow has never run: the remote exists since 2026-12-11, and nothing is pushed until the owner says so. A bending flight in the browser costs about three times its budget.
 
