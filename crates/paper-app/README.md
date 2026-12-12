@@ -345,6 +345,7 @@ The pointer moves a `Gesture` through these states (`Gesture::after`, one call p
 | `Touched` | comes up where it went down | `Chosen` |
 | `Touched` | moves away | the line that waited before, or `Idle`; the drag turns the view |
 | `Dragging` | let go on a second thing | `Proposed` with the line |
+| `Dragging` | "Point to point": let go over an edge or a crease, away from the marked points | the point lands on that line under the pointer, or at the yellow dot near it where the fold runs through a corner, and folds at once (`carry`, [D121](../../docs/interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it-and-folds)) |
 | `Dragging` | let go where it was taken | `Chosen` |
 | `Chosen` | press on a second thing | `Proposed` |
 | `Dragging` | the press is taken away (focus lost, a second finger) | `Lost` until the pointer is up, then `Idle` |

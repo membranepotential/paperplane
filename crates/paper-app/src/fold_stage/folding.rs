@@ -23,7 +23,7 @@ mod wording;
 use std::sync::Arc;
 
 use egui::{Pos2, Ui};
-use paper_fold::{HingeAngle, Shape, Step, ViewFrom, shape};
+use paper_fold::{HingeAngle, Packet, Shape, Step, ViewFrom, shape};
 use paper_geom::{Angle, DVec2};
 use paper_render::Exaggeration;
 
@@ -40,17 +40,20 @@ use wording::{at_rest, doing, lone_fold, reason};
 
 use super::align::{Aligning, Hand};
 use super::bench::{self, Bench};
-use super::gesture::{Gesture, Reach};
+use super::carry::{self, Carry, Landing, Lands};
+use super::gesture::{Gesture, Grip, Reach};
 use super::hint;
 use super::panels::{Measured, Walk};
 use super::pattern_view::{self, PatternView};
 use super::pick::Ticks;
 use super::propose::{Ask, Choice, Draft, FlapPick, Offered, Pick, Proposal, choices, moves, propose};
-use super::sight::Asked;
+use super::sight::{Asked, Sight};
 use super::tools;
 use super::{Action, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Turn, Turning, Waiting, panels, text};
 use crate::plane::Plane;
-use crate::screen::{CameraRequest, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame, ScreenOutput, WORK_SPOT};
+use crate::screen::{
+    CameraRequest, Mark, MarkKind, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame, ScreenOutput, WORK_SPOT,
+};
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
 use crate::ui::widgets::{self, Answer};
 use crate::view::Orbit;
@@ -205,9 +208,25 @@ fn draw(
         input.pressed = None;
     }
     let mut align_command = None;
+    // A point carried onto a line and let go there folds at once (D121).
+    let mut carried = false;
     let holds = match &mut state.action {
         Action::Line(gesture) if tool != FoldTool::Align => {
+            let before = *gesture;
             *gesture = gesture.after(tool, &input, &reach);
+            let draft = match before {
+                Gesture::Dragging { grip, pointer } if input.released && !input.cancelled => {
+                    let carry = reach.carried(tool, &grip, pointer);
+                    carry.and_then(|carry| {
+                        Some(landed(&mut state.sight, &reach, packet, carry, pointer)?.1.draft(carry.moving))
+                    })
+                }
+                _ => None,
+            };
+            if let Some(draft) = draft {
+                *gesture = Gesture::Proposed { draft, pick: Pick::default() };
+                carried = true;
+            }
             gesture.holds_the_pointer().then_some(input)
         }
         Action::Line(_) | Action::Aligning(_) if tool == FoldTool::Align => {
@@ -240,7 +259,19 @@ fn draw(
     }
     let gesture = line_shown(&state.action);
     let interactive = matches!(state.action, Action::Line(_));
-    let chosen = gesture.draft(tool, &reach).or_else(|| aligning::strong(&state.action));
+    // The point a drag carries onto a line, where it lands, and the line.
+    let carrying = match gesture {
+        Gesture::Dragging { grip, pointer } => reach.carried(tool, &grip, pointer).and_then(|carry| {
+            let (landings, lands) = landed(&mut state.sight, &reach, packet, carry, pointer)?;
+            Some((carry, lands, landings))
+        }),
+        _ => None,
+    };
+    let chosen = carrying
+        .as_ref()
+        .map(|(carry, lands, _)| (lands.draft(carry.moving), Pick::default()))
+        .or_else(|| gesture.draft(tool, &reach))
+        .or_else(|| aligning::strong(&state.action));
     let waiting = gesture.waiting().map(|(draft, pick)| Waiting { draft, pick });
     // The engine is asked once about a line: the answer is kept while the
     // line, the move, the flaps, the kind and "Mirror" stay as they are.
@@ -280,7 +311,7 @@ fn draw(
     };
     let large = row.free == egui::Rect::NOTHING;
     command = command.or(row.command);
-    if keys.commit
+    if (keys.commit || carried)
         && interactive
         && waiting.is_some()
         && let Some(Ok(offer)) = &proposal
@@ -324,6 +355,10 @@ fn draw(
     };
     let aimed = match (under_way, gesture) {
         (Some(aligning), _) => aligning::aimed(aligning, &reach, hover),
+        // The line a point is carried onto is marked, not a point on it.
+        (None, Gesture::Dragging { .. }) if carrying.is_some() => {
+            carrying.as_ref().map(|(carry, ..)| Grip::Edge(carry.onto))
+        }
         (None, Gesture::Dragging { grip, pointer }) => reach.grip_at(tool, pointer, Some(&grip)),
         (None, Gesture::Chosen(first)) => hover.and_then(|at| reach.grip_at(tool, at, Some(&first))),
         (None, Gesture::Idle | Gesture::Proposed { .. }) => hover.and_then(|at| reach.grip_at(tool, at, None)),
@@ -344,6 +379,17 @@ fn draw(
         .or_else(|| match under_way {
             Some(aligning) => aligning::doing(aligning, proposal.as_ref(), metrics.touch),
             None => None,
+        })
+        .or_else(|| match (&carrying, &proposal) {
+            (Some((carry, lands, _)), Some(Ok(_))) => {
+                let (corner, crease) = (picks.is_sheet_corner(carry.moving.point), !picks.is_sheet_edge(&carry.onto));
+                let through = match lands {
+                    Lands::Snapped(landing) => Some(landing.kind),
+                    Lands::Slid(_) => None,
+                };
+                Some((text::carry_lands(corner, crease, through), widgets::Tone::Guide))
+            }
+            _ => None,
         })
         .or_else(|| doing(state, &picks, gesture, aimed, proposal.as_ref(), reason.as_deref(), how, metrics.touch));
     // Why an off button that was pressed is off (row 115).
@@ -385,6 +431,9 @@ fn draw(
             aligning::draw(&mut scene, &table, aligning, aimed);
         }
         spines::draw(&mut scene, &table, &spines);
+        if let Some((_, lands, landings)) = &carrying {
+            draw_landings(&mut scene, &table, landings, lands);
+        }
         spines::label(ui, frame.view.rect, &to_window, &spines);
         if let Some(proposal) = &proposal {
             let draft = chosen.map(|(draft, _)| draft);
@@ -429,6 +478,33 @@ fn draw(
     let camera =
         CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)));
     (ScreenOutput { scene, camera, pointer, animating: false, request: None }, command)
+}
+
+/// The landings of `carry`, kept while it stays the same, and where the
+/// point lands with the pointer at `pointer` (D121).
+fn landed(
+    sight: &mut Sight,
+    reach: &Reach<'_>,
+    packet: &Packet,
+    carry: Carry,
+    pointer: Pos2,
+) -> Option<(Vec<Landing>, Lands)> {
+    let landings = sight.landings.get(carry, || carry::landings(packet, reach.picks, carry));
+    let on_packet = (reach.on_packet)(pointer)?;
+    let lands = carry::lands(landings, reach.picks, carry, reach.to_screen, pointer, on_packet, reach.within)?;
+    Some((landings.clone(), lands))
+}
+
+/// Where a carried point snaps to: a `marker` dot on each landing, and,
+/// once it snapped, one on the corner or crease end the fold runs through
+/// (D121).
+fn draw_landings(scene: &mut SceneContent, table: &Table<'_>, landings: &[Landing], lands: &Lands) {
+    let through = match lands {
+        Lands::Snapped(landing) => Some(landing.through),
+        Lands::Slid(_) => None,
+    };
+    let dots = landings.iter().map(|landing| landing.at).chain(through);
+    scene.marks.extend(dots.map(|at| Mark { at: table.bench.to_world(at), kind: MarkKind::SnapTarget }));
 }
 
 /// Where the hint line stands: the whole bottom bar, the tool row's part

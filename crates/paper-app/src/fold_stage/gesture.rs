@@ -12,9 +12,10 @@
 
 use egui::Pos2;
 use paper_fold::PaperPoint;
-use paper_geom::DVec2;
+use paper_geom::{DVec2, Line2};
 
 use super::FoldTool;
+use super::carry::Carry;
 use super::pick::{Anchor, Edge, Picks};
 use super::propose::Draft;
 
@@ -202,6 +203,23 @@ impl Reach<'_> {
     fn second_at(&self, tool: FoldTool, pointer: Pos2, first: &Grip) -> Option<Grip> {
         let still_there = self.grip_at(tool, pointer, None).is_some_and(|here| here.same_place(first));
         if still_there { None } else { self.grip_at(tool, pointer, Some(first)) }
+    }
+
+    /// The point that a drag of "Point to point" holding `grip` carries at
+    /// `pointer` onto an edge or a crease (D121): where the pointer has left
+    /// the point, takes no marked point, and lies over a line of the paper
+    /// that does not run through the point already.
+    pub fn carried(&self, tool: FoldTool, grip: &Grip, pointer: Pos2) -> Option<Carry> {
+        let (FoldTool::PointToPoint, Grip::Point(moving)) = (tool, grip) else { return None };
+        // Still on the point, or on a marked point, which it is laid onto.
+        let still = self.grip_at(tool, pointer, None).is_some_and(|here| here.same_place(grip));
+        let marked = matches!(self.grip_at(tool, pointer, Some(grip)), Some(Grip::Point(Anchor { measure: None, .. })));
+        if still || marked {
+            return None;
+        }
+        let onto = self.picks.edge_at(self.to_screen, pointer, self.within, None)?;
+        let line = Line2::through(onto.on_packet.0, onto.on_packet.1)?;
+        (line.signed_distance(moving.on_packet).abs() > SAME_PLACE).then_some(Carry { moving: *moving, onto })
     }
 
     /// The line that `tool` makes of two things.

@@ -20,6 +20,7 @@ use crate::state::{App, FoldView, Stage};
 
 mod aligning;
 mod broken;
+mod carrying;
 mod dialogs;
 mod editing;
 mod folding;

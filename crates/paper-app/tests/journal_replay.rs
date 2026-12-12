@@ -293,6 +293,40 @@ fn a_recorded_session_replays_to_the_same_state_after_every_frame() {
     }
 }
 
+/// A corner carried onto an edge folds when it is let go (D121): the log
+/// records the fold, and the replay of the input makes it again.
+#[test]
+fn a_fold_made_by_carrying_a_corner_replays() {
+    let mut player = Player::new(Watch::Nothing);
+    player.click("plane-blank_sheet");
+    player.click("gallery-fold");
+    // "Mirror" off: the mirror image of a slanted fold of the blank sheet
+    // is in its way.
+    player.click("fold-mirror");
+    let mut landmarks: Vec<Pos2> = player
+        .core
+        .controls()
+        .marks()
+        .iter()
+        .filter(|(_, kind)| *kind == MarkKind::Landmark)
+        .map(|(at, _)| *at)
+        .collect();
+    landmarks.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let (far, near) = (&landmarks[..3], &landmarks[landmarks.len() - 3..]);
+    let left = |row: &[Pos2]| *row.iter().min_by(|a, b| a.x.total_cmp(&b.x)).expect("a row");
+    let right = |row: &[Pos2]| *row.iter().max_by(|a, b| a.x.total_cmp(&b.x)).expect("a row");
+    // The far left corner onto the right edge, between its marked points.
+    player.drag(left(far), right(far).lerp(right(near), 0.3));
+    player.advance(1.0);
+    player.recorder.journal().flush();
+
+    let steps = &player.core.app().plane.program().steps;
+    assert_eq!(steps.len(), 1, "the drag folded when it was let go, without a press on Fold: {steps:?}");
+    let entries = player.log.entries();
+    assert!(entries.iter().any(|entry| matches!(entry.event(), Logged::FoldMade { .. })));
+    assert_eq!(diverges(player.log.feeds(), &entries, &[]), None, "the replay folds the same");
+}
+
 /// Replays `feeds` and checks the replay against `recorded`, with lines
 /// missing at `gaps`, as it goes.
 fn diverges(

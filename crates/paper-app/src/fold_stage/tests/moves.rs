@@ -226,6 +226,21 @@ fn other_folds_opens_without_a_line_and_says_what_each_needs() {
     assert!(player.app.shows_text("A crease moves no paper. Choose Valley or Mountain."));
 }
 
+/// The owner's case of request 160: the Classic Dart opened, no line
+/// chosen. "Other folds" is on and its list says that the folds act on a
+/// line and what each needs; with a line that allows none of them, each
+/// says why it is not possible there (see the test below on the flat
+/// sheet), never "choose a line first".
+#[test]
+fn other_folds_on_the_opened_dart_says_the_folds_act_on_a_line() {
+    let mut player = Player::desktop(Origin::Preset(paper_fold::Preset::ClassicDart));
+    assert!(player.can_press("fold-move"), "on while no line waits");
+    player.push("fold-move");
+    assert!(player.app.shows_text(text::MOVES_TITLE_NO_LINE));
+    assert!(player.app.shows_text("Every fold line makes it: draw one on the paper."));
+    assert!(player.app.shows_text("Draw a line across a folded tip first."));
+}
+
 /// On the flat sheet no paper lies above a flap and no flap is folded in
 /// two: the list greys out the tuck and the reverse folds with the reason,
 /// and a reverse fold that is asked for anyway is refused at its place.

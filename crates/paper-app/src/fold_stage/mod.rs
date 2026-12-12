@@ -33,6 +33,8 @@
 //! - `gesture`: from pointer input to a fold line the player chose.
 //! - `align`: the same for the tool "Align", whose line takes two actions
 //!   and may be one of several (D112).
+//! - `carry`: a point of "Point to point" dragged onto an edge or a crease,
+//!   folded through the nearest marked point (D121).
 //! - `propose`: from that line to the steps the engine accepts, with the
 //!   mirrored partner and the choice of flaps, or to the refusal.
 //! - `steps`: the program as a list of entries, undo and redo.
@@ -63,6 +65,7 @@
 mod aim;
 mod align;
 mod bench;
+mod carry;
 mod folding;
 mod gesture;
 mod hint;

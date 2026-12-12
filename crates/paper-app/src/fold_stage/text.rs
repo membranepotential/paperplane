@@ -1,7 +1,8 @@
 //! Text of the fold screen (D18 "Words").
 
 use paper_fold::{
-    Asymmetry, Direction, FoldError, NoPartner, PairError, ReverseWay, ShapeError, Unaligned, ViewFrom, WhyNoSpine,
+    Asymmetry, Direction, FoldError, LandmarkKind, NoPartner, PairError, ReverseWay, ShapeError, Unaligned, ViewFrom,
+    WhyNoSpine,
 };
 
 use super::align::{Image, Mover, Said};
@@ -104,6 +105,26 @@ pub const NEAREST_TIP: &str = "Moves the fold line onto the grey line.";
 pub const NEAREST_NOT_NEEDED: &str = "This line folds as it is.";
 pub const NEAREST_NONE: &str = "No line near this one folds.";
 pub const LET_GO: &str = "Let go to choose this line.";
+/// While a point of "Point to point" is carried onto a line (D121), in
+/// the folder's words: what lands where, and that letting go folds.
+/// `through` is what the fold runs through once it snapped to a yellow dot.
+pub fn carry_lands(corner: bool, crease: bool, through: Option<LandmarkKind>) -> String {
+    let what = if corner { "The corner" } else { "The point" };
+    let onto = if crease { "the crease" } else { "the edge" };
+    let held = |kind: LandmarkKind| match kind {
+        LandmarkKind::SheetCorner => "a corner",
+        LandmarkKind::CreaseEnd => "the end of a crease",
+        LandmarkKind::CreaseCrossing => "a crossing of creases",
+        LandmarkKind::EdgeMidpoint => "the middle of an edge",
+        LandmarkKind::CreaseMidpoint => "the middle of a crease",
+    };
+    match through {
+        Some(kind) => {
+            format!("{what} lands on {onto}. The fold runs through {}, marked yellow. Let go to fold.", held(kind))
+        }
+        None => format!("{what} lands on {onto}. Let go to fold. It snaps to the yellow dots."),
+    }
+}
 pub const LET_GO_SQUARE: &str = "Square to an edge. Let go to choose this line.";
 pub const TURN_OVER: &str = "Turn over";
 pub const TURN_OVER_TIP: &str = "Turns the paper over, to fold on its other side.";
@@ -450,7 +471,7 @@ pub fn kind_tip(kind: Kind) -> &'static str {
 pub fn tool_tip(tool: FoldTool) -> &'static str {
     match tool {
         FoldTool::PointToPoint => {
-            "The fold lays one point onto another: it runs halfway between them. Away from the marked points, a point on an edge is taken by its distance from the end of the edge. Key: 1."
+            "The fold lays one point onto another: it runs halfway between them. A point dragged onto an edge or a crease lands on it there, and the paper folds. Clicked, a point on an edge is taken by its distance from the end of the edge. Key: 1."
         }
         FoldTool::EdgeToEdge => "The fold lays one edge onto another edge or crease. Key: 2.",
         FoldTool::TwoPoints => "The fold runs through two points. Key: 3.",
@@ -510,7 +531,7 @@ pub fn tool_hint(tool: FoldTool, touch: bool) -> String {
     let press = press(touch);
     match tool {
         FoldTool::PointToPoint => {
-            format!("Drag a point onto another. Or {} one, then the other.", press.to_lowercase())
+            format!("Drag a point onto another, or onto a crease. Or {} one, then the other.", press.to_lowercase())
         }
         FoldTool::EdgeToEdge => "Drag an edge onto another edge or crease.".to_owned(),
         FoldTool::TwoPoints => format!("{press} two points. The fold runs through both."),
@@ -535,7 +556,8 @@ pub fn first_fold(tool: FoldTool, touch: bool) -> String {
 /// The hint line while the first thing is dragged and nothing is aimed at.
 pub fn drag_on(tool: FoldTool) -> &'static str {
     match tool {
-        FoldTool::PointToPoint | FoldTool::TwoPoints => "Drag onto a second point.",
+        FoldTool::PointToPoint => "Drag onto a second point, a crease or an edge.",
+        FoldTool::TwoPoints => "Drag onto a second point.",
         FoldTool::EdgeToEdge => "Drag onto a second edge or crease.",
         FoldTool::Free => "Drag on to draw the line.",
         FoldTool::Align => ALIGN_DRAG,

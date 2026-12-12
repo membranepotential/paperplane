@@ -220,7 +220,8 @@ fn the_steps_list_the_buttons_and_the_arrow_keys_walk_through_the_folds() {
     let sheet = app.camera().expect("a frame ran");
     app.click("fold-next").expect("next is enabled");
     app.key(Key::ArrowRight);
-    assert_eq!(progress(&app), Progress::After(2));
+    // The corners are a mirrored pair, one row: one press shows both.
+    assert_eq!(progress(&app), Progress::After(3));
     app.key(Key::ArrowLeft);
     app.click("fold-previous").expect("previous is enabled");
     assert_eq!(progress(&app), Progress::After(0));

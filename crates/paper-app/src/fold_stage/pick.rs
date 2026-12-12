@@ -430,6 +430,17 @@ impl Picks {
         let nearest = near.iter().map(|(_, distance)| *distance).fold(f32::INFINITY, f32::min);
         near.retain(|(_, distance)| *distance < nearest + ON_EACH_OTHER);
         let edge = *near.into_iter().map(|(edge, _)| edge).min_by(|a, b| a.length().total_cmp(&b.length()))?;
+        self.measured_on(edge, to_screen, on_packet)
+    }
+
+    /// The point of `edge` nearest to `on_packet`, at a round distance from
+    /// the nearer end, as [`Picks::measured_at`] rounds it.
+    pub fn measured_on(
+        &self,
+        edge: Edge,
+        to_screen: &dyn Fn(DVec2) -> Option<Pos2>,
+        on_packet: DVec2,
+    ) -> Option<Anchor> {
         let length = edge.length();
         let along = (edge.on_packet.1 - edge.on_packet.0) / length;
         let from_start = (on_packet - edge.on_packet.0).dot(along).clamp(0.0, length);
@@ -448,6 +459,23 @@ impl Picks {
         };
         let measure = Measure { edge, from_first, length: measured.clamp(0.0, length) };
         (measure.length > SAME_PLACE).then(|| self.measured(measure))
+    }
+
+    /// True if `point` is a corner of the sheet.
+    pub fn is_sheet_corner(&self, point: PaperPoint) -> bool {
+        let at_end = |value: f64, length: f64| value.abs() < SAME_PLACE || (value - length).abs() < SAME_PLACE;
+        at_end(point.0.x, self.size.x) && at_end(point.0.y, self.size.y)
+    }
+
+    /// True if `edge` lies on the sheet's edge, not on a crease or a fold.
+    pub fn is_sheet_edge(&self, edge: &Edge) -> bool {
+        let (a, b) = (edge.ends.0.0, edge.ends.1.0);
+        let along = |value: fn(DVec2) -> f64, length: f64| {
+            [0.0, length]
+                .iter()
+                .any(|side| (value(a) - side).abs() < SAME_PLACE && (value(b) - side).abs() < SAME_PLACE)
+        };
+        along(|point| point.x, self.size.x) || along(|point| point.y, self.size.y)
     }
 
     /// The point of a measure.

@@ -117,6 +117,9 @@ pub struct Sight {
     /// [`super::folding::spines_of`].
     pub spines: Memo<Asked, Vec<(PaperPoint, DVec2)>>,
     pub bend: Memo<AskedBend, super::shaping::BendProposal>,
+    /// The places a point carried onto a line can land (D121), see
+    /// [`super::carry::landings`].
+    pub landings: Memo<super::carry::Carry, Vec<super::carry::Landing>>,
     /// The first fold of the paper shown that has no mirror image, see
     /// [`Sight::lone_fold`].
     lone_fold: Memo<(), Option<usize>>,
@@ -151,6 +154,7 @@ impl Sight {
             moves: Memo::default(),
             spines: Memo::default(),
             bend: Memo::default(),
+            landings: Memo::default(),
             lone_fold: Memo::default(),
         };
     }
