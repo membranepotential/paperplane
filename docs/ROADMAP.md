@@ -43,28 +43,34 @@ Each step names what it closes, which paths it owns and how it is checked. The s
 
 ### Where the project stands
 
-State on 2026-12-11, late evening, after bundle 4.
+State on 2026-12-12, morning, after bundle 5 and the fold bundle.
 
-**On `main`**, which is what the owner runs: the gallery, the fold screen and the throw screen, as a native program and in the browser. Eight planes are built in. The fold engine folds, tucks and reverse-folds. The flight is a stiff plane by default, with a switch for bending paper. One hall for flight and picture, a replay, saving. Since bundle 4 (f636207): a plane's page has one main button, "Open this plane", and the step tabs open that plane; saving asks for a name; "Rename" and "Quit" are in the menu; the fold tools are free buttons over the view with keys; the crease pattern opens large. Checks: 1254 tests and all ten checks of `tools/check` were green at bundle 3 (27acd35); at bundle 4 nine of ten parts were green in the full run and the browser part in a second run.
+**On `main`**, which is what the owner runs: the gallery, the fold screen and the throw screen, as a native program and in the browser. Eight planes are built in. The flight is a stiff plane by default, with a switch for bending paper. One hall for flight and picture, a replay, saving.
+
+- Since bundle 5 (9868640): "Throw again" puts the plane back into the hand and "Repeat the throw" throws once more; the throw screen turns and zooms its own view in every phase; nothing moves under the pointer; the top speed is 25 m/s. In the flight, the air pushes a turning plate sideways (D103) and its loads on the bending shapes are renewed every step (D104).
+- Since the fold bundle (ba980fe): the fold engine has fold lines from two alignments (D108), the squash fold as two steps (D109) and a rule that reads from the paper where the tip of a reverse fold opens (D110). The fold screen has no tools for the first two yet. Below a smallest size one message replaces the screens (D111).
+- Layers hang on each other at their creases (9e67bdc, D102).
+- Checks: all ten parts of `tools/check` passed on each of the three merges, the last with 1,440 tests, 893 of them again on OpenGL, and the browser tests.
 
 **Built, but not on `main`:**
 
 | Round | What it changes | State |
 |---|---|---|
-| Throw loop | "Throw again" resets, a button repeats the throw, the camera turns and zooms, nothing moves under the pointer, the top speed is 25 m/s | Built; its check is being finished; no review yet |
-| Flight N1 and N2 | A dropped blank sheet no longer turns over; a hard throw no longer depends on the step | Built, reviewed, fixed; its cost is not measured |
-| Layers that meet | The keel's walls touch, folds between stacks sit on the real fold | On `main` since 2026-12-12 (9e67bdc): the owner and Claude judged the pictures again and found the branch the more accurate one ([request 145](REQUESTS.md)) |
+| Flight N3 with experiments E2, E3, E4 | No flight changes. The mesh solved with exact angles is the tests' reference for bending (D105); the experiments report what the coupled shapes and the moment of Andersen's paper do | Reviewed and fixed; merged with `main` as branch `flight-bundle`; waits for its one full check |
+| A faster `tools/check` | The same checks and tests, run side by side, with optimised test builds ([request 147](REQUESTS.md)) | Built; its timing runs are running |
+| The flow simulation (experiment E1) | A tool, `tools/flow-sim`, that computes the air around a falling plate section | Reviewed: two of its results hold, three do not, and the tool fails three checks. It needs repairs before it merges |
 
-This is the plan's weak point today: three rounds wait in front of `main`, and each bundle has needed two reviews before it could merge. Of the five rows of rank 1A in [the ranked list](WEAKNESSES.md), one is fixed on `main` (bundle 4) and the other four are fixed on these branches and none of them on `main`.
+No row of rank 1A is left in [the ranked list](WEAKNESSES.md); one row of rank 1C stays (how paper bends inside a part).
 
 **Not known yet:**
 
-- Whether the flight model holds for planes it was not set up on. The corpus test that asks this has not run.
-- How paper bends inside a part (the one row of rank 1C). A thrown blank sheet still turns over once in the model. No method is chosen; three experiments come first ([step 4](#step-4-the-flight-model-built-in-slices)).
+- Whether the flight model holds for planes it was not set up on. The corpus (14 planes, 32 expectations, [flight/corpus.md](flight/corpus.md)) is on `main`; its flights have not run.
+- How paper bends inside a part (the one row of rank 1C). No method is chosen: experiment E2 passed 16 of its 17 rows and E3 missed on two presets, so D106 stays open and the program keeps its linear shapes ([flight/next-model.md](flight/next-model.md), on the branch `flight-bundle`).
+- Whether a dropped flat sheet turns over. The flow simulation says yes in 4 of 5 runs, the owner's memory says no; his experiment 6 decides it.
 - What a thick folded front edge does to the air. The model sees every surface as a thin plate (request 131).
-- Whether one move about a point covers the squash folds of the books. The design round "fold moves" answers this with a probe ([step 6](#step-6-more-folds)).
+- Which of the books' squash folds the two steps of D109 cover on real planes: the list is in [folding/fold-moves.md](folding/fold-moves.md#the-squash-folds-of-real-planes); none of these planes is folded as a corpus program yet.
 - The owner's measurements 1 to 7 ([flight/measurements.md](flight/measurements.md)) are open; the model's paper values and the keel's rest angle wait for them.
-- The checks have never run outside this machine: the repository has no remote. A bending flight in the browser costs about three times its budget.
+- The CI workflow has never run: the remote exists since 2026-12-11, and nothing is pushed until the owner says so. A bending flight in the browser costs about three times its budget.
 
 ### The order from here
 
@@ -73,9 +79,9 @@ One rule is new: **landing comes before building.** A crate or a screen's folder
 | # | Work | Step | Why here | Done when |
 |---|---|---|---|---|
 | 1 | Bundle 4 onto `main` | 2 | The owner's test is answered only by what he can run | On `main` (f636207). [TRY-IT.md](TRY-IT.md) says what to try |
-| 2 | Bundle 5 onto `main`: flight N1 and N2, and the throw loop | 2, 4 | Closes the other four rows of rank 1A | The throw loop has had its review and fix round; the flight's cost is measured on a quiet machine; ten checks pass; new builds |
+| 2 | Bundle 5 onto `main`: flight N1 and N2, and the throw loop | 2, 4 | Closes the other four rows of rank 1A | The throw loop has had its review and fix round; the flight's cost is measured on a quiet machine; ten checks pass; new builds **Done 2026-12-12** (9868640): all ten checks passed |
 | 3 | Layers that meet: merge, cut back or drop | 2 | The owner's condition: the branch may show nothing in the usual views that `main` does not, except a real layer edge | Every picture pair is looked at. If the condition fails, only the part that is better merges (the keel's walls touch), or none **Done 2026-12-12:** merged as it is (9e67bdc). On `main` at the program's thickness factor 4 The Champ's outer wing panels were drawn as separate sheets; the branch draws every fold on its line. What stays weak: weakness rows 47, 122, 123 |
-| 4 | More folds | 6 | Decided by the owner; 14 of the 56 surveyed planes need a squash fold | The design passes its breaking test; then the engine, then the fold screen, then the first record plane folds |
+| 4 | More folds | 6 | Decided by the owner; 14 of the 56 surveyed planes need a squash fold | The design passes its breaking test; then the engine, then the fold screen, then the first record plane folds **Engine done 2026-12-12** (ba980fe, D108 to D110). Next: the fold screen, then the first record plane |
 | 5 | Does the flight model hold? | 4, 5 | The model's largest unknown, and cheap to ask | The exact solver is the tests' reference (N3); the corpus test has run with its expectations committed before the first flight; misses are reported, not tuned away; experiments E1 to E3 name a method for bending inside a part, or say that none passes |
 | 6 | The interface, second pass | 2 | What bundles 4 and 5 left open | Throw controls in the scene, arrows for lift and drag, the bend picked on the plane, one page that shows every stored picture; then one review of what a player sees |
 | 7 | Quality and release | 7 | Before any work on the look | See step 7 |
@@ -158,19 +164,19 @@ Open inside this step, each with a row in [the ranked list](WEAKNESSES.md): the 
 
 ### Step 6: more folds
 
-<a id="step-6-decide-on-more-folds-tape-and-cuts"></a>The owner decided on 2026-12-11 ([request 134](REQUESTS.md)): the squash fold is added; the fold lines of the other axioms come as folding aids, from as few principles as possible; no solver. Folding in the program is folding as with real paper, so each step is correct by how it is built, and the steps are to be as universal as that allows. Nothing of this step is built; the design round "fold moves" runs.
+<a id="step-6-decide-on-more-folds-tape-and-cuts"></a>The owner decided on 2026-12-11 ([request 134](REQUESTS.md)): the squash fold is added; the fold lines of the other axioms come as folding aids, from as few principles as possible; no solver. Folding in the program is folding as with real paper, so each step is correct by how it is built, and the steps are to be as universal as that allows. The fold engine's part is on `main` since 2026-12-12 (ba980fe); the fold screen and the export are not built.
 
 | Part | Does | Owns | State |
 |---|---|---|---|
-| Fold lines from alignments | One type in place of a variant per axiom: a fold line has two degrees of freedom, and an alignment uses up one or two of them (a point onto a point, a line onto a line; a point onto a line, a line onto a point, a line onto itself, a point on the fold). The pairs are the seven axioms of Huzita and Justin; Lang proves that there are no others ("Origami and Geometric Constructions", pp. 43 to 45, in the library). Axiom 6 needs the roots of a cubic | `paper-fold` | Design round runs (D108) |
-| The squash fold | To be shown by the design's probe: a squash fold and the reverse fold that exists are two cases of one move, four creases about one point, built from mirrors with a layer order that follows locally. The round first lists the real squash folds of the books; they are its targets | `paper-fold` | Design round runs (D109) |
-| The fold screen | The extra constructions and the free line behind one button "advanced"; every tool has a number key, shown in a corner of its button | `fold_stage/` | After the engine; bundle 4 gave the four line tools the keys 1 to 4 |
-| The crease pattern from the command line | `paper-cli` reads a fold program and writes the crease pattern as a FOLD file; the engine writes that format already | `paper-cli` | With bundle 5 |
+| Fold lines from alignments | One type in place of a variant per axiom: a fold line has two degrees of freedom, and an alignment uses up one or two of them (a point onto a point, a line onto a line; a point onto a line, a line onto a point, a line onto itself, a point on the fold). The pairs are the seven axioms of Huzita and Justin; Lang proves that there are no others ("Origami and Geometric Constructions", pp. 43 to 45, in the library). Axiom 6 needs the roots of a cubic | `paper-fold` | Built in the engine ([D108](folding/aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each)) |
+| The squash fold | Two steps that the engine has: a reverse fold of the flap on a line through the hinge's point, then a fold over the hinge. The first design, a step of its own, was given up for it after its review. The real squash folds of the books are listed with it | `paper-fold` | Built in the engine ([D109](folding/fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)) |
+| The fold screen | The extra constructions and the free line behind one button for advanced tools; every tool has a number key, shown in a corner of its button; the squash fold; a choice where a line or a tip has several candidates | `fold_stage/` | Next round |
+| The crease pattern from the command line | `paper-cli` reads a fold program and writes the crease pattern as a FOLD file; the engine writes that format already | `paper-cli` | Not built; a small round beside the fold screen |
 | An outside solver as a check | A test tool, not a part of the program: Flat-Folder computes every flat-folded state of a crease pattern; the engine's layer order must be among them. Runs on this machine only. Its licence and its input format are not checked yet | `tools/` | After the FOLD export |
 
 Rejected by the owner: one general step whose layer order is found by search (request 133). It would also have been the way to read a crease pattern from a FOLD file; that import stays under [Later](#later-wanted-but-in-no-step-yet).
 
-What the survey of 56 planes says: 21 fold today; 14 need a squash fold (the Zero Fighter, the Sky King, eight designs of Collins, two of Toda among them), 2 a rabbit ear, 1 a waterbomb collapse; 3 need tape, 1 a cut. The design round says which of these the one move covers and which stay out, with the reason.
+What the survey of 56 planes says: 21 fold today; 14 need a squash fold (the Zero Fighter, the Sky King, eight designs of Collins, two of Toda among them), 2 a rabbit ear, 1 a waterbomb collapse; 3 need tape, 1 a cut. Which of these the two steps cover, and which stay out with the reason, is in [fold-moves.md](folding/fold-moves.md#the-squash-folds-of-real-planes).
 
 Not decided:
 
