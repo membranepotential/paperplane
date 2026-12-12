@@ -533,8 +533,15 @@ impl Core {
                 SceneFrame::empty_hall()
             }
             None => {
-                if let Some(Shown::TooSmall { focus: Some(focus), .. }) = self.shown {
-                    ctx.memory_mut(|memory| memory.request_focus(focus));
+                if let Some(Shown::TooSmall { focus, .. }) = self.shown {
+                    // The screens saw none of the presses, releases and
+                    // cancels behind the message. They end every gesture as
+                    // a window that lost the focus ends it: a drag, a turn of
+                    // the view, a throw being charged.
+                    ctx.input_mut(|input| input.events.push(egui::Event::WindowFocused(false)));
+                    if let Some(focus) = focus {
+                        ctx.memory_mut(|memory| memory.request_focus(focus));
+                    }
                 }
                 self.screens(ctx, passed, metrics, screen, safe)
             }

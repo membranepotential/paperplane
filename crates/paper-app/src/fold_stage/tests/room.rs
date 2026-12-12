@@ -7,7 +7,8 @@ use paper_fold::Preset;
 use super::Player;
 use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre};
 use crate::core::too_small_tests::comes_back_as_it_was;
-use crate::fold_stage::{FoldTool, Kind};
+use crate::fold_stage::gesture::Gesture;
+use crate::fold_stage::{Action, FoldTool, Kind};
 use crate::plane::Origin;
 use crate::ui::layout::Panels;
 use crate::ui::room::SMALLEST;
@@ -174,4 +175,91 @@ fn a_bend_line_in_the_shape_step_comes_back_as_it_was() {
     let mut player = bending();
     assert!(player.app.is_visible("bend-commit"), "the bend line waits");
     comes_back_as_it_was(&mut player.app, [1280.0, 800.0], [700.0, 360.0]);
+}
+
+/// The view turns with a drag beside the paper, as no gesture holds the
+/// pointer.
+fn the_view_turns(player: &mut Player) -> bool {
+    let before = player.app.camera();
+    let empty = player.view().left_top() + egui::vec2(20.0, 20.0);
+    player.drag(empty, empty + egui::vec2(60.0, 0.0));
+    player.app.camera() != before
+}
+
+/// After the message the screens hold nothing of a press that went on
+/// behind it: no drag, no line that waits, and the view turns again.
+fn nothing_held(player: &mut Player, what: &str) {
+    assert_eq!(*player.action(), Action::default(), "{what}");
+    assert!(!player.can_press("fold-commit"), "{what}: no line waits");
+    assert!(the_view_turns(player), "{what}: the view turns again");
+    assert_eq!(*player.action(), Action::default(), "{what}: and the turn chooses nothing");
+}
+
+/// A drag whose button comes up behind the message ends as a lost pointer
+/// ends it: it chooses no line (D111).
+#[test]
+fn a_drag_let_go_behind_the_message_chooses_no_line() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    crease_the_centre(&mut player);
+    player.tool(FoldTool::EdgeToEdge);
+    let (from, to) = (player.between((HALF, H), (0.0, H)), player.between((HALF, 0.0), (HALF, 0.1)));
+    player.down(from);
+    player.to(from + (to - from) / 2.0);
+    player.to(to);
+    assert!(matches!(player.action(), Action::Line(Gesture::Dragging { .. })), "{:?}", player.action());
+    player.app.resize(700.0, 360.0);
+    player.up(to);
+    player.app.resize(1280.0, 800.0);
+    nothing_held(&mut player, "let go behind the message");
+}
+
+/// A press that begins behind the message reaches no screen, whether it
+/// ends there or after the window grew back.
+#[test]
+fn a_press_behind_the_message_reaches_no_screen() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.tool(FoldTool::PointToPoint);
+    let (corner, middle) = (player.at(0.0, H), player.at(HALF, H));
+    let program = player.program().clone();
+    for ends_behind in [true, false] {
+        player.app.resize(700.0, 360.0);
+        player.down(corner);
+        player.to(middle);
+        if ends_behind {
+            player.up(middle);
+        }
+        player.app.resize(1280.0, 800.0);
+        player.to(corner);
+        player.to(middle);
+        player.up(middle);
+        assert_eq!(*player.program(), program, "nothing folds");
+        nothing_held(&mut player, &format!("a press that ends behind the message: {ends_behind}"));
+    }
+}
+
+/// A phone turned on its side while a finger drags a point, and back: the
+/// system takes the touch away behind the message, or the finger is still
+/// down when the screens come back and lifts there.
+#[test]
+fn a_phone_turned_with_a_finger_down_folds_nothing() {
+    for taken_away in [true, false] {
+        let mut player = Player::phone(Origin::BlankSheet);
+        player.tool(FoldTool::PointToPoint);
+        let (corner, middle) = (player.at(0.0, H), player.at(HALF, H));
+        player.down(corner);
+        player.to(corner + (middle - corner) / 2.0);
+        assert!(matches!(player.action(), Action::Line(Gesture::Dragging { .. })), "{:?}", player.action());
+        // An iPhone 17 on its side, inside its notch and home bar.
+        player.app.resize(756.0, 381.0);
+        assert!(player.app.core().too_small().is_some());
+        if taken_away {
+            player.app.finger_cancelled(0, middle);
+        }
+        player.app.resize(390.0, 844.0);
+        if !taken_away {
+            player.to(middle);
+            player.up(middle);
+        }
+        nothing_held(&mut player, &format!("the touch taken away: {taken_away}"));
+    }
 }
