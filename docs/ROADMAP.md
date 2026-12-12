@@ -43,7 +43,7 @@ Each step names what it closes, which paths it owns and how it is checked. The s
 
 ### Where the project stands
 
-State on 2026-12-12, 11:15, after bundle 8.
+State on 2026-12-12, 11:13, after bundle 8.
 
 **On `main`**, which is what the owner runs: the gallery, the fold screen and the throw screen, as a native program and in the browser. Eight planes are built in. The flight is a stiff plane by default, with a switch for bending paper. One hall for flight and picture, a replay, saving.
 
