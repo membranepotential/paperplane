@@ -13,7 +13,7 @@ use crate::fold_stage::propose::{Draft, FlapPick};
 use crate::fold_stage::{Action, FoldTool, Kind, sliders, text};
 use crate::plane::Origin;
 use crate::ui::pen::Pen;
-use crate::ui::room::SMALLEST;
+use crate::ui::room::FOR_A_FINGER;
 use crate::ui::theme;
 
 fn players() -> [Player; 2] {
@@ -205,7 +205,7 @@ impl Places {
 /// no other.
 #[test]
 fn every_button_of_the_free_rows_keeps_its_place_in_every_state() {
-    let small_phone = Player::phone_of(Origin::BlankSheet, SMALLEST.upright.x, SMALLEST.upright.y);
+    let small_phone = Player::phone_of(Origin::BlankSheet, FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y);
     for mut player in [Player::desktop(Origin::BlankSheet), Player::phone(Origin::BlankSheet), small_phone] {
         let top = fold_top_row(&player);
         let mut places = Places::default();
@@ -241,7 +241,8 @@ fn every_button_of_the_free_rows_keeps_its_place_in_every_state() {
         places.check(&player, "a refused line", &both);
     }
 
-    let small_phone = Player::phone_of(Origin::Preset(Preset::ClassicDart), SMALLEST.upright.x, SMALLEST.upright.y);
+    let small_phone =
+        Player::phone_of(Origin::Preset(Preset::ClassicDart), FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y);
     for mut player in [
         Player::desktop(Origin::Preset(Preset::ClassicDart)),
         Player::phone(Origin::Preset(Preset::ClassicDart)),

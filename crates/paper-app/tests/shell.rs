@@ -16,7 +16,7 @@ use paper_app::state::{App, Stage, Step};
 use paper_app::throw_stage::ToldPhase;
 use paper_app::throw_stage::flight::{Builds, builds};
 use paper_app::ui::layout::{Form, Panels, Pull};
-use paper_app::ui::room::SMALLEST;
+use paper_app::ui::room::FOR_A_FINGER;
 use paper_fold::Preset;
 
 mod common;
@@ -330,7 +330,7 @@ fn a_slow_tap_counts() {
 /// the open sheet; the smallest screen on its side (D111) does not.
 #[test]
 fn a_phone_on_its_side_opens_the_sheet_beside_a_usable_view() {
-    let mut app = Headless::new(SMALLEST.beside.x, SMALLEST.beside.y).scale(2.0).touch(true);
+    let mut app = Headless::new(FOR_A_FINGER.lowest().x, FOR_A_FINGER.lowest().y).scale(2.0).touch(true);
     let layout = |app: &Headless| *app.core().layout().expect("a frame ran");
     let closed = layout(&app);
     assert_eq!(closed.form, Form::Narrow);
@@ -666,7 +666,7 @@ mod graphics {
             ([1280.0, 800.0], false),
             ([844.0, 390.0], true),
             ([390.0, 844.0], true),
-            ([SMALLEST.upright.x, SMALLEST.upright.y], true),
+            ([FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y], true),
         ] {
             let mut app = Headless::start(size[0], size[1]).touch(touch);
             app.core_mut().set_graphics(software());
@@ -716,7 +716,7 @@ mod graphics {
     /// The grip of the sheet was 16 points high for a finger.
     #[test]
     fn a_finger_pulls_the_sheet_by_a_grip_of_44_points() {
-        let (upright, beside) = (SMALLEST.upright, SMALLEST.beside);
+        let (upright, beside) = (FOR_A_FINGER.narrowest(), FOR_A_FINGER.lowest());
         for size in [[390.0, 844.0], [upright.x, upright.y], [beside.x, beside.y]] {
             let mut app = Headless::new(size[0], size[1]).touch(true);
             let grip = app.control("sheet-grip").expect("a narrow layout has the sheet").rect;
@@ -761,7 +761,7 @@ mod graphics {
 
 /// Phones held sideways, wide and short: the smallest screen on its side
 /// (D111) among them.
-const SIDEWAYS: [[f32; 2]; 3] = [[844.0, 390.0], [874.0, 402.0], [SMALLEST.beside.x, SMALLEST.beside.y]];
+const SIDEWAYS: [[f32; 2]; 3] = [[844.0, 390.0], [874.0, 402.0], [FOR_A_FINGER.lowest().x, FOR_A_FINGER.lowest().y]];
 
 /// What scrolls in a state of the program, besides the body of the sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

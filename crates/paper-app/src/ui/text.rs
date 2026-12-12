@@ -30,7 +30,7 @@ pub fn too_small(why: TooSmall) -> &'static str {
     match why {
         TooSmall::Window => "Make the window larger: Paperplane needs more room.",
         TooSmall::OnItsSide => "Turn the phone upright: Paperplane needs more room.",
-        TooSmall::Phone => "This screen is too small for Paperplane.",
+        TooSmall::Screen => "Paperplane needs a larger screen or window.",
     }
 }
 /// A plane's main action on its page (D86).

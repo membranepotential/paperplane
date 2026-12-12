@@ -11,7 +11,7 @@ use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::propose::{Draft, Pick};
 use crate::fold_stage::{Action, FoldTool, Kind};
 use crate::plane::Origin;
-use crate::ui::room::SMALLEST;
+use crate::ui::room::FOR_A_FINGER;
 use crate::ui::theme;
 
 /// The smallest target a finger hits (D18 "Touch"), in points.
@@ -185,7 +185,8 @@ fn the_reason_of_a_refusal_hides_as_little_paper_as_the_view_allows() {
 
 /// The sizes of the phones the screen is laid out for: upright, the
 /// smallest screen with the sheet pulled up (D111), and on its side.
-const PHONES: [(f32, f32); 3] = [(390.0, 844.0), (SMALLEST.upright.x, SMALLEST.upright.y), (844.0, 390.0)];
+const PHONES: [(f32, f32); 3] =
+    [(390.0, 844.0), (FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y), (844.0, 390.0)];
 
 /// Every control drawn in the last frame lies in the window and is large
 /// enough for a finger. A control that its panel cuts while the panel

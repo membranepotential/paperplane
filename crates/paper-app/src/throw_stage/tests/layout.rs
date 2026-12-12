@@ -14,20 +14,27 @@ use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::{Paper, ThrowMode};
 use crate::throw_stage::{release_point, text};
 use crate::ui::layout::Form;
-use crate::ui::room::SMALLEST;
+use crate::ui::room::{FOR_A_FINGER, FOR_A_MOUSE};
 
 /// The windows the screen must work in: a desktop, a small laptop, a phone
-/// upright and on its side, and the smallest screen with the sheet pulled
-/// up (D111).
-fn windows() -> Vec<(&'static str, Player)> {
-    let smallest = SMALLEST.upright;
-    vec![
-        ("desktop", Player::desktop()),
-        ("small laptop", Player::at(Headless::new(900.0, 520.0))),
-        ("phone", Player::phone()),
-        ("phone on its side", Player::phone_sideways()),
-        ("smallest phone", Player::at(Headless::new(smallest.x, smallest.y).scale(2.0).touch(true))),
-    ]
+/// upright and on its side, the least window with side panels, and each
+/// smallest size of D111 with its pointer.
+fn windows() -> Vec<(String, Player)> {
+    let fixed = [
+        ("desktop".to_owned(), Player::desktop()),
+        ("small laptop".to_owned(), Player::at(Headless::new(900.0, 520.0))),
+        ("the least window with side panels".to_owned(), Player::at(Headless::new(720.0, 540.0))),
+        ("phone".to_owned(), Player::phone()),
+        ("phone on its side".to_owned(), Player::phone_sideways()),
+    ];
+    let finger = FOR_A_FINGER.sizes.iter().map(|size| {
+        (format!("{size:?} for a finger"), Player::at(Headless::new(size.x, size.y).scale(2.0).touch(true)))
+    });
+    let mouse = FOR_A_MOUSE
+        .sizes
+        .iter()
+        .map(|size| (format!("{size:?} for a mouse"), Player::at(Headless::new(size.x, size.y))));
+    fixed.into_iter().chain(finger).chain(mouse).collect()
 }
 
 fn window(player: &Player) -> Rect {
@@ -39,63 +46,76 @@ fn window(player: &Player) -> Rect {
 /// every window, with the sheet of a phone open or closed, and it throws.
 #[test]
 fn throw_is_in_sight_with_the_exact_values_in_every_window() {
-    for (name, mut player) in windows() {
-        player.state().mode = ThrowMode::Exact;
-        let has_sheet = player.app.core().layout().expect("a frame ran").form == Form::Narrow;
-        for sheet_open in [false, true] {
-            if has_sheet {
-                player.app.core_mut().set_sheet_open(sheet_open);
-            }
-            player.app.advance(0.5);
-            let button = player.app.control("throw").unwrap_or_else(|| panic!("{name}: Throw is on the screen"));
-            let least = if player.app.core().layout().expect("a frame ran").metrics.touch { 44.0 } else { 28.0 };
-            assert!(button.enabled && window(&player).contains_rect(button.rect), "{name}: {:?}", button.rect);
-            assert!(button.rect.height() >= least && button.rect.width() >= 60.0, "{name}: whole, {:?}", button.rect);
-            if sheet_open && has_sheet {
-                assert!(player.app.is_visible("throw-speed"), "{name}: beside the fields it throws");
-            }
-        }
-        player.app.click("throw").unwrap_or_else(|error| panic!("{name}: {error:?}"));
-        assert!(matches!(player.phase(), Phase::Flying(_)), "{name}: it throws");
-        player.land();
-        assert!(player.app.is_visible("throw"), "{name}: and is there again for the next throw");
+    for (name, player) in windows() {
+        throw_is_in_sight(&name, player);
     }
+}
+
+fn throw_is_in_sight(name: &str, mut player: Player) {
+    player.state().mode = ThrowMode::Exact;
+    let has_sheet = player.app.core().layout().expect("a frame ran").form == Form::Narrow;
+    for sheet_open in [false, true] {
+        if has_sheet {
+            player.app.core_mut().set_sheet_open(sheet_open);
+        }
+        player.app.advance(0.5);
+        let button = player.app.control("throw").unwrap_or_else(|| panic!("{name}: Throw is on the screen"));
+        let least = if player.app.core().layout().expect("a frame ran").metrics.touch { 44.0 } else { 28.0 };
+        assert!(button.enabled && window(&player).contains_rect(button.rect), "{name}: {:?}", button.rect);
+        assert!(button.rect.height() >= least && button.rect.width() >= 60.0, "{name}: whole, {:?}", button.rect);
+        if sheet_open && has_sheet {
+            assert!(player.app.is_visible("throw-speed"), "{name}: beside the fields it throws");
+        }
+    }
+    player.app.click("throw").unwrap_or_else(|error| panic!("{name}: {error:?}"));
+    assert!(matches!(player.phase(), Phase::Flying(_)), "{name}: it throws");
+    player.land();
+    assert!(player.app.is_visible("throw"), "{name}: and is there again for the next throw");
 }
 
 /// The result leaves the landed plane in sight, and on a small view the
 /// card can be taken away and brought back.
 #[test]
 fn the_result_card_leaves_the_plane_in_sight_and_can_be_hidden_on_a_small_view() {
-    for (name, mut player) in windows() {
-        let flown = player.glide(3.0);
-        player.show_landed(flown);
-        player.app.advance(1.0);
-        let view = player.view();
-        let card = player.app.control("throw-result").unwrap_or_else(|| panic!("{name}: the card shows")).rect;
-        assert!(view.expand(1.0).contains_rect(card), "{name}: the card is on the view: {card:?} in {view:?}");
-        let plane = player.on_screen(player.paper().translation).expect("in front of the camera");
-        assert!(view.contains(plane) && !card.contains(plane), "{name}: the plane at {plane:?} is beside {card:?}");
-        let free = 1.0 - card.area() / view.area();
-        assert!(free > 0.4, "{name}: the card leaves {:.0} % of the hall", free * 100.0);
-        for control in ["throw-again", "replay"] {
-            let rect = player.app.control(control).unwrap_or_else(|| panic!("{name}: {control} is on the card")).rect;
-            assert!(card.contains_rect(rect), "{name}: {control} at {rect:?} in {card:?}");
-        }
-
-        if !player.app.is_visible("card-hide") {
-            assert!(view.height() >= 420.0, "{name}: a small view has the short card");
-            continue;
-        }
-        player.app.click("card-hide").expect("just seen");
-        assert!(!player.app.is_visible("throw-result") && !player.app.is_visible("throw-again"), "{name}: hidden");
-        assert!(matches!(player.phase(), Phase::Landed(_)), "{name}: the result is still there");
-        // The whole hall is free, and a drag still turns the view.
-        let (from, to) = (player.in_view(0.3, 0.5), player.in_view(0.6, 0.6));
-        player.app.touch_drag(from, to);
-        assert!(matches!(player.phase(), Phase::Landed(_)));
-        player.app.click("card-show").unwrap_or_else(|error| panic!("{name}: the tool row brings it back: {error:?}"));
-        assert!(player.app.is_visible("throw-again") && !player.app.is_visible("card-show"), "{name}: back");
+    for (name, player) in windows() {
+        result_card_shows(&name, player);
     }
+}
+
+fn result_card_shows(name: &str, mut player: Player) {
+    let flown = player.glide(3.0);
+    player.show_landed(flown);
+    player.app.advance(1.0);
+    let view = player.view();
+    let card = player.app.control("throw-result").unwrap_or_else(|| panic!("{name}: the card shows")).rect;
+    assert!(view.expand(1.0).contains_rect(card), "{name}: the card is on the view: {card:?} in {view:?}");
+    let plane = player.on_screen(player.paper().translation).expect("in front of the camera");
+    assert!(view.contains(plane) && !card.contains(plane), "{name}: the plane at {plane:?} is beside {card:?}");
+    let free = 1.0 - card.area() / view.area();
+    assert!(free > 0.4, "{name}: the card leaves {:.0} % of the hall", free * 100.0);
+    for control in ["throw-again", "replay"] {
+        let rect = player.app.control(control).unwrap_or_else(|| panic!("{name}: {control} is on the card")).rect;
+        assert!(card.contains_rect(rect), "{name}: {control} at {rect:?} in {card:?}");
+    }
+    if !player.app.is_visible("card-hide") {
+        assert!(view.height() >= 420.0, "{name}: a small view has the short card");
+        return;
+    }
+    player.app.click("card-hide").expect("just seen");
+    assert!(!player.app.is_visible("throw-result") && !player.app.is_visible("throw-again"), "{name}: hidden");
+    assert!(matches!(player.phase(), Phase::Landed(_)), "{name}: the result is still there");
+    // The whole hall is free, and a drag still turns the view.
+    let (from, to) = (player.in_view(0.3, 0.5), player.in_view(0.6, 0.6));
+    // With the pointer of the window: a finger on a desktop would give
+    // it a finger's controls from then on.
+    if player.app.core().layout().expect("a frame ran").metrics.touch {
+        player.app.touch_drag(from, to);
+    } else {
+        player.app.drag(from, to);
+    }
+    assert!(matches!(player.phase(), Phase::Landed(_)));
+    player.app.click("card-show").unwrap_or_else(|error| panic!("{name}: the tool row brings it back: {error:?}"));
+    assert!(player.app.is_visible("throw-again") && !player.app.is_visible("card-show"), "{name}: back");
 }
 
 /// The card of a replay stands at the bottom of the view. The top belongs
@@ -144,7 +164,7 @@ fn the_hint_of_the_exact_values_says_where_they_are() {
 
 #[test]
 fn the_hints_fit_the_narrowest_phone() {
-    for (width, height) in [(SMALLEST.upright.x, SMALLEST.upright.y), (390.0, 844.0)] {
+    for (width, height) in [(FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y), (390.0, 844.0)] {
         let mut player = Player::at(Headless::new(width, height).scale(2.0).touch(true));
         let shows = |player: &Player, hint: &str| {
             assert!(player.app.shows_text(hint), "{width} pt: \"{hint}\" shows whole, not {:?}", cut(player));
@@ -187,7 +207,7 @@ fn cut(player: &Player) -> Vec<&str> {
 #[test]
 fn the_charge_gauge_covers_neither_the_plane_nor_the_finger() {
     for (name, mut player) in windows() {
-        let touch = player.app.control("view").is_some() && name.contains("phone");
+        let touch = player.app.core().layout().expect("a frame ran").metrics.touch;
         let hand = player.on_screen(release_point()).expect("the hand is in the picture");
         // With the key, and with a press right at the plane.
         player.key_down(Key::Space);

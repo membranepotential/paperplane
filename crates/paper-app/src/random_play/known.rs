@@ -11,12 +11,12 @@ use super::actions::{Action, Device, Drag, Gesture, Held, Middle, Place, Window,
 use super::checks::{Check, Finding};
 use super::{Player, STEP_TIME, Setup, Tolerate, replay, step};
 use crate::plane::Origin;
-use crate::ui::room::SMALLEST;
+use crate::ui::room::FOR_A_FINGER;
 
 /// The smallest screen with the sheet pulled up (D111). The findings below
 /// that were made on a window of 320 by 480 points, which now shows the
 /// message of D111, run on it.
-const SMALLEST_UPRIGHT: [f32; 2] = [SMALLEST.upright.x, SMALLEST.upright.y];
+const SMALLEST_UPRIGHT: [f32; 2] = [FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y];
 
 /// A defect found by the random player and not fixed yet: a finding of
 /// `check` whose detail contains one of `places`. The standing run lets it

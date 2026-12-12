@@ -10,7 +10,7 @@ use egui::{Event, Key, Modifiers, Pos2, Vec2};
 use crate::headless::Headless;
 use crate::state::Stage;
 use crate::throw_stage::ToldPhase;
-use crate::ui::room::{SMALLEST, TooSmall};
+use crate::ui::room::{FOR_A_FINGER, FOR_A_MOUSE, TooSmall};
 use crate::ui::text;
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
@@ -229,21 +229,79 @@ fn the_message_reads_whole_in_a_tiny_window() {
     }
 }
 
-/// The phones and windows of D111 at the edge of the smallest size.
-#[test]
-fn the_smallest_size_shows_the_screens() {
-    for (size, touch) in [
-        (SMALLEST.upright, true),
-        (SMALLEST.beside, true),
-        (SMALLEST.upright, false),
-        (SMALLEST.beside, false),
-        (Vec2::new(390.0, 844.0), true),
-        (Vec2::new(844.0, 390.0), true),
-    ] {
-        let app = Headless::new(size.x, size.y).touch(touch);
-        assert_eq!(app.core().too_small(), None, "{size:?}");
-        assert!(app.is_visible("view"), "{size:?}");
+/// A screen of `size` points with the controls of a finger (`touch`), at
+/// twice the pixels, or of a mouse.
+fn at_size(size: Vec2, touch: bool) -> Headless {
+    let app = Headless::new(size.x, size.y);
+    if touch { app.scale(2.0).touch(true) } else { app }
+}
+
+fn press(app: &mut Headless, name: &str, touch: bool) {
+    let pressed = if touch { app.tap(name) } else { app.click(name) };
+    pressed.unwrap_or_else(|error| panic!("{name} can be pressed: {error:?}"));
+    app.advance(0.5);
+}
+
+/// The screens show, and every control of theirs lies whole in the window.
+fn whole(app: &Headless, what: &str) {
+    assert_eq!(app.core().too_small(), None, "{what}");
+    let size = Vec2::from(app.pixel_size().map(|pixels| pixels as f32)) / app.pixels_per_point();
+    let window = egui::Rect::from_min_size(Pos2::ZERO, size).expand(0.5);
+    for (id, control) in app.core().controls().iter() {
+        assert!(window.contains_rect(control.rect), "{what}: {id:?} at {:?} is cut", control.rect);
     }
-    let app = Headless::new(SMALLEST.beside.x - 1.0, SMALLEST.beside.y).touch(true);
-    assert_eq!(app.core().too_small(), Some(TooSmall::OnItsSide), "upright it is enough");
+}
+
+/// At each smallest size, with the controls of its pointer, every screen
+/// besides the fold screen (whose controls `fold_stage::tests::room`
+/// checks) shows whole: the gallery, a plane's page, the plane's menu,
+/// the dialog of "Save as a copy", About, and the Throw step.
+#[test]
+fn every_screen_shows_whole_at_each_smallest_size() {
+    for (smallest, touch) in [(FOR_A_FINGER, true), (FOR_A_MOUSE, false)] {
+        for &size in smallest.sizes {
+            let what = |screen: &str| format!("{screen} at {size:?}, touch {touch}");
+            let app = Headless::start(size.x, size.y);
+            let mut app = if touch { app.scale(2.0).touch(true) } else { app };
+            app.advance(0.5);
+            whole(&app, &what("the gallery"));
+            // In a low window the dart's card lies below the first row.
+            for _ in 0..8 {
+                if app.is_visible("plane-classic_dart") {
+                    break;
+                }
+                app.scroll(Pos2::new(size.x / 2.0, size.y / 2.0), -120.0);
+            }
+            press(&mut app, "plane-classic_dart", touch);
+            whole(&app, &what("a plane's page"));
+
+            let mut app = at_size(size, touch);
+            press(&mut app, "app-menu", touch);
+            assert!(app.is_visible("menu-about"), "{}", what("the menu"));
+            whole(&app, &what("the menu"));
+            press(&mut app, "menu-save-copy", touch);
+            assert!(app.core().controls().dialog_shown(), "{}", what("the dialog"));
+            whole(&app, &what("the dialog of Save as a copy"));
+            app.key(Key::Escape);
+            app.advance(0.5);
+            press(&mut app, "app-menu", touch);
+            press(&mut app, "menu-about", touch);
+            assert!(app.is_visible("about-close"), "{}", what("About"));
+            whole(&app, &what("About"));
+            press(&mut app, "about-close", touch);
+
+            press(&mut app, "step-throw", touch);
+            app.advance(3.0);
+            whole(&app, &what("the Throw step"));
+        }
+    }
+}
+
+/// A screen just below a size of the finger's that is high enough upright
+/// says so.
+#[test]
+fn a_phone_on_its_side_is_told_to_turn_upright() {
+    let widest = FOR_A_FINGER.sizes[0];
+    let app = at_size(widest - Vec2::X, true);
+    assert_eq!(app.core().too_small(), Some(TooSmall::OnItsSide));
 }

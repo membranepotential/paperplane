@@ -320,7 +320,7 @@ fn a_kept_plane_that_does_not_read_is_set_aside_and_the_player_reads_why() {
 fn a_long_name_never_overlaps_the_steps() {
     let name = "A plane with a name as long as the program allows, sixty cha";
     assert_eq!(name.chars().count(), 60);
-    for width in [crate::ui::room::SMALLEST.upright.x, 720.0, 1280.0] {
+    for width in [crate::ui::room::FOR_A_FINGER.narrowest().x, 720.0, 1280.0] {
         let mut app = desktop(own_plane());
         save_named(&mut app, "menu-save");
         let id = app.core().app().saved_as().unwrap();

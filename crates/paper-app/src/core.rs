@@ -30,7 +30,7 @@ use crate::state::{App, Stage, Step};
 use crate::ui::dump::{self, ShownText};
 use crate::ui::layout::Layout;
 use crate::ui::registry::{self, Registry};
-use crate::ui::room::TooSmall;
+use crate::ui::room::{Smallest, TooSmall};
 use crate::ui::text;
 use crate::ui::theme::{self, Metrics};
 use crate::ui::widgets::{self, NoticeAnswer, NoticeText};
@@ -64,8 +64,10 @@ pub struct FrameInput {
     pub scale: f32,
     /// Seconds since the last frame. The screens see at most `screen::MAX_DT`.
     pub dt: f64,
-    /// True if the platform says the main pointer is a finger. The core also
-    /// switches to touch sizes once it has seen a touch.
+    /// True if the platform says the main pointer is coarse, a finger (a
+    /// browser's `(pointer: coarse)`, or `--touch`): a phone or a tablet.
+    /// The core also switches to touch sizes once it has seen a touch, but
+    /// only this says the screen is a phone's (D111).
     pub touch: bool,
 }
 
@@ -152,6 +154,10 @@ pub struct Core {
     keeping: saving::Keeping,
     /// Where the session log is kept, and what the panels show of it.
     log: session_log::LogShown,
+    /// Off, the screens show at every size: for the survey that measures
+    /// the smallest size (`fold_stage::tests::room`).
+    #[cfg(test)]
+    limit: bool,
 }
 
 /// What the shell shows in a frame: its screens, or on a screen too small
@@ -261,7 +267,16 @@ impl Core {
             send_fonts_again: false,
             keeping: saving::Keeping::default(),
             log: session_log::LogShown::default(),
+            #[cfg(test)]
+            limit: true,
         }
+    }
+
+    /// This core shows its screens at every size, below the smallest too.
+    #[cfg(test)]
+    pub(crate) fn without_the_limit(mut self) -> Self {
+        self.limit = false;
+        self
     }
 
     /// Tells the core what the program draws with. The window shell calls
@@ -525,7 +540,13 @@ impl Core {
         // window and keeps content out of them itself.
         let (screen, safe) = ctx.input(|input| (input.viewport_rect(), input.safe_area_insets().0));
         let inside = screen - safe;
-        match TooSmall::of(inside.size(), metrics.touch) {
+        // The controls decide the room they need; the platform's pointer decides
+        // what the message says: a touch on a laptop's screen gives it a
+        // finger's controls, and it is still a window.
+        let too_small = TooSmall::of(inside.size(), Smallest::of(metrics), touch);
+        #[cfg(test)]
+        let too_small = too_small.filter(|_| self.limit);
+        match too_small {
             Some(why) => {
                 let focus = match self.shown {
                     Some(Shown::TooSmall { focus, .. }) => focus,

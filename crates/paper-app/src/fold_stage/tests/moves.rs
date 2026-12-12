@@ -13,7 +13,7 @@ use crate::fold_stage::propose::Move;
 use crate::fold_stage::{Action, text};
 use crate::plane::Origin;
 use crate::ui::pen::Pen;
-use crate::ui::room::SMALLEST;
+use crate::ui::room::FOR_A_FINGER;
 use crate::ui::theme;
 
 fn through(from: (f64, f64), to: (f64, f64)) -> LineSpec {
@@ -178,7 +178,9 @@ fn a_reverse_fold_the_wrong_way_is_refused_at_its_place() {
     for device in [Device::Mouse, Device::Finger] {
         let player = match device {
             Device::Mouse => Player::desktop(Origin::BlankSheet),
-            Device::Finger => Player::phone_of(Origin::BlankSheet, SMALLEST.upright.x, SMALLEST.upright.y),
+            Device::Finger => {
+                Player::phone_of(Origin::BlankSheet, FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y)
+            }
         };
         let mut player = zip_dart_after(player, 3);
         player.draw_the_line_of(&zip_dart().steps[3]).expect("the line draws");

@@ -648,7 +648,10 @@ mod tests {
     fn a_window_too_small_shows_the_message_alone() {
         let small: Vec<_> = super::super::actions::WINDOWS
             .into_iter()
-            .filter(|window| crate::ui::room::TooSmall::of(window.size.into(), window.touch).is_some())
+            .filter(|window| {
+                let smallest = crate::ui::room::Smallest::of(Metrics::new(window.touch));
+                crate::ui::room::TooSmall::of(window.size.into(), smallest, window.touch).is_some()
+            })
             .collect();
         assert!(!small.is_empty(), "the random player plays below the smallest size");
         for window in small {
