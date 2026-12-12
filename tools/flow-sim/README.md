@@ -8,9 +8,9 @@ On 2026-12-12 the tool is saved here as it was run, not repaired. A review of it
 
 - **Holds:** two of the three measured plates of Andersen, Pesavento and Wang (2005) come out within 1 to 12 % at 128 cells per chord; a thrown bending section folds within tens of milliseconds under loads of 13 to 33 times its weight; the sheet with ends in three dimensions is not usable.
 - **Does not hold:** that the gap to the flight model's moment comes from the wake's memory (the gap is real, its cause is not identified); the kind of motion of a stiff A4 section (it changes with the grid); that a bending section sinks almost straight down (trust low).
-- **Three checks fail:** the third measured plate (1/8 thick) comes out irregular where the measurement is a steady tumble; the loads on a held section change by a factor of 2.4 between two grids; the loads on a section turned fast break an energy bound.
+- **Three checks fail:** a case the paper computed itself (an ellipse with `I*` 0.17, a steady tumble in the paper) comes out irregular on 64 cells per chord, as does the third measured plate (1/8 thick); the loads on a held section change by a factor of 2.4 between two grids; the loads on a section turned fast break an energy bound.
 
-No number of this tool is used in the flight model. The repairs are a step of [the plan](../../docs/ROADMAP.md).
+No number of this tool is used in the flight model. The experiment, its review and the repairs the review asks for: [research page 18](../../docs/research/18-flow-simulation.md). The repairs are a step of [the plan](../../docs/ROADMAP.md).
 
 ## Results
 
