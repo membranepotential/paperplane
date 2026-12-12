@@ -228,7 +228,7 @@ impl Alignments {
     /// The same pair with every point moved by `image`, for the mirror
     /// image of a construction. `None` if two points it keeps apart become
     /// one.
-    pub(crate) fn mapped(&self, image: impl Fn(PaperPoint) -> PaperPoint) -> Option<Alignments> {
+    pub fn mapped(&self, image: impl Fn(PaperPoint) -> PaperPoint) -> Option<Alignments> {
         let line = |segment: Segment| Segment::new(image(segment.ends.0), image(segment.ends.1)).ok();
         let map = |alignment: Alignment| {
             Some(match alignment {

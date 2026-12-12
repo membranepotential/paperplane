@@ -720,8 +720,11 @@ impl FoldState {
             Command::Reland { step, line } => {
                 if let Some(old) = plane.program().steps.get(step) {
                     let new = propose::with_line(old.clone(), line.spec());
-                    let steps =
-                        std::iter::once(new.clone()).chain(align::image_chosen_again(plane, step, &new)).collect();
+                    let image = match align::image_chosen_again(plane, step, &new) {
+                        align::Image::Made(image) => Some(image),
+                        align::Image::Unrelated | align::Image::Kept(_) => None,
+                    };
+                    let steps = std::iter::once(new.clone()).chain(image).collect();
                     self.change_steps(plane, &Edit::Replace { at: step, steps });
                 }
                 self.action = Action::default();

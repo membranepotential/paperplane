@@ -2,7 +2,7 @@
 
 use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ReverseWay, ShapeError, Unaligned, ViewFrom, WhyNoSpine};
 
-use super::align::{Mover, Said};
+use super::align::{Image, Mover, Said};
 use super::propose::{FlapRun, Kind, Move, NotHere, Why};
 use super::reopen::Opener;
 use super::settle::Dropped;
@@ -566,11 +566,34 @@ pub fn align_choose(lines: usize, touch: bool) -> String {
 }
 
 /// While an aligned line that no longer lands where it did is chosen again.
-pub fn align_again(lines: usize, touch: bool) -> String {
-    match (lines, touch) {
+/// `image` is what becomes of the next step with the bold line: where it
+/// is the step's mirror image and that line has none, the hint says why
+/// and what follows.
+pub fn align_again(lines: usize, touch: bool, image: &Image) -> String {
+    let choose = match (lines, touch) {
         (1, _) => format!("{} the line to take it for this step.", press(touch)),
         (_, true) => format!("{lines} lines fit: tap one to make it bold, then tap it again to take it for this step."),
         (_, false) => format!("{lines} lines fit: click the one you want for this step, or press 4 and Enter."),
+    };
+    match image {
+        Image::Kept(none) => format!(
+            "{choose} Its mirror image is not made with it: {}. The next step keeps its own line; if it no longer \
+             fits, choose it again by itself.",
+            no_image(none)
+        ),
+        Image::Unrelated | Image::Made(_) => choose,
+    }
+}
+
+/// Why a line chosen again has no mirror image, as a clause.
+fn no_image(none: &NoPartner) -> &'static str {
+    match none {
+        NoPartner::PacketNotSymmetric { .. } => "the paper is not symmetric here",
+        NoPartner::NoSuchFlaps => "no flaps on the other side match this line",
+        NoPartner::NotAMirrorImage => "no single fold makes it on the paper as this line leaves it",
+        NoPartner::NoMirrorLine => "the mirror line is no line",
+        NoPartner::Refused(_) => "the fold of this line is refused",
+        NoPartner::OnMirrorLine | NoPartner::OwnMirrorImage => "this line is its own mirror image",
     }
 }
 

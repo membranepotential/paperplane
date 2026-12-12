@@ -7,7 +7,7 @@ use paper_fold::{Packet, PaperPoint};
 use paper_geom::DVec2;
 
 use super::scene::{Table, draw_grips, draw_line};
-use crate::fold_stage::align::{self, Aligning, Hand, Next, Said};
+use crate::fold_stage::align::{self, Aligning, Hand, Image, Next, Said};
 use crate::fold_stage::gesture::{Gesture, Grip, PointerInput, Reach};
 use crate::fold_stage::hint::Said as Saying;
 use crate::fold_stage::propose::{Draft, Pick, Proposal};
@@ -69,10 +69,10 @@ pub(super) fn after(
             if let Some(index) = tapped {
                 choice.strong = index;
             }
-            match (takes, choice.again) {
-                (true, Some(again)) => {
+            match (takes, choice.again.as_ref().map(|again| again.step)) {
+                (true, Some(step)) => {
                     let line = choice.strong();
-                    (Action::Aligning(Aligning::Choosing(choice)), Some(Command::Reland { step: again.step, line }))
+                    (Action::Aligning(Aligning::Choosing(choice)), Some(Command::Reland { step, line }))
                 }
                 (true, None) => {
                     (Action::Line(Gesture::Proposed { draft: choice.strong(), pick: Pick::default() }), None)
@@ -172,7 +172,12 @@ fn draw_said(scene: &mut SceneContent, table: &Table<'_>, said: &Said, pen: Pen)
 /// What the hint line says while a line of "Align" is under way. `None`
 /// where the words at rest apply, or the reason a strong line is refused.
 pub(super) fn doing(aligning: &Aligning, proposal: Option<&Proposal>, touch: bool) -> Option<Saying> {
-    if matches!(proposal, Some(Err(_))) {
+    // A line chosen again without its mirror image says why itself: with
+    // "Mirror" on, the pair's refusal would tell the player to switch it
+    // off, which choosing again does not need.
+    let kept = matches!(aligning, Aligning::Choosing(choice)
+        if choice.again.as_ref().is_some_and(|again| matches!(again.images[choice.strong], Image::Kept(_))));
+    if matches!(proposal, Some(Err(_))) && !kept {
         return None;
     }
     let guide = |said: String| Some((said, Tone::Guide));
@@ -184,8 +189,8 @@ pub(super) fn doing(aligning: &Aligning, proposal: Option<&Proposal>, touch: boo
         Aligning::Start(_) => None,
         Aligning::Half { first, .. } => guide(text::align_half(first, touch)),
         Aligning::Refused { unfixed, .. } => Some((text::align_refused(&unfixed.why).to_owned(), Tone::Problem)),
-        Aligning::Choosing(choice) => match choice.again {
-            Some(_) => guide(text::align_again(choice.lines.len(), touch)),
+        Aligning::Choosing(choice) => match &choice.again {
+            Some(again) => guide(text::align_again(choice.lines.len(), touch, &again.images[choice.strong])),
             None => guide(text::align_choose(choice.lines.len(), touch)),
         },
     }
