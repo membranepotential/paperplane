@@ -4,8 +4,12 @@
   <meta charset="utf-8">
   <!-- No browser zoom: pinch zooms the camera instead. viewport-fit=cover
        lets the canvas reach under notches; the app keeps its controls in
-       the safe area. -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+       the safe area. interactive-widget=resizes-visual: an on-screen
+       keyboard covers the page and does not shrink the canvas, which is
+       Chrome's and Safari's way already; Firefox on Android shrank it, and
+       a name dialog on a phone would then give way to the message that the
+       screen is too small (D111). -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
   <meta name="theme-color" content="#edf1e7">
   <title>Paperplane</title>
   <link data-trunk rel="rust" href="Cargo.toml" data-bin="paperplane" data-type="main" />
