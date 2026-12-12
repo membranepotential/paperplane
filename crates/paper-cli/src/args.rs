@@ -1,22 +1,37 @@
 //! The command line, as `clap` parses it, and its translation into one
 //! [`Request`]. `clap` refuses what cannot be combined (`--program` with
-//! `--plane` or `--folds`, `--stiff` with `--bending`) and a fold count out
-//! of range; everything else becomes a field of the request.
+//! `--plane` or `--folds`, `--stiff` with `--bending`, `--export-fold` with
+//! any option of a flight) and a fold count out of range; everything else
+//! becomes a field of the request.
 //!
 //! The doc comments of [`Args`] are the text of `--help`, and the README
 //! repeats it (a test compares them).
 
 use std::path::PathBuf;
 
-use clap::{Parser, ValueEnum};
+use std::path::Path;
+
+use clap::builder::{PossibleValuesParser, TypedValueParser};
+use clap::{ArgGroup, Parser, ValueEnum};
 use paper_flight::{PaperMode, ThrowParams};
+use paper_fold::Preset;
 use paper_geom::{Angle, DVec3};
 
-use crate::request::{Fixture, Paper, PlaneSource, Request};
+use crate::request::{Destination, Fixture, FlightRequest, FoldExport, FoldSource, Paper, PlaneSource, Request};
 
-/// Throw a plane in the simulated hall and print what happened.
+/// Throw a plane in the simulated hall and print what happened, or write the
+/// crease pattern of a folded plane as a FOLD file.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(
+    version,
+    // The options of a flight, which `--export-fold` does not take.
+    group(ArgGroup::new("flight").multiple(true).args([
+        "plane", "folds", "speed", "heading", "elevation", "pitch", "bank", "yaw", "height", "max_time", "stiff",
+        "bending", "csv", "report",
+    ])),
+    // The planes that have a crease pattern.
+    group(ArgGroup::new("folded").args(["preset", "program"])),
+)]
 pub struct Args {
     /// The hand-made plane to throw.
     #[arg(long, value_enum, default_value_t = Plane::Dart)]
@@ -24,6 +39,9 @@ pub struct Args {
     /// Fold the plane from this fold program (a RON file) instead of taking a hand-made one.
     #[arg(long, conflicts_with_all = ["plane", "folds"])]
     program: Option<PathBuf>,
+    /// Take this plane that ships with the game, folded from its fold program, instead of a hand-made one.
+    #[arg(long, value_parser = preset_parser(), conflicts_with_all = ["plane", "folds"])]
+    preset: Option<Preset>,
     /// How often the leading edge of the weighted plate is folded over, 0 to 100.
     #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u32).range(0..=100), allow_negative_numbers = true)]
     folds: u32,
@@ -68,6 +86,18 @@ pub struct Args {
     /// Write the plane's handling values and the flight report to this JSON file.
     #[arg(long)]
     report: Option<PathBuf>,
+    /// Do not throw the plane. Fold the plane of --preset or --program and
+    /// write its crease pattern as a FOLD file (version 1.2) to this path, or
+    /// to standard output if the path is "-". The options of a throw are not
+    /// allowed with it.
+    #[arg(long, value_name = "PATH", requires = "folded", conflicts_with = "flight")]
+    export_fold: Option<PathBuf>,
+}
+
+/// The values of `--preset`: the names of the preset files.
+fn preset_parser() -> impl TypedValueParser<Value = Preset> {
+    PossibleValuesParser::new(Preset::ALL.map(Preset::id))
+        .map(|id| Preset::from_id(&id).expect("clap accepts only the names of presets"))
 }
 
 /// The values of `--plane`.
@@ -83,8 +113,18 @@ enum Plane {
 
 impl From<Args> for Request {
     fn from(args: Args) -> Request {
-        let plane = match (args.program, args.plane) {
-            (Some(path), _) => PlaneSource::Program(path),
+        let folded = match (args.preset, args.program) {
+            (Some(preset), _) => Some(FoldSource::Preset(preset)),
+            (None, Some(path)) => Some(FoldSource::Program(path)),
+            (None, None) => None,
+        };
+        if let Some(path) = args.export_fold {
+            let source = folded.expect("clap requires --preset or --program with --export-fold");
+            let to = if path == Path::new("-") { Destination::Stdout } else { Destination::File(path) };
+            return Request::ExportFold(FoldExport { source, to });
+        }
+        let plane = match (folded, args.plane) {
+            (Some(source), _) => PlaneSource::Folded(source),
             (None, Plane::FlatSheet) => PlaneSource::Fixture(Fixture::FlatSheet),
             (None, Plane::WeightedPlate) => PlaneSource::Fixture(Fixture::WeightedPlate { folds: args.folds }),
             (None, Plane::Dart) => PlaneSource::Fixture(Fixture::Dart),
@@ -104,7 +144,7 @@ impl From<Args> for Request {
             (false, true) => Paper::Screen(PaperMode::Bending),
             (false, false) => Paper::Screen(PaperMode::Stiff),
         };
-        Request { plane, throw, paper, max_time: args.max_time, csv: args.csv, report: args.report }
+        Request::Fly(FlightRequest { plane, throw, paper, max_time: args.max_time, csv: args.csv, report: args.report })
     }
 }
 
@@ -115,6 +155,14 @@ mod tests {
 
     fn request(arguments: &[&str]) -> Result<Request, clap::Error> {
         Args::try_parse_from([&["paper-cli"], arguments].concat()).map(Request::from)
+    }
+
+    /// The request, which must be a flight.
+    fn flight(arguments: &[&str]) -> Result<FlightRequest, clap::Error> {
+        request(arguments).map(|request| match request {
+            Request::Fly(flight) => flight,
+            Request::ExportFold(export) => panic!("{arguments:?} export {export:?}"),
+        })
     }
 
     #[test]
@@ -137,7 +185,7 @@ mod tests {
     /// most 60 s, and writes no file.
     #[test]
     fn without_options_the_dart_is_thrown_by_default() {
-        let request = request(&[]).unwrap();
+        let request = flight(&[]).unwrap();
         assert_eq!(request.plane, PlaneSource::Fixture(Fixture::Dart));
         assert_eq!(request.throw, ThrowParams::default());
         assert_eq!((request.paper, request.max_time), (Paper::Screen(PaperMode::Stiff), 60.0));
@@ -167,21 +215,21 @@ mod tests {
             "--max-time",
             "12",
         ];
-        let request = request(&options).unwrap();
+        let request = flight(&options).unwrap();
         let throw = request.throw;
         assert_eq!((throw.speed, throw.heading.degrees(), throw.elevation.degrees()), (7.5, -2.0, -10.0));
         assert_eq!((throw.pitch_offset.degrees(), throw.bank.degrees(), throw.yaw_offset.degrees()), (4.0, 3.0, -1.5));
         assert_eq!((throw.release_height, throw.spin, request.max_time), (2.5, DVec3::ZERO, 12.0));
         // A negative speed or time reaches `paper-flight`, which explains the range.
-        assert_eq!(self::request(&["--speed", "-1"]).unwrap().throw.speed, -1.0);
-        assert_eq!(self::request(&["--max-time", "-1"]).unwrap().max_time, -1.0);
+        assert_eq!(flight(&["--speed", "-1"]).unwrap().throw.speed, -1.0);
+        assert_eq!(flight(&["--max-time", "-1"]).unwrap().max_time, -1.0);
     }
 
     /// `--plane` picks a fixture; `--folds` counts only for the weighted
     /// plate and must lie in 0 to 100; `--program` names the file instead.
     #[test]
     fn the_plane_comes_from_plane_folds_or_program() {
-        let plane = |arguments: &[&str]| request(arguments).map(|request| request.plane);
+        let plane = |arguments: &[&str]| flight(arguments).map(|request| request.plane);
         assert_eq!(plane(&["--plane", "flat-sheet"]).unwrap(), PlaneSource::Fixture(Fixture::FlatSheet));
         assert_eq!(
             plane(&["--plane", "weighted-plate"]).unwrap(),
@@ -190,7 +238,7 @@ mod tests {
         let six = plane(&["--plane", "weighted-plate", "--folds", "6"]).unwrap();
         assert_eq!(six, PlaneSource::Fixture(Fixture::WeightedPlate { folds: 6 }));
         assert_eq!(plane(&["--plane", "dart", "--folds", "6"]).unwrap(), PlaneSource::Fixture(Fixture::Dart));
-        assert_eq!(plane(&["--program", "a.ron"]).unwrap(), PlaneSource::Program("a.ron".into()));
+        assert_eq!(plane(&["--program", "a.ron"]).unwrap(), PlaneSource::Folded(FoldSource::Program("a.ron".into())));
         for wrong in [&["--folds", "101"][..], &["--folds", "-1"]] {
             assert_eq!(plane(wrong).unwrap_err().kind(), clap::error::ErrorKind::ValueValidation, "{wrong:?}");
         }
@@ -204,24 +252,69 @@ mod tests {
     /// each other.
     #[test]
     fn stiff_and_bending_choose_the_paper() {
-        assert_eq!(request(&["--stiff"]).unwrap().paper, Paper::Rigid);
-        assert_eq!(request(&["--bending"]).unwrap().paper, Paper::Screen(PaperMode::Bending));
-        let both = request(&["--stiff", "--bending"]).unwrap_err();
+        assert_eq!(flight(&["--stiff"]).unwrap().paper, Paper::Rigid);
+        assert_eq!(flight(&["--bending"]).unwrap().paper, Paper::Screen(PaperMode::Bending));
+        let both = flight(&["--stiff", "--bending"]).unwrap_err();
         assert_eq!(both.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 
     /// `--csv` and `--report` name the files to write.
     #[test]
     fn csv_and_report_name_the_files() {
-        let request = request(&["--csv", "out/flight.csv", "--report", "flight.json"]).unwrap();
+        let request = flight(&["--csv", "out/flight.csv", "--report", "flight.json"]).unwrap();
         assert_eq!(request.csv, Some(PathBuf::from("out/flight.csv")));
         assert_eq!(request.report, Some(PathBuf::from("flight.json")));
+    }
+
+    /// `--preset` names a plane that ships with the game, as a plane to throw.
+    #[test]
+    fn a_preset_is_a_plane_to_throw() {
+        let plane = flight(&["--preset", "the_basic"]).unwrap().plane;
+        assert_eq!(plane, PlaneSource::Folded(FoldSource::Preset(Preset::TheBasic)));
+        assert_eq!(flight(&["--preset", "boat"]).unwrap_err().kind(), clap::error::ErrorKind::InvalidValue);
+        for both in
+            [&["--preset", "the_basic", "--program", "a.ron"][..], &["--preset", "the_basic", "--plane", "dart"]]
+        {
+            assert_eq!(flight(both).unwrap_err().kind(), clap::error::ErrorKind::ArgumentConflict, "{both:?}");
+        }
+    }
+
+    /// `--export-fold` makes the request an export of a preset or a program
+    /// file, to a file or, with "-", to standard output.
+    #[test]
+    fn export_fold_asks_for_the_crease_pattern_of_a_folded_plane() {
+        let export = |arguments: &[&str]| match request(arguments).unwrap() {
+            Request::ExportFold(export) => export,
+            Request::Fly(flight) => panic!("{arguments:?} fly {flight:?}"),
+        };
+        let preset = FoldSource::Preset(Preset::ClassicDart);
+        let to_file = export(&["--preset", "classic_dart", "--export-fold", "dart.fold"]);
+        assert_eq!(to_file, FoldExport { source: preset.clone(), to: Destination::File("dart.fold".into()) });
+        let to_stdout = export(&["--program", "a.ron", "--export-fold", "-"]);
+        assert_eq!(to_stdout, FoldExport { source: FoldSource::Program("a.ron".into()), to: Destination::Stdout });
+    }
+
+    /// A fixture has no crease pattern, and the options of a throw mean
+    /// nothing to an export: `clap` refuses both.
+    #[test]
+    fn export_fold_refuses_fixtures_and_the_options_of_a_throw() {
+        let refused = |arguments: &[&str]| request(arguments).unwrap_err().kind();
+        let (conflict, missing) =
+            (clap::error::ErrorKind::ArgumentConflict, clap::error::ErrorKind::MissingRequiredArgument);
+        assert_eq!(refused(&["--export-fold", "x.fold"]), missing);
+        assert_eq!(refused(&["--plane", "dart", "--export-fold", "x.fold"]), conflict);
+        for throw_only in
+            [&["--speed", "3"][..], &["--stiff"], &["--max-time", "1"], &["--csv", "a.csv"], &["--report", "r.json"]]
+        {
+            let arguments = [&["--preset", "the_basic", "--export-fold", "x.fold"][..], throw_only].concat();
+            assert_eq!(refused(&arguments), conflict, "{arguments:?}");
+        }
     }
 
     /// `--help` and `--version` stop parsing with the text to print.
     #[test]
     fn help_and_version_print_and_stop() {
-        assert_eq!(request(&["--help"]).unwrap_err().kind(), clap::error::ErrorKind::DisplayHelp);
-        assert_eq!(request(&["-V"]).unwrap_err().kind(), clap::error::ErrorKind::DisplayVersion);
+        assert_eq!(flight(&["--help"]).unwrap_err().kind(), clap::error::ErrorKind::DisplayHelp);
+        assert_eq!(flight(&["-V"]).unwrap_err().kind(), clap::error::ErrorKind::DisplayVersion);
     }
 }

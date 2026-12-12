@@ -105,6 +105,11 @@ pub fn report_written(path: &Path) -> String {
     format!("report:    written to {}", path.display())
 }
 
+/// The line that says the FOLD file of `--export-fold` was written.
+pub fn fold_written(path: &Path) -> String {
+    format!("crease pattern: written to {}", path.display())
+}
+
 /// The member of the stiffness check that carried the load.
 fn member(member: Member) -> String {
     match member {

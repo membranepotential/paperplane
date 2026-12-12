@@ -1,5 +1,6 @@
 //! `paper-cli`: throws a fixture plane or a folded one without graphics and
-//! reports the flight.
+//! reports the flight, or writes the crease pattern of a folded plane as a
+//! FOLD file.
 //!
 //! The command line becomes one [`Request`] ([`args`]); [`flight`] gets the
 //! plane and flies it; [`words`] makes the lines of text and [`files`] the
@@ -13,13 +14,15 @@ mod flight;
 mod request;
 mod words;
 
+use std::fs;
+use std::io::{self, Write};
 use std::process::ExitCode;
 
 use clap::Parser;
 use paper_flight::FlightModel;
 
 use crate::error::Error;
-use crate::request::Request;
+use crate::request::{Destination, FlightRequest, FoldExport, Request};
 
 fn main() -> ExitCode {
     match run(&args::Args::parse().into()) {
@@ -33,6 +36,27 @@ fn main() -> ExitCode {
 
 /// Does what `request` asks and prints each result as soon as it is known.
 fn run(request: &Request) -> Result<(), Error> {
+    match request {
+        Request::Fly(request) => fly(request),
+        Request::ExportFold(export) => export_fold(export),
+    }
+}
+
+/// Folds the plane and writes its crease pattern to the destination.
+fn export_fold(export: &FoldExport) -> Result<(), Error> {
+    let text = flight::crease_pattern(&export.source)?;
+    match &export.to {
+        Destination::Stdout => io::stdout().write_all(text.as_bytes()).map_err(Error::Stdout),
+        Destination::File(path) => {
+            fs::write(path, text).map_err(|error| Error::Write { path: path.clone(), error })?;
+            println!("{}", words::fold_written(path));
+            Ok(())
+        }
+    }
+}
+
+/// Throws the plane and prints the flight.
+fn fly(request: &FlightRequest) -> Result<(), Error> {
     let geometry = flight::geometry(&request.plane)?;
     let model = FlightModel::new(&geometry).map_err(Error::Model)?;
     println!("{}", words::plane(&request.plane.name(), &model));
@@ -160,10 +184,11 @@ mod tests {
 
     #[test]
     fn a_fold_program_is_folded_and_thrown() {
-        let request = request(&["--program", &preset("classic_dart"), "--max-time", "0.01"]);
-        assert_eq!(request.plane.name(), "classic_dart");
-        assert!(flight::geometry(&request.plane).unwrap().panels().len() > 3);
-        assert_eq!(run(&request).map_err(|error| error.to_string()), Ok(()));
+        let arguments = ["--program", &preset("classic_dart"), "--max-time", "0.01"];
+        let Request::Fly(flight_request) = request(&arguments) else { panic!("a flight is asked for") };
+        assert_eq!(flight_request.plane.name(), "classic_dart");
+        assert!(flight::geometry(&flight_request.plane).unwrap().panels().len() > 3);
+        assert_eq!(run_with(&arguments), Ok(()));
     }
 
     #[test]

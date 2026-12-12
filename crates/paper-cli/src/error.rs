@@ -17,8 +17,10 @@ pub enum Error {
     Model(ModelError),
     /// The throw or the flight time is out of range.
     Flight(SimulationError),
-    /// A file of `--csv` or `--report` cannot be written.
+    /// A file of `--csv`, `--report` or `--export-fold` cannot be written.
     Write { path: PathBuf, error: io::Error },
+    /// The FOLD file of `--export-fold -` cannot be written to standard output.
+    Stdout(io::Error),
 }
 
 /// What went wrong with a fold program, in the order the tool reads it.
@@ -37,6 +39,7 @@ impl fmt::Display for Error {
             Error::Model(error) => write!(f, "{error}"),
             Error::Flight(error) => write!(f, "{error}"),
             Error::Write { path, error } => write!(f, "cannot write {}: {error}", path.display()),
+            Error::Stdout(error) => write!(f, "cannot write to standard output: {error}"),
         }
     }
 }

@@ -1,4 +1,4 @@
-//! The work of the tool: get the plane of a [`Request`], then fly it in the
+//! The work of the tool: get the plane of a [`FlightRequest`], then fly it in the
 //! default hall and air of `paper-flight` with the paper the request asks
 //! for. No printing here; `main` prints the results.
 //!
@@ -10,6 +10,7 @@
 //! session log reproduces the result card.
 
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 
 use paper_flight::flex::{FlexError, FlexModel, Layers};
@@ -17,11 +18,11 @@ use paper_flight::structure::{StiffnessError, StiffnessParams, Structure};
 use paper_flight::{
     AeroParams, Environment, FlightModel, FlightReport, Handling, Plane, Trajectory, simulate, simulate_paper,
 };
-use paper_fold::{PlaneGeometry, fixtures, fold, parse_program, shape};
+use paper_fold::{FoldProgram, Packet, PlaneGeometry, fixtures, fold, parse_program, shape};
 use paper_geom::Angle;
 
 use crate::error::{Error, ProgramProblem};
-use crate::request::{Fixture, Paper, PlaneSource, Request};
+use crate::request::{Fixture, FlightRequest, FoldSource, Paper, PlaneSource};
 
 /// A flown plane: what happened, and what its shape says about it.
 #[derive(Debug)]
@@ -48,25 +49,56 @@ pub enum Unbendable {
     Model(FlexError),
 }
 
-/// The plane that `source` names: a fixture, or folded and shaped from the
-/// program file.
+/// The plane that `source` names: a fixture, or folded and shaped from a
+/// fold program.
 pub fn geometry(source: &PlaneSource) -> Result<PlaneGeometry, Error> {
-    let path = match source {
+    let source = match source {
         PlaneSource::Fixture(Fixture::FlatSheet) => return Ok(fixtures::flat_sheet()),
         PlaneSource::Fixture(Fixture::WeightedPlate { folds }) => return Ok(fixtures::weighted_plate(*folds)),
         PlaneSource::Fixture(Fixture::Dart) => return Ok(fixtures::dart()),
-        PlaneSource::Program(path) => path,
+        PlaneSource::Folded(source) => source,
     };
-    let refused = |problem| Error::Program { path: path.clone(), problem: Box::new(problem) };
-    let text = fs::read_to_string(path).map_err(|e| refused(ProgramProblem::Read(e)))?;
-    let program = parse_program(&text).map_err(|e| refused(ProgramProblem::Parse(e)))?;
-    let packet = fold(&program).map_err(|e| refused(ProgramProblem::Fold(e)))?;
-    shape(&packet, &program.shape).map_err(|e| refused(ProgramProblem::Shape(e)))
+    let (program, packet) = folded(source)?;
+    match source {
+        FoldSource::Program(path) => {
+            shape(&packet, &program.shape).map_err(|e| refused(path, ProgramProblem::Shape(e)))
+        }
+        // A test of `paper-fold` shapes every preset.
+        FoldSource::Preset(_) => Ok(shape(&packet, &program.shape).expect("a preset has a shape")),
+    }
+}
+
+/// The crease pattern of the folded plane as the text of a FOLD file,
+/// exactly as `paper-fold` writes it.
+pub fn crease_pattern(source: &FoldSource) -> Result<String, Error> {
+    folded(source).map(|(_, packet)| packet.to_fold_json())
+}
+
+/// The fold program of `source` and the packet it folds.
+fn folded(source: &FoldSource) -> Result<(FoldProgram, Packet), Error> {
+    let (program, path) = match source {
+        FoldSource::Preset(preset) => {
+            // A test of `paper-fold` folds every preset.
+            let program = preset.program();
+            let packet = fold(&program).expect("a preset folds");
+            return Ok((program, packet));
+        }
+        FoldSource::Program(path) => {
+            let text = fs::read_to_string(path).map_err(|e| refused(path, ProgramProblem::Read(e)))?;
+            (parse_program(&text).map_err(|e| refused(path, ProgramProblem::Parse(e)))?, path)
+        }
+    };
+    let packet = fold(&program).map_err(|e| refused(path, ProgramProblem::Fold(e)))?;
+    Ok((program, packet))
+}
+
+fn refused(path: &Path, problem: ProgramProblem) -> Error {
+    Error::Program { path: path.to_owned(), problem: Box::new(problem) }
 }
 
 /// Throws the plane of `geometry`, whose flight model is `model`, as
 /// `request` says.
-pub fn fly(geometry: &PlaneGeometry, model: FlightModel, request: &Request) -> Result<Flight, Error> {
+pub fn fly(geometry: &PlaneGeometry, model: FlightModel, request: &FlightRequest) -> Result<Flight, Error> {
     let (environment, params) = (Environment::default(), AeroParams::default());
     let (throw, max_time) = (request.throw, request.max_time);
     let handling = model.handling(&environment, &params);
@@ -95,7 +127,7 @@ fn bending_model(geometry: &PlaneGeometry, model: &FlightModel) -> Result<FlexMo
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     use paper_flight::{Ending, Obstacle, PaperMode, Simulation, ThrowParams};
 
@@ -107,9 +139,9 @@ mod tests {
 
     /// A throw of a preset, 10° upward with the nose 5° above the path, as
     /// review R13 threw them.
-    fn request(name: &str, speed: f64, paper: PaperMode) -> Request {
-        Request {
-            plane: PlaneSource::Program(presets().join(format!("{name}.ron"))),
+    fn request(name: &str, speed: f64, paper: PaperMode) -> FlightRequest {
+        FlightRequest {
+            plane: PlaneSource::Folded(FoldSource::Program(presets().join(format!("{name}.ron")))),
             throw: ThrowParams { speed, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() },
             paper: Paper::Screen(paper),
             max_time: 60.0,
@@ -120,7 +152,7 @@ mod tests {
 
     /// The tool's flight of `request`, and the bending model the throw
     /// screen builds for its plane, made here from `paper-flight` alone.
-    fn flown(request: &Request) -> (Flight, Arc<FlexModel>) {
+    fn flown(request: &FlightRequest) -> (Flight, Arc<FlexModel>) {
         let plane = geometry(&request.plane).unwrap();
         let model = FlightModel::new(&plane).unwrap();
         let flight = fly(&plane, model.clone(), request).unwrap();

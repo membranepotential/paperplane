@@ -8,6 +8,8 @@ use paper_flight::structure::{StiffnessParams, Structure};
 use paper_flight::{AeroParams, Environment, FlightModel, Handling, ModelError};
 use paper_fold::PlaneGeometry;
 
+#[cfg(test)]
+use super::bending::Arrival;
 use super::bending::{Bendable, Job, READY_AFTER, RUNS_BESIDE, Readiness, Unbendable};
 use super::fold_search::{FOLD_SEARCH_STEPS_PER_FRAME, FoldCase, FoldSpeeds};
 use super::{BUILDS, Builds, builds};
@@ -40,6 +42,20 @@ pub struct Airframe {
     pub(super) stiffness: Stiffness,
     pub(super) bendable: Bendable,
     pub(super) fold_speeds: FoldSpeeds,
+    /// The frame that took the bending model, once one has.
+    #[cfg(test)]
+    pub(super) bending_taken: Option<BendingTaken>,
+}
+
+/// The frame that took the bending model (D77): after how many seconds of
+/// frames, and whether it found the work finished or waited for it. Only
+/// [`Airframe::prepare_bending`] takes the model, so at most one frame
+/// waits for it.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BendingTaken {
+    pub after: f64,
+    pub arrival: Arrival,
 }
 
 /// Two airframes are equal if they are of the same plane: everything else
@@ -64,6 +80,8 @@ impl Airframe {
             stiffness: Stiffness::Unknown,
             bendable: Bendable::Unasked,
             fold_speeds: FoldSpeeds::default(),
+            #[cfg(test)]
+            bending_taken: None,
         })
     }
 
@@ -205,7 +223,13 @@ impl Airframe {
             Bendable::Preparing { job, waited } => {
                 *waited += dt;
                 if *waited >= READY_AFTER {
+                    #[cfg(test)]
+                    let taken = BendingTaken { after: *waited, arrival: job.arrival() };
                     self.bendable = Bendable::Known(job.take().map_err(Unbendable::Model));
+                    #[cfg(test)]
+                    {
+                        self.bending_taken = Some(taken);
+                    }
                 }
             }
             Bendable::Known(_) => {}
@@ -256,6 +280,12 @@ impl Airframe {
         }
     }
 
+    /// The frame that took the bending model, once one has.
+    #[cfg(test)]
+    pub fn bending_taken(&self) -> Option<BendingTaken> {
+        self.bending_taken
+    }
+
     /// Lets the work on the bending model finish, waiting for its thread,
     /// without taking the model: the screen takes it at [`READY_AFTER`]
     /// as ever, from a work that is done in time.
@@ -269,14 +299,13 @@ impl Airframe {
         }
     }
 
-    /// Makes the plane one whose bending model arrives late: its work does
-    /// not begin before the test opens the returned gate.
+    /// Makes the plane one whose bending model arrives late: its work
+    /// begins only when the frame that takes the model waits for it.
     #[cfg(all(test, not(target_arch = "wasm32")))]
-    pub fn bend_late(&mut self) -> super::bending::Gate {
+    pub fn bend_late(&mut self) {
         let structure = self.structure().expect("a plane whose stiffness can be worked out");
-        let (job, gate) = Job::held(&self.geometry, structure);
+        let job = Job::held(&self.geometry, structure);
         self.bendable = Bendable::Preparing { job, waited: 0.0 };
-        gate
     }
 
     /// What is still to work out before a throw flies without a wait, if

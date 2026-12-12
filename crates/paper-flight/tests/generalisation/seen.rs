@@ -151,6 +151,59 @@ const KNOWN: &[Known] = &[
         Verdict::Hit,
         "flight page, D28: the yaw stiffness `C_nβ`: +0.155 against +0.087",
     ),
+    // Added on 2026-12-12 after the corpus flew, from review R29: the
+    // kinds that the corpus uses and the entries above did not prove. The
+    // flying program did not change for them. "paper-cli" means the
+    // number of `paper-cli --program <preset> --report`, read before the
+    // entry was run here.
+    known(
+        Preset::TheBasic,
+        compared(Quantity::TrimAngle, Relation::NotLess, Preset::ClassicDart),
+        Verdict::Hit,
+        "flight page, table of the presets: 13.2° against 5.0°",
+    ),
+    known(
+        Preset::ClassicDart,
+        compared(Quantity::TrimAngle, Relation::NotLess, Preset::TheBasic),
+        Verdict::Miss,
+        "flight page, table of the presets: 5.0° against 13.2°",
+    ),
+    known(
+        Preset::Suzanne,
+        compared(Quantity::StallSpeed, Relation::More, Preset::ClassicDart),
+        Verdict::Hit,
+        "paper-cli: 2.46 against 1.94 m/s",
+    ),
+    known(
+        Preset::ClassicDart,
+        compared(Quantity::StallSpeed, Relation::More, Preset::Suzanne),
+        Verdict::Miss,
+        "paper-cli: 1.94 against 2.46 m/s",
+    ),
+    known(
+        Preset::ClassicDart,
+        compared(Quantity::SideslipStiffness, Relation::More, Preset::NakamuraLock),
+        Verdict::Hit,
+        "paper-cli: 2.17e-4 against 1.10e-4 m³",
+    ),
+    known(
+        Preset::ClassicDart,
+        compared(Quantity::SideslipStiffness, Relation::Less, Preset::NakamuraLock),
+        Verdict::Miss,
+        "paper-cli: 2.17e-4 against 1.10e-4 m³",
+    ),
+    known(
+        Preset::ClassicDart,
+        compared(Quantity::GlideSpeed, Relation::Ratio { from: 1.0, to: 1.1 }, Preset::Suzanne),
+        Verdict::Miss,
+        "flight page, table of the presets: 7.0 against 7.2 m/s, a ratio below 1",
+    ),
+    known(
+        Preset::ClassicDart,
+        Claim::TakesSpeeds { from: 4.0, to: 6.0 },
+        Verdict::Miss,
+        "flight page, table of the presets: it takes 6.0 to 8.7 m/s, so not 4 to 6",
+    ),
 ];
 
 #[test]

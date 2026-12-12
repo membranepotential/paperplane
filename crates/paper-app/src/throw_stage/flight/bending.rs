@@ -79,8 +79,32 @@ pub(super) enum Work {
     /// Running on a thread of its own. `None` once joined, for the moment
     /// [`Job::poll`] holds the result.
     #[cfg(not(target_arch = "wasm32"))]
-    Running(Option<std::thread::JoinHandle<Result<FlexModel, FlexError>>>),
+    Running(Option<Worker>),
+    /// Held on a thread that begins only when a frame waits for it (see
+    /// [`Job::held`]): a model that is late for certain.
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    Held {
+        gate: std::sync::mpsc::Sender<()>,
+        worker: Option<Worker>,
+    },
     Done(Result<Arc<FlexModel>, FlexError>),
+}
+
+/// The thread that works a bending model out.
+#[cfg(not(target_arch = "wasm32"))]
+type Worker = std::thread::JoinHandle<Result<FlexModel, FlexError>>;
+
+/// Whether the frame that took a bending model found its work finished or
+/// had to wait for it (D77). Only tests ask: the frame takes the model the
+/// same way in both cases.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrival {
+    /// The work was done: the frame took its result at once.
+    Finished,
+    /// The work still ran, or in the browser had not begun: the frame
+    /// waited for it.
+    Waited,
 }
 
 impl std::fmt::Debug for Job {
@@ -90,6 +114,8 @@ impl std::fmt::Debug for Job {
             Work::Queued { .. } => "Job::Queued",
             #[cfg(not(target_arch = "wasm32"))]
             Work::Running(_) => "Job::Running",
+            #[cfg(all(test, not(target_arch = "wasm32")))]
+            Work::Held { .. } => "Job::Held",
             Work::Done(Ok(_)) => "Job::Done(Ok)",
             Work::Done(Err(_)) => "Job::Done(Err)",
         })
@@ -125,44 +151,59 @@ impl Job {
             Work::Done(result) => return result.clone(),
             Work::Queued { plane, structure } => bending_model(plane, Structure::clone(structure)),
             #[cfg(not(target_arch = "wasm32"))]
-            Work::Running(handle) => match handle.take().map(std::thread::JoinHandle::join) {
-                Some(Ok(result)) => result,
-                Some(Err(panic)) => std::panic::resume_unwind(panic),
-                None => unreachable!("a job is joined only here, and then holds its result"),
-            },
+            Work::Running(worker) => join(worker),
+            #[cfg(all(test, not(target_arch = "wasm32")))]
+            Work::Held { gate, worker } => {
+                // The frame waits from here on, so the work may begin. The
+                // thread is gone only if it panicked, which its join reports.
+                let _ = gate.send(());
+                join(worker)
+            }
         }
         .map(Arc::new);
         *work = Work::Done(result.clone());
         result
     }
 
+    /// Whether [`Job::take`] would find the work finished now, or wait.
+    #[cfg(test)]
+    pub(super) fn arrival(&self) -> Arrival {
+        match &*self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+            Work::Done(_) => Arrival::Finished,
+            #[cfg(not(target_arch = "wasm32"))]
+            Work::Running(Some(worker)) if worker.is_finished() => Arrival::Finished,
+            #[cfg(not(target_arch = "wasm32"))]
+            Work::Running(_) => Arrival::Waited,
+            #[cfg(not(target_arch = "wasm32"))]
+            Work::Held { .. } => Arrival::Waited,
+            Work::Queued { .. } => Arrival::Waited,
+        }
+    }
+
     /// Starts the work on the bending model of `plane` on a thread that
-    /// does not begin before the test opens the returned [`Gate`]: a model
-    /// that arrives as late as the test wants.
+    /// begins only when [`Job::take`] waits for it: a model that is late
+    /// whatever the load of the machine, with no clock involved.
     #[cfg(all(test, not(target_arch = "wasm32")))]
-    pub(super) fn held(plane: &Arc<PlaneGeometry>, structure: Arc<Structure>) -> (Job, Gate) {
-        let (open, opened) = std::sync::mpsc::channel::<()>();
+    pub(super) fn held(plane: &Arc<PlaneGeometry>, structure: Arc<Structure>) -> Job {
+        let (gate, opened) = std::sync::mpsc::channel::<()>();
         let (plane, structure) = (Arc::clone(plane), Structure::clone(&structure));
-        let handle = std::thread::spawn(move || {
+        let worker = std::thread::spawn(move || {
             // A gate dropped unopened lets the work go on too.
             let _ = opened.recv();
             bending_model(&plane, structure)
         });
-        (Job(Arc::new(Mutex::new(Work::Running(Some(handle))))), Gate(open))
+        Job(Arc::new(Mutex::new(Work::Held { gate, worker: Some(worker) })))
     }
 }
 
-/// What holds back the work of [`Job::held`] until a test opens it.
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[derive(Debug)]
-pub struct Gate(std::sync::mpsc::Sender<()>);
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-impl Gate {
-    /// Lets the work begin.
-    pub fn open(self) {
-        // The thread is gone only if it panicked, which its join reports.
-        let _ = self.0.send(());
+/// Waits for `worker` and gives its result. A panic of the work is the
+/// program's own and goes on here.
+#[cfg(not(target_arch = "wasm32"))]
+fn join(worker: &mut Option<Worker>) -> Result<FlexModel, FlexError> {
+    match worker.take().map(std::thread::JoinHandle::join) {
+        Some(Ok(result)) => result,
+        Some(Err(panic)) => std::panic::resume_unwind(panic),
+        None => unreachable!("a job is joined only in `Job::take`, and then holds its result"),
     }
 }
 
