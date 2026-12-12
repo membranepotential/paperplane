@@ -555,8 +555,14 @@ mod tests {
     fn a_point_and_a_line_clicked_give_the_line_through_the_point_square_to_it() {
         let packet = Packet::unfolded(Paper::A4_80).expect("A4 is valid");
         let picks = Picks::of(&packet, Ticks::Off, ViewFrom::Above);
-        let reach =
-            Reach { picks: &picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0, free_hand: false };
+        let reach = Reach {
+            picks: &picks,
+            to_screen: &to_screen,
+            on_packet: &on_packet,
+            within: 12.0,
+            free_hand: false,
+            layer: None,
+        };
         let corner = screen(0.0, H);
         let Next::Aligning(half) = act(Aligning::default(), corner, corner, &reach, &packet) else { panic!("half") };
         assert!(matches!(half.first(), Some(Said::Through(_))), "{half:?}");
@@ -580,8 +586,14 @@ mod tests {
     fn a_point_dragged_onto_a_parallel_line_beside_a_line_onto_itself_is_refused() {
         let packet = Packet::unfolded(Paper::A4_80).expect("A4 is valid");
         let picks = Picks::of(&packet, Ticks::Off, ViewFrom::Above);
-        let reach =
-            Reach { picks: &picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0, free_hand: false };
+        let reach = Reach {
+            picks: &picks,
+            to_screen: &to_screen,
+            on_packet: &on_packet,
+            within: 12.0,
+            free_hand: false,
+            layer: None,
+        };
         let left = screen(0.0, H / 3.0);
         let Next::Aligning(half) = act(Aligning::default(), left, left, &reach, &packet) else { panic!("half") };
         assert!(matches!(half.first(), Some(Said::Square(_))), "{half:?}");

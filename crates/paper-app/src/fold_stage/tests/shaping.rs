@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use egui::Key;
-use paper_fold::{FoldProgram, Preset, build};
+use paper_fold::{FlapChoice, FoldProgram, Preset, build};
 use paper_geom::{DVec2, DVec3};
 
 use super::folding::{H, HALF, W, fold_the_dart};
@@ -236,14 +236,13 @@ fn the_mirror_line_shows_on_the_plane_while_a_bend_line_is_laid() {
     assert_eq!(mirror_line(&player), 0.0, "with Mirror off it goes");
 }
 
-/// Review R34, point 6: with "Mirror" off a bend line crosses both wings
-/// of the packet, and a bend takes one of them. The green line shows only
-/// on the wing that bends, and the hint line says that only the paper with
-/// the green line bends. The first offer is the upper wing of the packet,
-/// whichever wing the player pointed at; "Flaps" offers the lower wing
-/// alone too.
+/// With "Mirror" off a bend line crosses both wings of the packet, and a
+/// bend takes one of them (D114): first the wing the player marked the
+/// line on, `Only([0])` for the left wing, the upper one in the packet,
+/// and `Only([1])` for the right. The green line shows only on the wing
+/// that bends, and "Flaps" offers the other wing.
 #[test]
-fn with_mirror_off_the_bend_line_shows_only_on_the_wing_that_bends() {
+fn with_mirror_off_the_wing_the_line_is_marked_on_bends() {
     let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
     let mut unbent = player.program().clone();
     unbent.shape.bends.clear();
@@ -262,20 +261,27 @@ fn with_mirror_off_the_bend_line_shows_only_on_the_wing_that_bends() {
         };
         (near(left) > 0, near(right) > 0)
     };
-    let only_green = |player: &Player| player.hint_line().iter().any(|line| line == text::bend_waiting(1, true));
-    for (first, second) in [((0.04, 0.0), (0.0, 0.015)), ((W - 0.04, 0.0), (W, 0.015))] {
+    // The entries of "Flaps": the upper wing, then the lower one.
+    let left_wing = ((0.04, 0.0), (0.0, 0.015), (true, false), FlapChoice::Only(vec![0]), "flap-choice-1");
+    let right_wing = ((W - 0.04, 0.0), (W, 0.015), (false, true), FlapChoice::Only(vec![1]), "flap-choice-0");
+    for (first, second, shows, flaps, other) in [left_wing, right_wing] {
         player.push("bend-add");
         player.app.advance(0.5);
         player.click_at(player.at(first.0, first.1));
         player.click_at(player.at(second.0, second.1));
         assert!(player.can_press("bend-commit"), "the line bends: {:?}", player.hint_line());
-        assert_eq!(wings(&player), (true, false), "the upper wing, the left one, bends first");
-        assert!(only_green(&player), "the line crosses the other wing too: {:?}", player.hint_line());
+        assert_eq!(wings(&player), shows, "the green line lies on the wing pointed at");
         player.push("fold-flaps");
-        player.push("flap-choice-1");
-        assert_eq!(wings(&player), (false, true), "\"Flaps\" bends the lower wing alone");
-        assert!(only_green(&player), "{:?}", player.hint_line());
+        player.push(other);
+        assert_eq!(wings(&player), (!shows.0, !shows.1), "\"Flaps\" offers the other wing");
         player.key(Key::Escape);
+        player.push("bend-add");
+        player.app.advance(0.5);
+        player.click_at(player.at(first.0, first.1));
+        player.click_at(player.at(second.0, second.1));
+        player.push("bend-commit");
+        assert_eq!(player.program().shape.bends.last().map(|bend| bend.flaps.clone()), Some(flaps));
+        player.push("undo");
     }
 }
 

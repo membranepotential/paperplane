@@ -15,8 +15,9 @@ use std::sync::Arc;
 
 use egui::{Pos2, Ui};
 use paper_fold::{
-    Bend, BuildError, Direction, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner,
-    Orientation, Packet, PlaneGeometry, Shape, ShapeError, Up, ViewFrom, flaps, partner_bend, resolve_line, shape,
+    Bend, BuildError, Direction, Flap, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner,
+    Orientation, Packet, PaperPoint, PlaneGeometry, Shape, ShapeError, Up, ViewFrom, flaps, partner_bend, resolve_line,
+    shape,
 };
 use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Line2};
 use paper_render::Pose;
@@ -245,7 +246,8 @@ pub fn propose_bend(
         .map(|line| line.line)
         .map_err(|error| Box::new(BendRefusal { why: BendWhy::Line(error), line: None }))?;
     let refused = |why: BendWhy| Box::new(BendRefusal { why, line: Some(line) });
-    let total = flaps(packet, &spec).map_err(|error| refused(BendWhy::Line(error)))?.len().max(1);
+    let all = flaps(packet, &spec).map_err(|error| refused(BendWhy::Line(error)))?;
+    let total = all.len().max(1);
     let attempt = |run: FlapRun| -> Attempt {
         let flaps = run.choice(total);
         let bend = Bend { line: spec, direction: Direction::Valley, angle: NEW_BEND, flaps };
@@ -268,16 +270,23 @@ pub fn propose_bend(
     };
     // With "Mirror" on a bend takes flaps from the top, as a valley fold
     // does, and its mirror image the same on the other side. With it off
-    // every run is tried, so that "Flaps" also offers a lower wing alone
-    // (R34); the first offer still counts from the top.
-    let runs = if mirror.is_some() { (1..=total).map(FlapRun::top).collect() } else { every_run(total) };
+    // every run is tried, and the first offer is the fewest flaps that
+    // hold the layer the player marked the line on (D114).
+    let (runs, pointed) = match (mirror, draft) {
+        (None, Draft::Through { from, to }) => (every_run(total), pointed_flaps(packet, &all, [from.point, to.point])),
+        _ => ((1..=total).map(FlapRun::top).collect(), Vec::new()),
+    };
     let mut tried: Vec<(FlapRun, Attempt)> = runs.into_iter().map(|run| (run, attempt(run))).collect();
     let legal: Vec<FlapRun> = tried.iter().filter(|(_, bends)| bends.is_ok()).map(|(run, _)| *run).collect();
     let in_half = mirror.is_some_and(|mirror| halves_lie_on_each_other(packet, &mirror));
     let paired =
         || tried.iter().filter(|(_, made)| made.as_ref().is_ok_and(|(bends, _)| bends.len() == 2)).map(|(run, _)| *run);
+    let holds = |run: &FlapRun| {
+        !pointed.is_empty() && pointed.iter().all(|flap| (run.first..run.first + run.count).contains(flap))
+    };
+    let at_the_pointer = legal.iter().copied().filter(holds).min_by_key(|run| run.count);
     let from_the_top = legal.iter().copied().filter(|run| run.first == 0).max();
-    let suggested = paired().max().filter(|_| in_half).or(from_the_top).or(legal.first().copied());
+    let suggested = paired().max().filter(|_| in_half).or(at_the_pointer).or(from_the_top).or(legal.first().copied());
     let chosen = match pick {
         FlapPick::Run(run) if legal.contains(&run) => run,
         _ => suggested.unwrap_or(FlapRun::top(total)),
@@ -286,6 +295,24 @@ pub fn propose_bend(
     let (_, made) = tried.swap_remove(at);
     let (bends, shaped) = made.map_err(refused)?;
     Ok(BendOffer { bends, line, shaped: Arc::new(shaped), flaps: Flaps { chosen, total }, legal })
+}
+
+/// The positions in `flaps` of the flaps that hold the points of the
+/// sheet `ends`: each is in the region of one facet, which the facet's
+/// placing maps into its outline on the packet.
+fn pointed_flaps(packet: &Packet, flaps: &[Flap], ends: [PaperPoint; 2]) -> Vec<usize> {
+    let facets = packet.facets();
+    let holds = |facet: usize, end: PaperPoint| {
+        let facet = &facets[facet];
+        facet.packet_outline().contains(facet.placement.apply(end.0))
+    };
+    let mut pointed: Vec<usize> = ends
+        .into_iter()
+        .filter_map(|end| flaps.iter().position(|flap| flap.facets.iter().any(|&facet| holds(facet, end))))
+        .collect();
+    pointed.sort_unstable();
+    pointed.dedup();
+    pointed
 }
 
 /// The place a refused shape names, on the paper.
@@ -614,12 +641,14 @@ fn bending(
     let aim = Aim::new(paper.map_or(&[][..], |paper| paper.panels()), SHAPE_SPOT, packet, frame.view, at);
     let to_window = |at: DVec2| aim.to_window(at);
     let on_packet = |at: Pos2| aim.on_packet(at);
+    let layer = |at: DVec2, pointer: Pos2| aim.layer(at, pointer);
     let reach = Reach {
         picks: &picks,
         to_screen: &to_window,
         on_packet: &on_packet,
         within: metrics.snap_distance,
         free_hand: false,
+        layer: Some(&layer),
     };
 
     let mut pointer = Pointer::Camera;
@@ -1028,7 +1057,7 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> FromPanels {
 
 #[cfg(test)]
 mod tests {
-    use paper_fold::{PaperPoint, Preset, build, fold};
+    use paper_fold::{Preset, build, fold};
 
     use super::*;
     use crate::fold_stage::pick::Picks;

@@ -167,8 +167,14 @@ fn draw(
     let to_window = |at: DVec2| table.to_window(frame.view, at);
     let on_packet = |at: Pos2| table.bench.pick(&frame.view.ray(at));
     let free_hand = ui.input(|input| input.modifiers.alt);
-    let reach =
-        Reach { picks: &picks, to_screen: &to_window, on_packet: &on_packet, within: metrics.snap_distance, free_hand };
+    let reach = Reach {
+        picks: &picks,
+        to_screen: &to_window,
+        on_packet: &on_packet,
+        within: metrics.snap_distance,
+        free_hand,
+        layer: None,
+    };
 
     // Behind the question the view does not turn. egui's modal layer takes
     // the pointer only some frames after it opens (see `Core::covered`).
