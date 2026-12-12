@@ -3,6 +3,8 @@
 //! grows again. The fold screen's own states are checked in
 //! `fold_stage::tests::room`, the rename dialog in `saving_tests`.
 
+use std::time::Duration;
+
 use egui::{Event, Key, Modifiers, Pos2, Vec2};
 
 use crate::headless::Headless;
@@ -183,6 +185,30 @@ fn the_open_sheet_comes_back_after_the_phone_turns() {
     assert!(app.core().sheet_open());
     // An iPhone 17 on its side, inside its notch and home bar.
     comes_back_as_it_was(&mut app, PHONE, [756.0, 381.0]);
+}
+
+/// Behind the message a notice's time stands still and wakes nothing: no
+/// frame is drawn until something happens. When the window grows back,
+/// the notice shows for the time it had left.
+#[test]
+fn a_notice_waits_behind_the_message_and_wakes_nothing() {
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    app.core_mut().session_log_incomplete("a line");
+    app.pause(19.9);
+    let left = app.core().log.notice_left.expect("the notice shows");
+    assert!(app.repaint_after() < Duration::from_secs_f64(0.2), "it is due to go: {:?}", app.repaint_after());
+
+    app.resize(SMALL_WINDOW[0], SMALL_WINDOW[1]);
+    for _ in 0..3 {
+        app.pause(10.0);
+        assert_eq!(app.repaint_after(), Duration::MAX, "nothing is due behind the message");
+    }
+    assert_eq!(app.core().log.notice_left, Some(left));
+
+    app.resize(DESKTOP[0], DESKTOP[1]);
+    assert!(app.core().notice_shown().is_some(), "the notice is back");
+    let due = app.repaint_after().as_secs_f64();
+    assert!(due > 0.0 && due <= left, "it goes in the time it had left: {due} of {left}");
 }
 
 /// The message reads whole in a window of 200 by 150 points: every line

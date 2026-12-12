@@ -479,10 +479,13 @@ impl Core {
         // rendered or freed; the plane in work is still kept (D52).
         let screens = self.layout().is_some();
         let repaint_after = if screens { self.get_ready_to_fly(passed, input, repaint_after) } else { repaint_after };
-        let wake = match (self.after_frame(passed), self.log.notice_left) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        // The notices count down only in the frames of the screens; behind
+        // the message their time stands still and wakes nothing.
+        let notices = [self.shell.told.as_ref().and_then(|told| told.fades_in), self.log.notice_left];
+        let wake = std::iter::once(self.after_frame(passed))
+            .chain(notices.into_iter().filter(|_| screens))
+            .flatten()
+            .min_by(f64::total_cmp);
         let repaint_after = match wake {
             Some(seconds) => repaint_after.min(Duration::from_secs_f64(seconds.max(0.0))),
             None => repaint_after,
