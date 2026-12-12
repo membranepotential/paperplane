@@ -27,15 +27,20 @@ use paper_geom::DVec3;
 use super::hint::Said;
 use super::propose::{Kind, Move};
 use super::{FoldTab, FoldTool, text};
-use crate::screen::{PanelAreas, ScreenFrame};
+use crate::screen::ScreenFrame;
 use crate::ui::registry::TestId;
-use crate::ui::theme;
 use crate::ui::widgets::{self, FreeLook, Labels, Tone, free_button, free_button_size, free_note, free_note_height};
+use crate::ui::{layout, theme};
 use crate::view::{Bounds, FIELD_OF_VIEW, Orbit};
 
 /// The free buttons show their labels. A setting may turn them off later
 /// (the owner, row 99); `widgets::Labels::Hidden` is ready for it.
 pub const LABELS: Labels = Labels::Shown;
+
+/// The fewest and the most lines the note under the top row has: the
+/// lines its longest text needs, within these. The hint stands in its place
+/// (D116), and a problem takes two lines, as the hint line of a phone had.
+const NOTE_ROWS: (usize, usize) = (2, 3);
 
 /// The share of the view's height the paper keeps below the rows.
 const PAPER_SHARE: f64 = 0.4;
@@ -152,16 +157,6 @@ pub struct Places {
     /// The rest of the view, below the rows: the measure card, the reason
     /// of a refusal and the lists keep to it.
     pub free: Rect,
-}
-
-/// How far the grip of an upright phone's sheet reaches up into the view
-/// for a finger: the paper keeps out of it, so a tap on its near edge picks
-/// a point and does not pull the sheet.
-pub fn grip_reach(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>) -> f32 {
-    let metrics = widgets::metrics(ui);
-    let bar = frame.areas.hint.top().min(frame.areas.tool_row.top());
-    let sheet_below = matches!(frame.areas.panels, PanelAreas::Sheet { .. }) && frame.view.rect.bottom() + 1.0 < bar;
-    if sheet_below && metrics.touch { (metrics.control_height - theme::SHEET_GRIP_STRIP).max(0.0) } else { 0.0 }
 }
 
 /// The orbit that shows the subject of `orbit` in the part of `view`
@@ -298,9 +293,8 @@ fn note_height(ui: &Ui, band: Rect, notes: &[&str]) -> f32 {
         .iter()
         .map(|note| ui.fonts_mut(|fonts| fonts.layout((*note).to_owned(), font.clone(), theme::INK, room).rows.len()))
         .max()
-        .unwrap_or(0)
-        .min(3);
-    if rows == 0 { 0.0 } else { free_note_height(ui, rows) }
+        .unwrap_or(0);
+    if rows == 0 { 0.0 } else { free_note_height(ui, rows.clamp(NOTE_ROWS.0, NOTE_ROWS.1)) }
 }
 
 /// Draws the rows of a screen over the view of `frame`, leaving out a
@@ -310,7 +304,7 @@ fn note_height(ui: &Ui, band: Rect, notes: &[&str]) -> f32 {
 /// so that the sheet of an upright phone, pulled up, leaves all of them in
 /// sight (D37).
 pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) -> Drawn {
-    let reach = grip_reach(ui, frame);
+    let reach = layout::grip_reach(widgets::metrics(ui), frame);
     let mut view = frame.view.rect;
     view.max.y -= reach;
     let band = band(view);
@@ -377,13 +371,50 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
         }
     };
     draw_row(ui, &rows.top, &top_placed, Pressed::Top);
-    if places.note.height() > 0.0 {
-        free_note(ui, places.note, rows.note, Tone::Guide);
-    }
+    // The note itself is drawn by [`hint`], with the hint's text where it
+    // has more to say (D116).
     if rows.waits {
         draw_row(ui, &rows.line, &line_placed, Pressed::Line);
     }
     Drawn { pressed, top: top_placed, line: line_placed, places, opener, told }
+}
+
+/// The hint of the Fold and the Shape step (D116): the problem of a plane
+/// that does not fold, a refusal, what the player is in the middle of, or
+/// what to do next, from `hint::line`. There is no bar at the bottom: the
+/// hint stands in the place of the note under the top row, and says the
+/// note `rows_note` itself where it has nothing more to say. `note` is the
+/// note's place, `None` or empty where the note gave way (D88 "Limits"), a
+/// list that a button of the top row opened covers it, or the large crease
+/// pattern lies over the view: the hint then stands as one
+/// free line at the bottom of the view, two where its text needs them.
+/// Returns whether the text of what the player is doing shows whole.
+pub fn hint(
+    ui: &Ui,
+    view: Rect,
+    note: Option<Rect>,
+    problem: Option<String>,
+    doing: Option<Said>,
+    rest: impl FnOnce() -> Option<Said>,
+    rows_note: &str,
+) -> bool {
+    let band = band(view);
+    let at_bottom = |rows| {
+        let height = free_note_height(ui, rows);
+        Rect::from_min_max(Pos2::new(band.left(), band.bottom() - height), band.max)
+    };
+    let note = note.filter(|note| note.height() > 0.0);
+    let most = note.unwrap_or_else(|| at_bottom(2));
+    let rest = || rest().unwrap_or_else(|| (rows_note.to_owned(), Tone::Guide));
+    let line = super::hint::line(problem, doing, rest, |text| widgets::free_note_fits(ui, most, text));
+    // At the bottom the hint keeps to the bottom edge.
+    let place = match note {
+        None if widgets::free_note_fits(ui, at_bottom(1), &line.text) => at_bottom(1),
+        _ => most,
+    };
+    free_note(ui, place, &line.text, line.tone);
+    crate::ui::registry::record_rect(ui, TestId::new("fold-hint"), place);
+    line.doing_whole
 }
 
 /// What the player is `doing`, for the hint line, with the reason `told`

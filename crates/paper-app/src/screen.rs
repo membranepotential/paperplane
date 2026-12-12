@@ -60,12 +60,9 @@ pub struct ScreenFrame<'a, T: Tab> {
 /// The places of the layout a screen fills.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Areas<T: Tab> {
+    /// No bar stands at the bottom (D116): a screen puts its tools and
+    /// what it has to say over the view or into its panels.
     pub panels: PanelAreas<T>,
-    /// The bottom row of tools. The shell has drawn its background. Fill it
-    /// with `widgets::tool_row`.
-    pub tool_row: Rect,
-    /// The hint line. The screen writes it with `widgets::hint_line`.
-    pub hint: Rect,
     /// The screen's place in the top bar, wide enough for as many buttons
     /// as the screen's `TOP_BAR_BUTTONS` says. The shell has drawn the bar.
     /// Fill it with `widgets::row` and `widgets::icon_button`.

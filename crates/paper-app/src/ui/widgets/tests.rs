@@ -958,32 +958,32 @@ fn a_verdict_is_bold_and_a_problem_is_red() {
     assert_eq!(bench.text("Nose-heavy: will dive").colour, theme::MOUNTAIN);
 }
 
-/// `hint_fits` tells whether the hint shows whole, by the same rule.
+/// `free_note_fits` tells whether a free note shows whole, by the same
+/// rule: the hint of every step is one (D116).
 #[test]
-fn the_hint_takes_the_lines_its_place_has_and_no_more() {
+fn a_free_note_takes_the_lines_its_place_has_and_no_more() {
     let long = "Drag a corner onto another point to make the first fold of this sheet of paper.";
-    let shown = |size: Vec2| {
+    let shown = |width: f32, rows: usize| {
         let mut bench = Bench::new(false);
-        let rect = Rect::from_min_size(Bench::area().min, size);
         let mut fits = None;
         bench.show(|ui| {
-            fits = Some(hint_fits(ui, rect, long));
-            hint_line(ui, rect, long, Tone::Problem);
+            let rect = Rect::from_min_size(Bench::area().min, Vec2::new(width, free_note_height(ui, rows)));
+            fits = Some(free_note_fits(ui, rect, long));
+            free_note(ui, rect, long, Tone::Problem);
         });
         let [hint] = bench.texts().try_into().expect("one piece of text");
         assert_eq!(hint.colour, theme::MOUNTAIN);
-        // `hint_fits` says what `hint_line` does: whole, or cut.
-        assert_eq!(fits, Some(!hint.text.ends_with('…')), "{size:?}: {:?}", hint.text);
+        // `free_note_fits` says what `free_note` does: whole, or cut.
+        assert_eq!(fits, Some(!hint.text.ends_with('…')), "{width}, {rows}: {:?}", hint.text);
         hint.text
     };
-    // The wide layout's one line.
-    let one = shown(Vec2::new(200.0, theme::HINT_HEIGHT));
+    let one = shown(216.0, 1);
     assert!(one.ends_with('…') && one.len() < long.len() / 2, "{one:?}");
-    // The narrow layout's two lines hold about twice as much.
-    let two = shown(Vec2::new(200.0, theme::HINT_HEIGHT_NARROW));
+    // Two lines hold about twice as much.
+    let two = shown(216.0, 2);
     assert!(two.len() > one.len() + 10 && two.ends_with('…'), "{two:?}");
-    // And a hint that fits in two lines is whole.
-    let whole = shown(Vec2::new(300.0, theme::HINT_HEIGHT_NARROW));
+    // And a note that fits in two lines is whole.
+    let whole = shown(316.0, 2);
     assert_eq!(whole.replace('\n', " ").split_whitespace().collect::<Vec<_>>().join(" "), long);
 }
 

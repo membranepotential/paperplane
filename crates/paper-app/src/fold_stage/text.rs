@@ -133,7 +133,6 @@ pub const DISCARD: &str = "Fold here";
 pub const KEEP: &str = "Keep them";
 
 pub const NOTHING_OPENS: &str = "No fold of this plane opens.";
-pub const SHAPE_HINT: &str = "Drag a slider to open a fold.";
 /// The line under the tools of the Shape step (rows 102, 103).
 pub const SHAPE_ACTION: &str = "Point at a slider: its fold shows in yellow on the plane.";
 pub fn bend_action(touch: bool) -> String {
@@ -156,10 +155,6 @@ pub const BEND_SECOND: &str = "Now a second point. The corner between the two be
 /// The word for a short press: a mouse clicks, a finger taps.
 fn press(touch: bool) -> &'static str {
     if touch { "Tap" } else { "Click" }
-}
-
-pub fn bend_first(touch: bool) -> String {
-    format!("{} a point on an edge. Points lie every 5 mm.", press(touch))
 }
 
 /// The hint line after a click or tap that met no paper of the plane (D114).
@@ -496,34 +491,6 @@ pub fn tool_action(tool: FoldTool, kind: Kind) -> &'static str {
 /// After the hint of a point-to-point line whose two points the player may
 /// have meant as the ends of the line (row 95).
 pub const THROUGH_INSTEAD: &str = "For a line through both points, use Two points.";
-
-/// The hint line while a tool is chosen (D18 "Folding by hand"). Short: an
-/// upright phone shows two lines of some forty letters.
-pub fn tool_hint(tool: FoldTool, touch: bool) -> String {
-    let press = press(touch);
-    match tool {
-        FoldTool::PointToPoint => {
-            format!("Drag a point onto another. Or {} one, then the other.", press.to_lowercase())
-        }
-        FoldTool::EdgeToEdge => "Drag an edge onto another edge or crease.".to_owned(),
-        FoldTool::TwoPoints => format!("{press} two points. The fold runs through both."),
-        FoldTool::Free => "Drag a line across the paper.".to_owned(),
-        FoldTool::Align => format!("{press} a point or a line, or drag a point onto a line."),
-    }
-}
-
-/// The hint line for a blank sheet.
-pub fn first_fold(tool: FoldTool, touch: bool) -> String {
-    match tool {
-        FoldTool::PointToPoint => BLANK_SHEET.to_owned(),
-        FoldTool::EdgeToEdge => "A blank sheet. Drag an edge onto another edge.".to_owned(),
-        FoldTool::TwoPoints => format!("A blank sheet. {} two points to fold through both.", press(touch)),
-        FoldTool::Free => "A blank sheet. Drag a line across it.".to_owned(),
-        FoldTool::Align => {
-            format!("A blank sheet. {} a point or an edge, or drag a corner onto an edge.", press(touch))
-        }
-    }
-}
 
 /// The hint line while the first thing is dragged and nothing is aimed at.
 pub fn drag_on(tool: FoldTool) -> &'static str {

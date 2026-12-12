@@ -3,7 +3,7 @@
 //! later steps, while a list is open and while the paper turns, and in the
 //! Shape step, on a desktop and on the smallest phone.
 
-use egui::Key;
+use egui::{Key, Rect};
 use paper_fold::{Preset, ShapeError};
 use paper_geom::DVec2;
 
@@ -35,11 +35,31 @@ fn break_the_dart(player: &mut Player) {
 }
 
 impl Player {
-    /// The texts of the hint line.
+    /// Where the hint stands: in the place of the note under the top row,
+    /// or at the bottom of the view (D116). Nothing where it is not drawn.
+    pub(super) fn hint_place(&self) -> Rect {
+        self.app.control("fold-hint").map_or(Rect::NOTHING, |hint| hint.whole)
+    }
+
+    /// The texts of the hint.
     pub(super) fn hint_line(&self) -> Vec<String> {
-        let line = self.app.core().layout().expect("a frame ran").hint;
+        let line = self.hint_place();
         let texts = self.app.texts().iter().filter(|shown| line.contains(shown.pos));
         texts.map(|shown| shown.text.clone()).collect()
+    }
+
+    /// Whether the hint says `said`: whole, or, where the note of a phone
+    /// is too short for it, as much of it as fits before an ellipsis (D116).
+    pub(super) fn hint_says(&self, said: &str) -> bool {
+        // A text of several lines is kept with a line break where it wraps.
+        let lines = self.hint_line().into_iter().map(|line| line.replace('\n', ""));
+        lines.into_iter().any(|line| {
+            line.contains(said)
+                || line.strip_suffix('…').is_some_and(|cut| {
+                    let shown_of_it = |at: usize| cut.is_char_boundary(at) && said.starts_with(&cut[at..]);
+                    (0..cut.len()).any(|at| shown_of_it(at) && cut.len() - at >= said.len().min(40))
+                })
+        })
     }
 
     /// The hint line says that a step cannot be folded, also where it cuts

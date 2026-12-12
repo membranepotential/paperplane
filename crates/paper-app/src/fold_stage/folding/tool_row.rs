@@ -32,6 +32,8 @@ pub(in crate::fold_stage) struct Row {
     /// Why the off button pressed last is off, while it is.
     pub(super) told: Option<String>,
     pub(super) free: Rect,
+    /// The place of the note under the top row, where the hint stands.
+    pub(super) note: Option<Rect>,
 }
 
 /// What a button of the rows does when pressed.
@@ -400,7 +402,8 @@ pub(super) fn tool_row(
         }
     });
     let (chosen, hovered, detail) = from_list.unwrap_or((None, None, None));
-    Row { command: command.or(chosen), hovered, detail, told: drawn.told, free: drawn.places.free }
+    let note = Some(drawn.places.note);
+    Row { command: command.or(chosen), hovered, detail, told: drawn.told, free: drawn.places.free, note }
 }
 
 fn kind_id(kind: Kind) -> TestId {

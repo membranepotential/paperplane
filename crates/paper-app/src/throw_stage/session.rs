@@ -167,16 +167,17 @@ impl Session {
 
         if let Phase::Aiming(Aiming { hand: Hand::Charging(charging), .. }) = &self.phase {
             let hand = frame.view.to_screen(release_point()).unwrap_or(frame.view.rect.center());
-            let (at, above) = match charging.by {
-                Trigger::Pointer => (controls.pointer.unwrap_or(hand), metrics.touch),
-                Trigger::Key => (hand, false),
+            let (at, by) = match (charging.by, metrics.touch) {
+                (Trigger::Pointer, true) => (controls.pointer.unwrap_or(hand), hud::By::Finger),
+                (Trigger::Pointer, false) => (controls.pointer.unwrap_or(hand), hud::By::Mouse),
+                (Trigger::Key, _) => (hand, hud::By::Key),
             };
             // The plane in the hand and the start of its arc stay in sight.
             let reach = frame.view.to_screen(release_point() + DVec3::Y * self.radius);
             let keep_free = reach.map(|reach| Rect::from_center_size(hand, Vec2::splat(2.0 * hand.distance(reach))));
             let speeds = self.airframe.handling().throw_speeds();
             let folds = self.can_fold_from(state.mark_angles(), state.paper);
-            let place = hud::gauge_rect(at, above, frame.view.rect, keep_free);
+            let place = hud::gauge_rect(at, by, frame.view.rect, keep_free);
             hud::charge_gauge(ui, place, Charge::after(charging.held), self.gauge(), speeds, folds);
             if charging.by == Trigger::Pointer {
                 let field = hud::cancel_rect(frame.view.rect, metrics);

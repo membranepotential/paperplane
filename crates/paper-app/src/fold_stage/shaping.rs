@@ -25,7 +25,6 @@ use paper_render::Pose;
 use super::aim::{self, Aim};
 use super::folding::{self, MIRROR_PEN, read_pointer};
 use super::gesture::{Gesture, Grip, Reach};
-use super::hint;
 use super::orient::{Folded, SAME_ANGLE, on_plane, orientation_of};
 use super::panels::Measured;
 use super::pattern_view::{self, PatternView};
@@ -452,7 +451,12 @@ fn camera(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>, shown: Option<&PlaneGeometr
         .and_then(|geometry| Bounds::of(geometry, Pose::at(SHAPE_SPOT)))
         .unwrap_or(Bounds { centre: SHAPE_SPOT, radius: SHEET_RADIUS });
     let orbit = Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM };
-    CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)))
+    CameraRequest::Orbit(tools::framed_between(
+        orbit,
+        frame.view.rect,
+        rows_height,
+        crate::ui::layout::grip_reach(widgets::metrics(ui), frame),
+    ))
 }
 
 /// "Bend a corner" in the top row: off while the plane does not fold, on
@@ -562,7 +566,7 @@ fn shaped(
     let touch = widgets::metrics(ui).touch;
     let notes = [text::SHAPE_ACTION, &text::bend_action(touch)];
     let mut told = None;
-    let rows_height = if state.pattern == PatternView::InPanel {
+    let (rows_height, note) = if state.pattern == PatternView::InPanel {
         let rows = Rows {
             top: vec![bend_button(folds, false), mirror_button(state)],
             note: text::SHAPE_ACTION,
@@ -580,23 +584,19 @@ fn shaped(
         };
         command = command.or(pressed);
         told = drawn.told;
-        drawn.places.free.top() - frame.view.rect.top()
+        (drawn.places.free.top() - frame.view.rect.top(), Some(drawn.places.note))
     } else {
         command = command.or(pattern_view::show(ui, frame.view.rect, state, plane));
-        0.0
+        (0.0, None)
     };
     let problem = folding::fold_problem(state, plane)
         .or_else(|| shell_text::plane_problem(plane, |step| state.row_of_step(step)));
     let refused =
         state.refused.as_ref().map(|refusal| (text::shape_refusal(&refusal.error, row_of(state)), Tone::Problem));
     let refused = tools::with_told(refused, told);
-    let rest = || {
-        let next = if state.insight.openings.is_empty() { text::NOTHING_OPENS } else { text::SHAPE_HINT };
-        (next.to_owned(), Tone::Guide)
-    };
-    let hint_place = folding::hint_place(frame);
-    let line = hint::line(problem, refused, rest, |text| widgets::hint_fits(ui, hint_place, text));
-    widgets::hint_line(ui, hint_place, &line.text, line.tone);
+    // Where folds open, the note says what to do with the sliders.
+    let rest = || state.insight.openings.is_empty().then(|| (text::NOTHING_OPENS.to_owned(), Tone::Guide));
+    tools::hint(ui, frame.view.rect, note, problem, refused, rest, text::SHAPE_ACTION);
 
     let geometry = shown_paper(plane);
     let pose = Pose::at(SHAPE_SPOT);
@@ -756,14 +756,8 @@ fn bending(
     };
     let told = drawn.as_ref().and_then(|drawn| drawn.told.clone());
     let doing = tools::with_told(doing, told);
-    let hint_place = folding::hint_place(frame);
-    let line = hint::line(
-        folding::fold_problem(state, plane),
-        doing,
-        || (text::bend_first(metrics.touch), Tone::Guide),
-        |text| widgets::hint_fits(ui, hint_place, text),
-    );
-    widgets::hint_line(ui, hint_place, &line.text, line.tone);
+    let note = drawn.as_ref().map(|drawn| drawn.places.note);
+    tools::hint(ui, frame.view.rect, note, folding::fold_problem(state, plane), doing, || None, rows.note);
 
     let hover = frame.view.response.hover_pos().filter(|_| !metrics.touch && !gesture.holds_the_pointer());
     let aimed = match gesture {

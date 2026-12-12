@@ -114,7 +114,7 @@ fn a_tip_that_opens_at_several_folds_asks_for_its_spine() {
             refused(&player),
             Some(Err(refusal)) if matches!(refusal.why, Why::Fold(FoldError::NoSpine { why: WhyNoSpine::Several, .. }))
         ));
-        assert!(player.hint_line().join(" ").contains("The yellow dots mark them"), "{:?}", player.hint_line());
+        assert!(player.hint_says("The yellow dots mark them"), "{:?}", player.hint_line());
         player.key(Key::ArrowRight);
         assert_eq!(spine_of(&player), Some(spines[0].0), "the arrow key takes the first spine");
         player.key(Key::ArrowRight);

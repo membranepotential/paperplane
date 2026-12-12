@@ -242,7 +242,8 @@ fn a_screen_that_takes_the_pointer_keeps_the_camera_still_and_finds_the_floor() 
     let view = app.control("view").expect("the view is a control").rect;
     let before = app.camera().expect("a frame ran");
     let projection = projection(&app);
-    let press = Pos2::new(view.center().x - 40.0, view.bottom() - 30.0);
+    // Above the timeline's strip at the bottom of the view (D116).
+    let press = Pos2::new(view.center().x - 40.0, view.bottom() - 120.0);
     app.drag(press, press + Vec2::new(90.0, -20.0));
     assert_eq!(app.camera().expect("a frame ran"), before, "the drag belongs to the screen");
 

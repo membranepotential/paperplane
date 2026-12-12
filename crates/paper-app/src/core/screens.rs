@@ -134,7 +134,6 @@ impl Core {
         };
 
         let top_bar = self.top_bar(ui, layout, covered);
-        widgets::bar(ui, "bottom-bar", layout.bottom_bar);
         let withheld = covered.screen.then(|| Withheld::take(ui.ctx()));
         let ScreenOutput { scene, camera, pointer, animating, request } = self.screen(ui, layout, &view, dt, covered);
         // From here on the shell knows whether the screen drew a dialog in
@@ -241,5 +240,5 @@ fn areas<T: Tab>(layout: &Layout, tab: T) -> Areas<T> {
         Panels::Sides { left, right } => PanelAreas::Sides { left, right },
         Panels::Sheet(sheet) => PanelAreas::Sheet { tab, body: sheet.body },
     };
-    Areas { panels, tool_row: layout.tool_row, hint: layout.hint, top_bar: layout.slot }
+    Areas { panels, top_bar: layout.slot }
 }

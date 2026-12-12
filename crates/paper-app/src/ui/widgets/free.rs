@@ -168,6 +168,13 @@ pub fn free_note_rows(ui: &Ui, height: f32) -> usize {
     ((height - 2.0 * theme::SPACE_1) / row).floor().max(1.0) as usize
 }
 
+/// Whether [`free_note`] shows `text` whole in `rect`, with nothing cut.
+pub fn free_note_fits(ui: &Ui, rect: Rect, text: &str) -> bool {
+    let room = (rect.width() - 2.0 * theme::SPACE_2).max(0.0);
+    let font = FontId::proportional(theme::TEXT_BODY);
+    ui.painter().layout(text.to_owned(), font, theme::INK, room).rows.len() <= free_note_rows(ui, rect.height())
+}
+
 /// The height of a free note with `rows` lines of body text.
 pub fn free_note_height(ui: &Ui, rows: usize) -> f32 {
     let font = FontId::proportional(theme::TEXT_BODY);

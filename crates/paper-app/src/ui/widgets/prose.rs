@@ -1,7 +1,7 @@
 //! Text: titles, paragraphs, notes, verdicts, the hint line, readouts of a
 //! value, and the result of a flight.
 
-use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, TextStyle, Ui, Vec2};
+use egui::{Color32, FontId, Sense, Stroke, TextStyle, Ui, Vec2};
 
 use crate::ui::theme;
 
@@ -124,32 +124,4 @@ impl Tone {
             Tone::Problem => theme::MOUNTAIN,
         }
     }
-}
-
-/// The hint text above the tool row. It wraps into as many lines as `rect`
-/// is high: one in the wide layout, two in the narrow one, where a line is
-/// short. What still does not fit is cut with an ellipsis, because a
-/// further line would run into the tools.
-pub fn hint_line(ui: &mut Ui, rect: Rect, text: &str, tone: Tone) {
-    let colour = tone.colour();
-    let (font, rows) = hint_rows(ui, rect);
-    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, colour, rect.width());
-    job.wrap.max_rows = rows;
-    job.wrap.overflow_character = Some('…');
-    let galley = ui.painter().layout_job(job);
-    let top = rect.center().y - galley.size().y / 2.0;
-    ui.painter().with_clip_rect(rect).galley(Pos2::new(rect.left(), top), galley, colour);
-}
-
-/// Whether [`hint_line`] shows `text` whole in `rect`, with nothing cut.
-pub fn hint_fits(ui: &Ui, rect: Rect, text: &str) -> bool {
-    let (font, rows) = hint_rows(ui, rect);
-    ui.painter().layout(text.to_owned(), font, theme::INK, rect.width()).rows.len() <= rows
-}
-
-/// The font of the hint line, and how many of its lines `rect` holds.
-fn hint_rows(ui: &Ui, rect: Rect) -> (FontId, usize) {
-    let font = FontId::proportional(theme::TEXT_BODY);
-    let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
-    (font, ((rect.height() / row_height).floor() as usize).max(1))
 }

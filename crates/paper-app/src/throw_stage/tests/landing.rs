@@ -112,10 +112,12 @@ fn after_a_landing_a_drag_turns_the_view_and_a_press_brings_the_plane_back_to_th
             assert!(player.app.is_visible("throw-again"), "the result stays");
 
             // A press that stays where it is, however long: back to the hand.
+            let at = player.in_view(0.4, 0.7);
             if finger {
-                player.app.tap_lasting("view", 0.4).expect("the view is there");
+                player.finger_down(at);
+                player.app.advance(0.4);
+                player.finger_up(at);
             } else {
-                let at = player.in_view(0.4, 0.7);
                 player.press(at);
                 player.app.advance(0.4);
                 player.release(at);

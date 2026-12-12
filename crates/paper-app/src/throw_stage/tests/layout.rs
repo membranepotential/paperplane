@@ -15,6 +15,7 @@ use crate::throw_stage::settings::{Paper, ThrowMode};
 use crate::throw_stage::{release_point, text};
 use crate::ui::layout::Form;
 use crate::ui::room::{FOR_A_FINGER, FOR_A_MOUSE};
+use crate::ui::theme;
 
 /// The windows the screen must work in: a desktop, a small laptop, a phone
 /// upright and on its side, the least window with side panels, and each
@@ -120,7 +121,7 @@ fn result_card_shows(name: &str, mut player: Player) {
     assert!(player.app.is_visible("throw-again") && !show.enabled, "{name}: back, and the tool is off");
 }
 
-/// The card of a replay stands at the bottom of the view. The top belongs
+/// The card of a replay stands at the bottom of the view, on the timeline. The top belongs
 /// to the shell's notices, such as the warning of a software renderer.
 #[test]
 fn the_replay_card_stands_clear_of_the_warning_line() {
@@ -135,7 +136,12 @@ fn the_replay_card_stands_clear_of_the_warning_line() {
             player.app.control("software-warning").unwrap_or_else(|| panic!("{name}: the warning shows")).rect;
         let card = player.app.control("throw-replay").unwrap_or_else(|| panic!("{name}: the replay has its card")).rect;
         assert!(!card.intersects(warning), "{name}: {card:?} and {warning:?} overlap");
-        assert!(card.center().y > player.view().center().y, "{name}: the card is in the lower half");
+        // It stands on the timeline at the bottom of the view (D116).
+        let timeline = player.app.control("throw-timeline").expect("the replay has its timeline").whole;
+        assert!(
+            card.bottom() <= timeline.top() && timeline.top() - card.bottom() <= 2.0 * theme::SPACE_4,
+            "{name}: {card:?} on {timeline:?}"
+        );
         for control in ["replay-slow", "replay-close"] {
             let rect = player.app.control(control).unwrap_or_else(|| panic!("{name}: {control} shows")).rect;
             assert!(!rect.intersects(warning) && player.view().contains_rect(rect), "{name}: {control} at {rect:?}");
@@ -196,7 +202,7 @@ fn the_hints_fit_the_narrowest_phone() {
         player.app.click("throw").expect("the tool row offers it");
         player.land();
         player.app.advance(0.5);
-        player.app.tap_lasting("view", 0.2).expect("the view is there");
+        player.app.click("throw-again").expect("the card offers it");
         player.app.advance(FRAME);
         shows(&player, text::HINT_EXACT_TOUCH);
     }
@@ -397,25 +403,39 @@ fn the_mark_the_scan_finds_moves_nothing() {
     assert_eq!(during, places(&player, &changing), "nothing moves when the mark comes");
 }
 
-/// Turns the view with a drag over a free place of the hall: at the left,
-/// where no card stands in a wide view, between what stands at the top of
-/// the view and the result's card.
+/// Turns the view with a drag that starts on a free place of the hall: the
+/// first point of a grid over the view that nothing over the view covers
+/// and from which a drag turns the view.
 fn turn_the_view(player: &mut Player, finger: bool) {
     let view = player.view();
-    let on_view =
-        |name: &str| player.app.control(name).map(|control| control.rect).filter(|rect| view.intersects(*rect));
-    let above = ["software-warning", "card-show", "camera-follow"].into_iter().filter_map(on_view);
-    let top = above.map(|rect| rect.bottom()).fold(view.top(), f32::max);
-    let bottom = on_view("throw-result").map_or(view.bottom(), |card| card.top());
-    assert!(bottom - top > 24.0, "the hall shows between {top} and {bottom}");
-    let from = egui::pos2(view.left() + 0.15 * view.width(), (top + bottom) / 2.0);
-    let to = from + egui::vec2(0.25 * view.width(), -4.0);
-    if finger {
-        player.app.touch_drag(from, to)
-    } else {
-        player.app.drag(from, to)
+    let over_the_view =
+        ["software-warning", "card-show", "camera-follow", "throw-result", "throw-timeline", "throw-hint"];
+    let covered: Vec<Rect> = over_the_view
+        .into_iter()
+        .chain(["throw", "throw-series", "throw-repeat"])
+        .filter_map(|name| player.app.control(name).map(|control| control.whole.expand(4.0)))
+        .collect();
+    let grid = (1..20).flat_map(|down| (1..20).map(move |across| (across as f32 / 20.0, down as f32 / 20.0)));
+    let free: Vec<egui::Pos2> = grid
+        .map(|(across, down)| egui::pos2(view.left() + across * view.width(), view.top() + down * view.height()))
+        .filter(|at| covered.iter().all(|rect| !rect.contains(*at)))
+        .collect();
+    let turned = |player: &Player| player.app.control("camera-follow").is_some_and(|control| control.enabled);
+    for from in free {
+        // Toward the middle of the view, so that the drag stays on it.
+        let toward = (view.center() - from).normalized();
+        let to = from + toward * 0.25 * view.width() + egui::vec2(0.0, -4.0);
+        if finger {
+            player.app.touch_drag(from, to)
+        } else {
+            player.app.drag(from, to)
+        }
+        player.app.advance(0.3);
+        if turned(player) {
+            return;
+        }
     }
-    player.app.advance(0.3);
+    panic!("no drag over the hall turns the view: {view:?}, covered {covered:?}");
 }
 
 /// Every tool of the tool row has its place in every phase (D92): the place
@@ -425,8 +445,8 @@ fn turn_the_view(player: &mut Player, finger: bool) {
 /// or the phase changes. The tool at the shared place does change with the
 /// phase: that a press is not taken by the wrong one is the test of
 /// `presses`. "Repeat the throw" is there before the first throw, off
-/// (D90). On a desktop the timeline of a finished flight stands at the
-/// right of the row, the same in the result and in the replay (D90).
+/// (D90). The timeline of a finished flight floats at the bottom of the
+/// view in every window, the same in the result and in the replay (D116).
 #[test]
 fn the_tools_and_the_timeline_stand_at_the_same_places_in_every_phase() {
     for (name, mut player) in windows() {
@@ -472,7 +492,6 @@ fn the_tools_and_the_timeline_stand_at_the_same_places_in_every_phase() {
             assert_eq!(places(&player), before, "{name}: with the card back");
         }
         if let Some(timeline) = rect(&player, "replay-time") {
-            assert!(!name.contains("phone"), "{name}: the timeline beside the tools");
             // Its play button starts the replay (request 83).
             player.app.click("replay-time-play").expect("the timeline has it");
             assert!(matches!(player.phase(), Phase::Replay(_)), "{name}: the replay runs");
@@ -585,10 +604,15 @@ fn every_tool_of_a_phone_is_in_sight() {
             for (other, earlier) in with_card[..index].iter().enumerate() {
                 assert!(!rect.intersects(*earlier), "{name}: {} covers {}", tools[index], tools[other]);
             }
-            for surface in ["throw-result", "software-warning"] {
-                let surface = player.app.control(surface).unwrap_or_else(|| panic!("{name}: {surface} shows")).rect;
-                assert!(!rect.intersects(surface), "{name}: {} at {rect:?} covers {surface:?}", tools[index]);
-            }
+            let warning = player.app.control("software-warning").expect("the warning shows").rect;
+            assert!(!rect.intersects(warning), "{name}: {} at {rect:?} covers {warning:?}", tools[index]);
+            // The card stands below the tools where the view has room for
+            // both; where it has none, it stands as low as it can, on the
+            // timeline, and reaches under the tools (D116 "Limits").
+            let card = player.app.control("throw-result").expect("the card shows").rect;
+            let timeline = player.app.control("throw-timeline").expect("the result has its timeline").whole;
+            let lowest = timeline.top() - card.bottom() <= 2.0 * theme::SPACE_4;
+            assert!(!rect.intersects(card) || lowest, "{name}: {} at {rect:?} covers {card:?}", tools[index]);
         }
         if hides {
             player.app.tap("card-hide").expect("just seen");
