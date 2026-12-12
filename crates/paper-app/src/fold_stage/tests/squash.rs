@@ -209,6 +209,64 @@ fn a_squash_whose_spine_is_gone_opens_again_at_a_place_chosen() {
     assert_eq!(steps[14], last, "the step after it stays");
 }
 
+/// The squash of the Sky King on a hinge built through two points of the
+/// paper, not drawn freely, folded at `spine`, with its stored spine then
+/// off every fold, as an edit of an earlier step leaves it; and the plane
+/// opened with it and one more step. Returns the hinge.
+fn sky_king_with_a_stale_constructed_squash(spine: PaperPoint) -> (Player, LineSpec) {
+    let before = paper_fold::fold(&sky_king()).expect("the Sky King folds");
+    // Two points of the top layer on the line of the hinge, the paper on
+    // the left of the way from the first to the second moving, as on the
+    // free hinge drawn upwards.
+    let paper_at = |y: f64| {
+        let layers = before.layers_at(DVec2::new(SKY_KING_HINGE, y), paper_fold::ViewFrom::Above);
+        layers.first().expect("paper there").point
+    };
+    let hinge = LineSpec::Through(paper_at(0.11), paper_at(0.125));
+    let made = squash(&before, &hinge, &FlapChoice::All, Direction::Valley, Some(spine)).expect("squash");
+    assert_eq!(made.steps[1].line(), &hinge, "the squash keeps the hinge as built");
+    let mut steps = sky_king().steps;
+    let Step::Reverse { line, way, flaps, .. } = made.steps[0].clone() else { panic!("{:?}", made.steps[0]) };
+    steps.push(Step::Reverse { line, way, flaps, spine: Some(mm(1.0, 1.0)) });
+    steps.push(made.steps[1].clone());
+    steps.push(fold(free_mm(0.0, 20.0, 0.0), Direction::Valley));
+    let player = opened(Player::desktop(Origin::BlankSheet), sky_king().paper, steps);
+    (player, hinge)
+}
+
+/// Review R32: "Choose the place again" keeps the construction of the
+/// stored hinge, and changes only the place where the squash opens. An edit
+/// of an earlier step afterwards treats the hinge as any built line: the
+/// program is the one that the same edit makes of the squash never chosen
+/// again.
+#[test]
+fn a_squash_chosen_again_keeps_its_built_hinge() {
+    let mut player = sky_king_hinge(Player::desktop(Origin::BlankSheet));
+    player.choose_move(Move::Squash).expect("squash listed");
+    let spines = player.state().sight.spines.value().cloned().expect("spines");
+    let (mut player, hinge) = sky_king_with_a_stale_constructed_squash(spines[0].0);
+    player.push("step-choose-place");
+    let Action::Line(Gesture::Proposed { draft, .. }) = player.action().clone() else { panic!() };
+    assert_eq!(draft.spec(), hinge, "the hinge waits as it is built");
+    let shown = player.state().sight.spines.value().cloned().expect("the spines are marked");
+    let before = paper_fold::fold(&sky_king()).expect("the Sky King folds");
+    let made = squash(&before, &hinge, &FlapChoice::All, Direction::Valley, Some(shown[0].0)).expect("squash").steps;
+    player.key(Key::ArrowRight);
+    player.push("fold-commit");
+    player.settle();
+    assert_eq!(player.program().steps[12..14], made, "the squash on the built hinge, at the spine chosen");
+    assert_eq!(player.program().steps[13].line(), &hinge);
+    // The crease of step 11, an earlier step, deleted.
+    player.push("fold-step-11");
+    player.push("step-delete");
+    let mut expected = player.program().clone();
+    expected.steps = sky_king().steps;
+    expected.steps.remove(10);
+    expected.steps.extend(made);
+    expected.steps.push(fold(free_mm(0.0, 20.0, 0.0), Direction::Valley));
+    assert_eq!(*player.program(), expected, "the edit leaves the built hinge as it is");
+}
+
 /// A sentence of a refused spine that says "marked" has its mark (D113):
 /// a sheet folded in half with the free corner of both layers folded
 /// over, whose tip the corner holds shut (the paper of `paper_fold`'s

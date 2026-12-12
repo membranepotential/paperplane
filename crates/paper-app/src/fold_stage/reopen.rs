@@ -6,8 +6,12 @@
 //! mark the places where the tip opens now. "Fold" puts the new steps in
 //! place of the old ones; the later steps stay.
 
-use paper_fold::{Direction, FoldError, FoldFailure, LineSpec, ReverseWay, Step, WhyNoSpine, resolve_line};
+use paper_fold::{
+    Direction, FoldError, FoldFailure, LineSpec, Packet, PaperPoint, ReverseWay, Step, WhyNoSpine, resolve_line,
+};
+use paper_geom::{DVec2, Line2};
 
+use super::pick::{Anchor, Edge};
 use super::propose::{Draft, Move, Pick, Replacing};
 use super::steps::Entry;
 use crate::plane::Plane;
@@ -87,9 +91,28 @@ pub fn waiting_again(plane: &Plane, entry: &Entry, next: Option<&Entry>) -> Opti
         _ => (Move::Reverse(*way), line, entry.steps.end, None),
     };
     let resolved = resolve_line(packet, line).ok()?.line;
-    // The paper on the left moves, of a free line as of the resolved one.
-    let from = resolved.point();
-    let draft = Draft::Free { from, to: from + resolved.dir() * 0.05 };
+    let draft = stored(packet, *line, resolved)?;
     let pick = Pick::replacing(how, Replacing { at: step, count: end - step });
     Some(Again { draft, pick, hinge })
+}
+
+/// The line `line` that a step stores, as a line that waits on `packet`,
+/// where it runs along `resolved`: a draft whose [`Draft::spec`] is `line`
+/// again, so that the step folded from it keeps its construction, and an
+/// edit of an earlier step moves it as before (review R32). `None` if a
+/// point it names is off the sheet.
+fn stored(packet: &Packet, line: LineSpec, resolved: Line2) -> Option<Draft> {
+    let anchor = |point: PaperPoint| Some(Anchor { point, on_packet: packet.locate(point)?, measure: None });
+    let edge = |ends: (PaperPoint, PaperPoint)| {
+        Some(Edge { ends, on_packet: (packet.locate(ends.0)?, packet.locate(ends.1)?) })
+    };
+    Some(match line {
+        LineSpec::PointOnto { moving, target } => Draft::PointOnto { moving: anchor(moving)?, target: anchor(target)? },
+        LineSpec::EdgeOnto { moving, target } => Draft::EdgeOnto { moving: edge(moving)?, target: edge(target)? },
+        LineSpec::Through(from, to) => Draft::Through { from: anchor(from)?, to: anchor(to)? },
+        LineSpec::Free { point, direction } => {
+            Draft::Free { from: point, to: point + DVec2::from_angle(direction.radians()) * 0.05 }
+        }
+        LineSpec::Aligned { pair, lands } => Draft::Aligned { pair, line: resolved, lands },
+    })
 }
