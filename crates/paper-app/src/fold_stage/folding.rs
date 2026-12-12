@@ -31,7 +31,7 @@ pub use input::{Keys, pressed_anew, read_pointer};
 use measure_card::measure_card;
 use notes::note_line;
 use reason_card::reason_card;
-pub use scene::{Table, draw_grips, exaggeration, lens};
+pub use scene::{Aim, Table, draw_grips, exaggeration, lens};
 use scene::{draw_measure, draw_proposal};
 pub use spines::spines_of;
 use tool_row::{Row, tool_row};
@@ -453,7 +453,7 @@ fn draw(
     if metrics.touch
         && let Some(finger) = finger
     {
-        lens(ui, frame.view, &table, finger, aimed, &snaps, proposal.as_ref(), kind);
+        lens(ui, frame.view, &table, finger, Aim { grip: aimed, snaps: &snaps }, proposal.as_ref(), kind);
     }
 
     let lying = flat.map(|flat| Placed { geometry: Arc::clone(flat), pose: table.bench.pose() });

@@ -295,6 +295,7 @@ impl Menu {
 /// waits, the first point of one, or the first alignment of "Align". The
 /// list shows what the moves need and leaves it as it was.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "one value behind an open list, copied as the menu is")]
 enum Behind {
     Line(Gesture<Pick>),
     /// The first alignment of "Align" is done.

@@ -193,6 +193,13 @@ pub(super) fn draw_proposal(
     }
 }
 
+/// What the pointer aims at, for the lens: the thing it would take, and
+/// the places a carried point snaps to with the one where it lands (D121).
+pub struct Aim<'a> {
+    pub grip: Option<Grip>,
+    pub snaps: &'a [DVec2],
+}
+
 /// The magnified view above a finger that drags (D18 "Touch"): the paper
 /// around the finger, its points, and the fold line so far.
 pub fn lens(
@@ -200,11 +207,11 @@ pub fn lens(
     view: &ViewInput,
     table: &Table<'_>,
     finger: Pos2,
-    aimed: Option<Grip>,
-    snaps: &[DVec2],
+    aim: Aim<'_>,
     proposal: Option<&Proposal>,
     kind: Kind,
 ) {
+    let Aim { grip: aimed, snaps } = aim;
     let lens = widgets::magnifier(ui, "fold-lens", finger, view.rect);
     let shown = |at: DVec2| table.to_window(view, at);
     let stroke = |from: DVec2, to: DVec2, pen: Pen| {
