@@ -532,7 +532,16 @@ impl Core {
                     Some(Shown::Screens(_)) | None => ctx.memory(|memory| memory.focused()),
                 };
                 self.shown = Some(Shown::TooSmall { why, focus });
-                ctx.root_ui(|ui| widgets::message_page(ui, "too-small", screen, inside, text::too_small(why)));
+                ctx.root_ui(|ui| {
+                    widgets::message_page(ui, "too-small", screen, inside, text::too_small(why));
+                    // Closing the window asks only when the plane in work
+                    // cannot be kept (D52, D87): only the player can say
+                    // whether to quit without it, so that question shows
+                    // over the message.
+                    if matches!(self.shell.asking, Some(asking::Asking::Quit(_))) {
+                        self.ask(ui);
+                    }
+                });
                 SceneFrame::empty_hall()
             }
             None => {

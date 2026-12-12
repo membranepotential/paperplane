@@ -992,6 +992,35 @@ fn closing_the_window_keeps_first_and_asks_only_if_it_cannot() {
     assert!(app.core().quits(), "Quit anyway quits");
 }
 
+/// The window closes while the message of D111 shows: as anywhere, it
+/// keeps the plane in work and closes; where the store refuses, the
+/// question `quit-unkept` shows over the message and is answered there.
+#[test]
+fn closing_the_window_behind_the_message_keeps_or_asks_over_it() {
+    let small = [700.0, 360.0];
+    let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
+    let before = unwritten_change(&mut app);
+    app.resize(small[0], small[1]);
+    app.core_mut().close_window();
+    assert!(app.core().quits(), "kept: the window closes without a question");
+    assert_ne!(stored(&app, StoreKey::Work), before, "the change was kept before the close");
+
+    let mut app = with_storage(own_plane(), MemoryStore::with_room(10), MemoryFiles::default(), true, DESKTOP);
+    app.advance(0.1);
+    app.resize(small[0], small[1]);
+    app.core_mut().close_window();
+    app.advance(0.1);
+    assert!(app.core().too_small().is_some() && !app.core().quits());
+    assert!(app.is_visible("quit-unkept-confirm"), "the question shows over the message");
+    app.click("quit-unkept-cancel").unwrap();
+    assert!(!app.core().quits());
+    assert_eq!(app.core().controls().iter().count(), 0, "the message is alone again");
+    app.core_mut().close_window();
+    app.advance(0.1);
+    app.click("quit-unkept-confirm").unwrap();
+    assert!(app.core().quits(), "Quit anyway quits");
+}
+
 /// Finding 5 of the review R17: "Quit" keeps the plane in work first and
 /// quits only once it is kept. Where the store refuses, the player reads
 /// why, and only a second answer, "Quit anyway", quits; an Enter held
