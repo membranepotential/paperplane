@@ -80,7 +80,7 @@ Nobody has to remember the box, but `down` is still the plan:
 
 1. `down` saves once more, terminates the instance and checks that no instance and no volume with the tag `paperplane-box` is left.
 2. On the box, a timer runs every minute and powers the box off when the lease ends, after 30 minutes without a job and with a load below 1, and at the hard end (also a scheduled `shutdown`). The instance was launched with "shutdown terminates" and its disk with "delete on termination", so a power-off deletes everything, and the last save runs during the shutdown.
-3. A watcher on this machine (started by `up`) sends ntfy to `paperplane`: when the box is up, 15 minutes before the lease ends, when it is gone or taken back, and when it has been unreachable for 10 minutes. It closes the session in the ledger.
+3. A watcher on this machine (started by `up`) sends ntfy to `paperplane`: when the box is up, 15 minutes before the lease ends, when it is gone or taken back, and when it has been unreachable for 10 minutes. It closes the session in the ledger. The box admits SSH from this machine's public address only. When that address changes (the home connection reconnects at night), the first SSH call that fails (the watcher's, within a minute) admits the new address and says so; `status` says whether the box admits this machine when it does not answer.
 
 `status` reports instances with the tag but without a record on this machine. The tool acts only in Stockholm and Paris and terminates only instances with the tag `paperplane-box`. The owner's other projects have machines in the same AWS account (Frankfurt, `scribetech-*`): never touch those, and never add `eu-central-1` to `REGIONS`.
 

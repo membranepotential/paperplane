@@ -400,6 +400,8 @@ def rsync_cmd(box: Box) -> list[str]:
 
 def remote(box: Box, script: str, *, check: bool = True, stdin: bytes | None = None):
     out = subprocess.run(ssh_cmd(box, script), input=stdin, capture_output=True)
+    if out.returncode == 255 and readmit(box):
+        out = subprocess.run(ssh_cmd(box, script), input=stdin, capture_output=True)
     if check and out.returncode != 0:
         raise Fail(f"on the box: exit {out.returncode}: {out.stderr.decode(errors='replace').strip()[-500:]}")
     return out
@@ -643,7 +645,8 @@ def lost_connection(box: Box, job: str) -> str:
     if state in ("shutting-down", "terminated", "gone"):
         what = "the box was taken back by AWS" if "Spot" in code else "the box is gone"
         return f"{what}: job {job} is lost; its saved output: `fetch {job}`. Run it again locally."
-    return f"the box does not answer (AWS state: {state}); treat job {job} as lost and run it locally"
+    return (f"the box does not answer (AWS state: {state}; {address_note(box)}); "
+            f"treat job {job} as lost and run it locally")
 
 
 # --- Commands: the box's life ------------------------------------------------
@@ -782,6 +785,69 @@ def choose_offers(only_type: str | None, only_region: str | None) -> list[tuple[
     return sorted(offers)
 
 
+def my_address() -> str:
+    """This machine's public address, as AWS sees it."""
+    return urllib.request.urlopen("https://checkip.amazonaws.com", timeout=10).read().decode().strip()
+
+
+def admit(region: str, gid: str, perms: list) -> list[str]:
+    """Let the security group admit SSH from this machine's current address only.
+
+    Returns the addresses it replaced; empty when the rule was right. Another
+    process may change the rule at the same time, so a rule already gone or
+    already present is not an error.
+    """
+    want = f"{my_address()}/32"
+    old = [r["CidrIp"] for p in perms for r in p.get("IpRanges", [])]
+    if old == [want]:
+        return []
+    for p in perms:
+        try:
+            aws(region, "ec2", "revoke-security-group-ingress", "--group-id", gid, "--ip-permissions", json.dumps([p]))
+        except Fail as e:
+            if "NotFound" not in str(e):
+                raise
+    try:
+        aws(region, "ec2", "authorize-security-group-ingress", "--group-id", gid,
+            "--protocol", "tcp", "--port", "22", "--cidr", want)
+    except Fail as e:
+        if "Duplicate" not in str(e):
+            raise
+    return [c for c in old if c != want] or ["none"]
+
+
+def address_note(box: Box) -> str:
+    """Whether the box admits this machine: which side to blame when SSH fails."""
+    try:
+        group = aws(box.region, "ec2", "describe-security-groups", "--filters",
+                    f"Name=group-name,Values={NAME}")["SecurityGroups"][0]
+        here = f"{my_address()}/32"
+    except (Fail, OSError, IndexError, KeyError) as e:
+        return f"could not check whether the box admits this machine: {e}"
+    if here in [r["CidrIp"] for p in group["IpPermissions"] for r in p.get("IpRanges", [])]:
+        return "the box admits this machine's address, so the box itself does not answer"
+    return f"the box does not admit this machine's address {here}"
+
+
+def readmit(box: Box) -> bool:
+    """After SSH failed: if this machine's address changed (a home connection's
+    nightly reconnect), admit the new one and say so. True when the rule changed,
+    so the caller tries again."""
+    try:
+        group = aws(box.region, "ec2", "describe-security-groups", "--filters",
+                    f"Name=group-name,Values={NAME}")["SecurityGroups"][0]
+        old = admit(box.region, group["GroupId"], group["IpPermissions"])
+    except (Fail, OSError, IndexError, KeyError) as e:
+        print(f"cloud-box: could not check whether this machine's address changed: {e}", file=sys.stderr)
+        return False
+    if not old:
+        return False
+    print(f"cloud-box: this machine's public address changed (the box admitted {', '.join(old)}); "
+          f"SSH from {my_address()} is admitted now", file=sys.stderr)
+    time.sleep(3)  # the new rule takes a moment
+    return True
+
+
 def ensure_network(region: str) -> str:
     """The key pair, and a security group that admits SSH from this machine's address only."""
     if not aws(region, "ec2", "describe-key-pairs", "--filters", f"Name=key-name,Values={NAME}")["KeyPairs"]:
@@ -795,13 +861,7 @@ def ensure_network(region: str) -> str:
         gid = aws(region, "ec2", "create-security-group", "--group-name", NAME, "--vpc-id", vpc,
                   "--description", "SSH to the paperplane box from the owner machine")["GroupId"]
         perms = []
-    my_ip = urllib.request.urlopen("https://checkip.amazonaws.com", timeout=10).read().decode().strip()
-    want = f"{my_ip}/32"
-    if [r["CidrIp"] for p in perms for r in p.get("IpRanges", [])] != [want]:
-        if perms:
-            aws(region, "ec2", "revoke-security-group-ingress", "--group-id", gid, "--ip-permissions", json.dumps(perms))
-        aws(region, "ec2", "authorize-security-group-ingress", "--group-id", gid,
-            "--protocol", "tcp", "--port", "22", "--cidr", want)
+    admit(region, gid, perms)
     return gid
 
 
@@ -1046,7 +1106,7 @@ def cmd_status(a) -> int:
             box.lease_end, box.last_seen = lease, now()
             save_box(box)
     print(f"cloud-box: up {duration(now() - box.launched_at)}, {box.type} {box.az}, "
-          f"{'reachable' if lease else 'NOT reachable'}; lease until {local_hm(box.end)} "
+          f"{'reachable' if lease else 'NOT reachable (' + address_note(box) + ')'}; lease until {local_hm(box.end)} "
           f"(in {duration(box.end - now())}); ${box.rate:.2f}/h, session "
           f"${box.rate * (now() - box.launched_at) / 3600:.2f}; {month}")
     if a.brief or not lease:
