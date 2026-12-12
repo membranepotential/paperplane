@@ -11,11 +11,14 @@
 
 use egui::Key;
 use paper_fold::FoldError;
+use paper_geom::DVec2;
 
 use super::folding::{H, HALF, W, crease_the_centre, fold_the_corners, fold_the_slanted_edges};
 use super::{Device, Player};
 use crate::fold_stage::bench;
-use crate::fold_stage::{FoldTool, Kind};
+use crate::fold_stage::gesture::Gesture;
+use crate::fold_stage::propose::Draft;
+use crate::fold_stage::{Action, FoldTool, Kind};
 use crate::plane::Origin;
 use crate::ui::pen::Pen;
 use crate::ui::text::fold_error;
@@ -199,4 +202,39 @@ fn a_packet_halved_six_times_is_too_thick_to_halve_again() {
     assert_eq!(halvings, 6);
     player.sees_a_refusal("Too many layers to fold this close to the edge.");
     assert!(player.draws_a_problem(), "the stretch of the line with too many layers is marked");
+}
+
+/// The owner's session of 2026-12-11 (weakness row 13, request 110): after
+/// a crease across the sheet and the two corners, 17 drags in two minutes
+/// took the left edge onto the centre line and were refused with "No
+/// flaps on the other side match this fold". The point aimed at lay half
+/// a millimetre to two below the one where the fold runs through the tip,
+/// so the fold reached over the centre line. Now the drag lands on that
+/// point, where the crease meets the mirror line, and folds both sides.
+#[test]
+fn the_owners_drag_of_the_slanted_edge_onto_the_centre_line_folds() {
+    const OWNERS: &str = "(
+        paper: (size: (width: 0.21, height: 0.297), grammage: 80.0, thickness: 0.1),
+        steps: [
+            Crease(PointOnto(moving: ((0.0, 0.1485)), target: ((0.21, 0.1485)))),
+            Fold(line: PointOnto(moving: ((0.0, 0.297)), target: ((0.105, 0.192))), direction: Valley, flaps: All),
+            Fold(line: PointOnto(moving: ((0.21, 0.297)), target: ((0.105, 0.192))), direction: Valley, flaps: All),
+        ],
+        shape: (hinges: [], bends: [], orientation: (axis: Free(point: (0.105, 0.0), direction: 90.0), up: TowardViewer)),
+    )";
+    for mut player in [Player::desktop(Origin::BlankSheet), Player::phone(Origin::BlankSheet)] {
+        player.open(ron::from_str(OWNERS).expect("a program"));
+        assert!(player.state().mirror);
+        player.tool(FoldTool::PointToPoint);
+        // The owner's targets ran from 0.145 to 0.148 up the centre line.
+        player.drag(player.at(0.0, 0.192), player.at(HALF, 0.146));
+        assert!(player.can_press("fold-commit"), "the drag folds: {:?}", player.hint_line());
+        let Action::Line(Gesture::Proposed { draft: Draft::PointOnto { target, .. }, .. }) = player.action() else {
+            panic!("a line waits: {:?}", player.action());
+        };
+        assert!(target.point.0.distance(DVec2::new(HALF, H / 2.0)) < 1e-9, "{target:?}");
+        player.push("fold-commit");
+        player.settle();
+        assert_eq!(player.program().steps.len(), 5, "the fold and its mirror image");
+    }
 }
