@@ -337,7 +337,6 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
     if ui.input(|input| input.pointer.any_pressed()) {
         ui.ctx().data_mut(|data| data.remove::<String>(told_id()));
     }
-    let clicked_at = ui.input(|input| input.pointer.interact_pos().filter(|_| input.pointer.primary_clicked()));
     let mut draw_row = |ui: &mut Ui, row: &[Tool<'a>], placed: &[Rect], pressed_at: fn(usize) -> Pressed| {
         for (index, (tool, rect)) in row.iter().zip(placed).enumerate() {
             if !view.contains_rect(*rect) {
@@ -347,7 +346,10 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
             if button(ui, &tool, *rect) {
                 pressed = Some(pressed_at(index));
             }
-            if tool.look == FreeLook::Off && clicked_at.is_some_and(|at| rect.contains(at)) {
+            // The button's own response: a click on a list over it is not
+            // a click on it.
+            let clicked = || ui.ctx().read_response(egui::Id::unique(tool.id.as_str())).is_some_and(|r| r.clicked());
+            if tool.look == FreeLook::Off && clicked() {
                 ui.ctx().data_mut(|data| data.insert_temp(told_id(), tool.tip.to_owned()));
             }
             if rows.open == Some(tool.id.as_str()) && tool.look != FreeLook::Off {
@@ -373,7 +375,7 @@ pub fn told(ui: &Ui) -> Option<String> {
 }
 
 fn told_id() -> egui::Id {
-    egui::Id::new("fold-off-button-told")
+    egui::Id::unique("fold-off-button-told")
 }
 
 /// What the player did in a list that a button of the rows opened, in one

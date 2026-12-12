@@ -222,6 +222,10 @@ pub struct BendRefusal {
 /// What a bend line the player has chosen comes to.
 pub type BendProposal = Result<BendOffer, Box<BendRefusal>>;
 
+/// The bends one choice of flaps adds and the plane they make, or why
+/// that choice does not bend.
+type Attempt = Result<(Vec<Bend>, PlaneGeometry), BendWhy>;
+
 /// The bends that the line `draft` would add to `shape`, or why not. The
 /// flaps are chosen as for a fold: see `propose`.
 pub fn propose_bend(
@@ -237,7 +241,7 @@ pub fn propose_bend(
         .map_err(|error| Box::new(BendRefusal { why: BendWhy::Line(error), line: None }))?;
     let refused = |why: BendWhy| Box::new(BendRefusal { why, line: Some(line) });
     let total = flaps(packet, &spec).map_err(|error| refused(BendWhy::Line(error)))?.len().max(1);
-    let attempt = |run: FlapRun| -> Result<(Vec<Bend>, PlaneGeometry), BendWhy> {
+    let attempt = |run: FlapRun| -> Attempt {
         let flaps = run.choice(total);
         let bend = Bend { line: spec, direction: Direction::Valley, angle: NEW_BEND, flaps };
         let mut bends = vec![bend.clone()];
@@ -258,8 +262,7 @@ pub fn propose_bend(
         }
     };
     // A bend takes flaps from the top, as a valley fold does.
-    let mut tried: Vec<(FlapRun, Result<(Vec<Bend>, PlaneGeometry), BendWhy>)> =
-        (1..=total).map(FlapRun::top).map(|run| (run, attempt(run))).collect();
+    let mut tried: Vec<(FlapRun, Attempt)> = (1..=total).map(FlapRun::top).map(|run| (run, attempt(run))).collect();
     let legal: Vec<FlapRun> = tried.iter().filter(|(_, bends)| bends.is_ok()).map(|(run, _)| *run).collect();
     let in_half = mirror.is_some_and(|mirror| halves_lie_on_each_other(packet, &mirror));
     let paired =
