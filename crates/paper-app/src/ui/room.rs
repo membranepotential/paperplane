@@ -27,9 +27,9 @@ pub const FOR_A_FINGER: Smallest = Smallest {
     sizes: &[
         Vec2::new(828.0, 388.0),
         Vec2::new(788.0, 448.0),
-        Vec2::new(616.0, 500.0),
+        Vec2::new(596.0, 500.0),
         Vec2::new(468.0, 572.0),
-        Vec2::new(356.0, 624.0),
+        Vec2::new(348.0, 624.0),
         Vec2::new(320.0, 684.0),
     ],
 };
@@ -39,9 +39,9 @@ pub const FOR_A_MOUSE: Smallest = Smallest {
     sizes: &[
         Vec2::new(828.0, 300.0),
         Vec2::new(788.0, 348.0),
-        Vec2::new(616.0, 388.0),
+        Vec2::new(596.0, 388.0),
         Vec2::new(476.0, 436.0),
-        Vec2::new(356.0, 488.0),
+        Vec2::new(348.0, 488.0),
         Vec2::new(320.0, 536.0),
     ],
 };

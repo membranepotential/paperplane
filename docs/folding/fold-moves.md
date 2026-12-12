@@ -2,8 +2,8 @@
 
 This page holds the squash fold (D109), which is built in the engine, and what is left of the first design of the fold lines from alignments (D108). The decision D108 is on [aligned-lines.md](aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each). Written 2026-12-11 for request 134.
 
-- **D108, fold lines from alignments, is built in the engine.** Its page is [aligned-lines.md](aligned-lines.md), which holds the decision and what was built. The section [The first design of the fold lines from alignments](#the-first-design-of-the-fold-lines-from-alignments) below keeps what that page does not say. The fold screen does not offer these lines yet.
-- **D109, the squash fold, is built in the engine** (`paper_fold::squash`). The fold screen has no tool for it, and no way to choose a spine.
+- **D108, fold lines from alignments, is built in the engine.** Its page is [aligned-lines.md](aligned-lines.md), which holds the decision and what was built. The section [The first design of the fold lines from alignments](#the-first-design-of-the-fold-lines-from-alignments) below keeps what that page does not say. The fold screen makes them with the tool "Align" ([D112](../interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments)).
+- **D109, the squash fold, is built in the engine** (`paper_fold::squash`). The fold screen offers it as "Squash" in the list of moves of a line that waits, and lets the player choose the spine of a tip that opens at several folds ([D113](../interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which)).
 
 The outcome. Every fold line is fixed by alignments that use up its two degrees of freedom, so one new kind of line construction, a pair of one-equation alignments, gives the four constructions the engine lacks (Huzita–Justin axioms 4 to 7) without a variant per axiom. The squash fold needs no step of its own: it is an inside reverse fold on the line halfway between the spine and the hinge, then a fold of one side over the hinge, and the engine builds the two steps from the hinge. Which paper of the flap goes which way is read from the paper as it lies, by the rule of the reverse fold ([D110](tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers)). The squash folds of the Sky King, the Zero Fighter, the Suzy Lock and the Boomerang fold this way, with every check of the fuzz test green.
 
@@ -49,9 +49,9 @@ Two notes on the source:
 - Lucero adds an eighth operation to Lang's seven, the fold along a line that exists, which makes no new line ([Lucero 2017](#sources)). In the engine that is `Through` with two points of a crease.
 - No plane of the survey uses axiom 6 (the cubic): none of the 56 rows names a construction beyond O1 to O3 for its folds. The folding aids that the owner asked for are its use (unverified for planes outside the survey). It is built with the others, because leaving it out would have needed one more rule in `Alignments::new`.
 
-### Ideas for the fold screen (not built)
+### Ideas for the fold screen (history)
 
-The screen is not part of D108. What the first design thought it could do with the picks:
+The screen is not part of D108; what it does is [D112](../interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments). What the first design thought it could do with the picks:
 
 - A point pick can mean: on the fold, the moving point of "point onto line" or "point onto point", the target of "line onto point" or "point onto point". A line pick can mean: the target of "point onto line", the moving line of "line onto point", a line onto itself, or one edge of "line onto line". `readings` lists the combinations of the picks so far that fix a line, and those that need one more pick.
 - A pair gives at most three lines. The screen could show the one nearest to the pointer, and let the next press of the same tool key go on to the next. The engine solves all of them at every pointer move; the fold screen already keeps answers per packet and line ([what the fold screen asks](README.md#what-the-fold-screen-asks)).
@@ -176,8 +176,8 @@ Described here, not built.
 - **The Shape step.** Neither step of a squash opens. A hinge on the reverse fold is refused as `Locked`, like every reverse fold ([D45](tucks-and-reverse-folds.md#shaping-d9)). A hinge on the fold over the hinge is refused as `LaidFlat`. Measured on the Boomerang's squash.
 - **The crease pattern** is computed from the facets (`fold_assignment`), so it needs nothing: the spine beyond the hinge shows as flat, `ℓ` on both sides as new creases. The FOLD export follows.
 - **The flight geometry** needs nothing: the packet is flat, and `PlaneGeometry` sees facets.
-- **The step list** shows the two steps. A line "Squash the flap on" for the pair needs a mark in the program that the two belong together; there is none.
-- **The fold screen** can offer a squash tool that asks for the hinge and the flap, shows the result of `squash` as its preview, and adds both steps. Where the squash is refused with several spines it must let the player choose one ([what the fold screen needs](tucks-and-reverse-folds.md#what-the-fold-screen-needs)).
+- **The step list** shows the two steps (built, [D113](../interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which)). A line "Squash the flap on" for the pair needs a mark in the program that the two belong together; there is none.
+- **The fold screen** (built 2026-12-12, [D113](../interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which)) offers the squash as a move of the line that waits, which is the hinge: its preview is what `squash` returns, and it adds both steps as one edit, so one undo takes both back. Where the squash is refused with several spines it marks them and lets the player choose one.
 
 ## What is open
 

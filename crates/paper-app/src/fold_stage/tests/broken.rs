@@ -101,7 +101,7 @@ fn a_plane_that_does_not_fold_says_so_in_every_state_of_the_hint_line() {
         player.says_it_does_not_fold("a line that waits");
         if player.device == Device::Mouse {
             let after =
-                player.hint_line().iter().any(|text| text.ends_with(text::waiting(Kind::Crease, Move::Fold, 1)));
+                player.hint_line().iter().any(|text| text.ends_with(text::waiting(Kind::Crease, Move::Fold, false)));
             assert!(after, "a wide hint line has room for the line as well: {:?}", player.hint_line());
         }
         player.take(Action::Choosing(Menu::Flaps(Waiting { draft, pick })));

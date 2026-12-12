@@ -8,9 +8,12 @@
 
 use paper_fold::Preset;
 
+use super::aligning::several_lines;
 use super::folding::{H, HALF, aim_the_corner_fold, crease_the_centre};
 use super::moves::{INSIDE, the_line_of_step};
+use super::squash::{boomerang_hinge, sky_king_hinge};
 use super::{Device, Player};
+use crate::fold_stage::propose::Move;
 use crate::fold_stage::{FoldTool, Kind};
 use crate::golden;
 use crate::plane::Origin;
@@ -137,5 +140,47 @@ fn a_reverse_fold_waits_with_its_hidden_tips_dashed() {
         let mut player = the_line_of_step(player, 3);
         player.choose_move(INSIDE).expect("the list offers an inside reverse fold");
         check(&mut player, "reverse", device);
+    }
+}
+
+/// "Align" after two actions that give several lines: the lines in
+/// pencil, the strong one with its ghost, the keys on the buttons (D112).
+#[test]
+fn the_lines_of_a_pair_wait_to_be_taken() {
+    for (mut player, device) in players(Origin::BlankSheet) {
+        player.mirror(false);
+        player.tool(FoldTool::Align);
+        let (acts, _) = several_lines(&mut player);
+        acts.into_iter().for_each(|act| player.act(act));
+        check(&mut player, "align-choosing", device);
+    }
+}
+
+/// The list of the advanced tools, open (D112).
+#[test]
+fn the_advanced_tools_open_in_a_list() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.push("tool-advanced");
+    check(&mut player, "advanced-open", "desktop");
+}
+
+/// The Boomerang's squash previewed on its hinge (D113).
+#[test]
+fn a_squash_waits_with_its_preview() {
+    for (player, device) in players(Origin::BlankSheet) {
+        let mut player = boomerang_hinge(player);
+        player.choose_move(Move::Squash).expect("the list offers the squash");
+        check(&mut player, "squash", device);
+    }
+}
+
+/// The Sky King's nose, which opens at three folds: their dots and the
+/// question (D113).
+#[test]
+fn the_spines_of_a_tip_are_marked() {
+    for (player, device) in players(Origin::BlankSheet) {
+        let mut player = sky_king_hinge(player);
+        player.choose_move(Move::Squash).expect("the squash can be chosen");
+        check(&mut player, "spines", device);
     }
 }

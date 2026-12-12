@@ -1,13 +1,13 @@
-//! The list of what a fold line does (D56): a plain fold, a tuck, an inside
-//! or an outside reverse fold. Each entry says in a few words what the move
-//! does, or, greyed out, why the line cannot make it: the engine was asked
-//! ([`super::propose::moves`]). The list opens from "Tuck, reverse" in the
-//! top row (D89) and stands under it.
+//! The list of what a fold line does (D56, D113): a plain fold, a tuck, an
+//! inside or an outside reverse fold, a squash. Each entry says in a few
+//! words what the move does, or, greyed out, why the line cannot make it:
+//! the engine was asked ([`super::propose::moves`]). The list opens from
+//! "Other folds" in the top row (D89) and stands under it.
 
 use egui::accesskit::Role;
 use egui::{Align2, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Ui, Vec2, WidgetInfo};
 
-use super::propose::{FlapPick, Offered, Pick};
+use super::propose::{Offered, Pick};
 use super::{Command, FoldState, Waiting, text, tools};
 use crate::ui::registry::{self, TestId};
 use crate::ui::{text as shell_text, theme, widgets};
@@ -62,7 +62,7 @@ fn moves_of(ui: &mut Ui, state: &FoldState, line: Waiting, moves: &[Offered]) ->
             Ok(()) => entry(ui, id, name, text::move_note(*how, state.kind), line.pick.how == *how, true),
             Err(not) => entry(ui, id, name, text::not_here(not, *how, state.kind), false, false),
         };
-        let pick = Pick { how: *how, flaps: FlapPick::Suggested };
+        let pick = Pick::of(*how);
         if response.clicked() {
             picked.command = Some(Command::Move(*how));
         }

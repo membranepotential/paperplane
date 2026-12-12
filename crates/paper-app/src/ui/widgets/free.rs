@@ -68,9 +68,10 @@ pub fn free_button_size(ui: &Ui, label: &str, labels: Labels, opens: bool) -> Ve
 /// A free button at `rect`, which [`free_button_size`] sized. `paint_icon`
 /// paints the icon into a square in a colour. `opens` adds a small
 /// triangle after the label: the button opens a list. `tip` says what the
-/// button does, or why it is off. Records the test name `id`. Returns
-/// whether the player pressed it in this frame; one that is off is never
-/// pressed.
+/// button does, or why it is off. `key` is the name of the key that
+/// presses it, shown small in its upper right corner. Records the test
+/// name `id`. Returns whether the player pressed it in this frame; one
+/// that is off is never pressed.
 ///
 /// It lies over the 3D view, which takes clicks and drags. Egui gives a
 /// press to the view behind a control that senses less than the view
@@ -88,6 +89,7 @@ pub fn free_button(
     look: FreeLook,
     opens: bool,
     tip: &str,
+    key: Option<&str>,
     paint_icon: &dyn Fn(&Painter, Rect, Color32),
 ) -> bool {
     let enabled = look != FreeLook::Off;
@@ -125,6 +127,10 @@ pub fn free_button(
         let control = metrics(ui).control_height;
         let icon_box = Rect::from_min_size(rect.min, Vec2::new(rect.width(), control));
         paint_icon(painter, Rect::from_center_size(icon_box.center(), Vec2::splat(side)), ink);
+        if let Some(key) = key {
+            let corner = Pos2::new(rect.right() - theme::SPACE_1, rect.top() + theme::SPACE_1 / 2.0);
+            painter.text(corner, egui::Align2::RIGHT_TOP, key, label_font(), ink);
+        }
         if labels == Labels::Shown {
             let galley = painter.layout_no_wrap(label.to_owned(), label_font(), ink);
             let chevron = if opens { theme::SPACE_3 } else { 0.0 };

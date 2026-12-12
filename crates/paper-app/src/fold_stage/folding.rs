@@ -4,23 +4,26 @@
 //! This module holds the frame: `show`, `draw`, the question about later
 //! steps, the fold that turns into place and the side panels. Its parts:
 //! `input` reads the keys and the pointer, `scene` draws into the 3D view
-//! and the lens, `wording` says what the hint line and a refusal say,
+//! and the lens, `aligning` does all three for the tool "Align" (D112),
+//! `wording` says what the hint line and a refusal say,
 //! `notes` notes the line for the journal, and `tool_row`, `measure_card`
 //! and `reason_card` draw what their names say. The Shape step uses
 //! `input` and `scene` too, through the re-exports below.
 
+mod aligning;
 mod input;
 mod measure_card;
 mod notes;
 mod reason_card;
 mod scene;
+mod spines;
 mod tool_row;
 mod wording;
 
 use std::sync::Arc;
 
 use egui::{Pos2, Ui};
-use paper_fold::{HingeAngle, Shape, Step, ViewFrom, shape};
+use paper_fold::{HingeAngle, PaperPoint, Shape, Step, ViewFrom, shape};
 use paper_geom::{Angle, DVec2};
 use paper_render::Exaggeration;
 
@@ -30,10 +33,12 @@ use notes::note_line;
 use reason_card::reason_card;
 pub use scene::{Table, draw_grips, draw_line, exaggeration, lens};
 use scene::{draw_measure, draw_proposal};
+pub use spines::spines_of;
 use tool_row::{Row, tool_row};
 pub use wording::fold_problem;
 use wording::{at_rest, doing, lone_fold, reason};
 
+use super::align::{Aligning, Hand};
 use super::bench::{self, Bench};
 use super::gesture::{Gesture, Reach};
 use super::hint;
@@ -43,7 +48,7 @@ use super::pick::Ticks;
 use super::propose::{Ask, Choice, Draft, FlapPick, Offered, Pick, Proposal, choices, moves, propose};
 use super::sight::Asked;
 use super::tools;
-use super::{Action, Command, FoldState, FoldTab, ROOM, Turn, Turning, Waiting, panels, text};
+use super::{Action, Command, FoldState, FoldTab, FoldTool, ROOM, Turn, Turning, Waiting, panels, text};
 use crate::plane::Plane;
 use crate::screen::{CameraRequest, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame, ScreenOutput, WORK_SPOT};
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
@@ -135,7 +140,7 @@ fn line_shown(action: &Action) -> Gesture<Pick> {
         Action::Line(gesture) => *gesture,
         Action::Choosing(menu) => menu.waiting().map_or(Gesture::Idle, waiting),
         Action::Confirming { draft, pick, .. } => Gesture::Proposed { draft: *draft, pick: *pick },
-        Action::Bending(_) => Gesture::Idle,
+        Action::Bending(_) | Action::Aligning(_) => Gesture::Idle,
     }
 }
 
@@ -144,7 +149,7 @@ fn draw(
     frame: &ScreenFrame<'_, FoldTab>,
     state: &mut FoldState,
     plane: &Plane,
-    keys: Keys,
+    mut keys: Keys,
     shown: usize,
 ) -> (ScreenOutput, Option<Command>) {
     let packet = plane.packet_after(shown);
@@ -171,22 +176,65 @@ fn draw(
         Action::Confirming { .. } => Pointer::Screen,
         _ => Pointer::Camera,
     };
-    if let Action::Line(gesture) = &mut state.action {
-        let input = read_pointer(ui, frame.view);
-        *gesture = gesture.after(tool, &input, &reach);
-        if gesture.holds_the_pointer() {
-            pointer = Pointer::Screen;
+    // A mouse that moved over the view in this frame: the strong line of
+    // "Align" follows it, and stays where a key put it while it rests.
+    let moved = ui.input(|input| input.pointer.is_moving());
+    let hover_moved = frame.view.response.hover_pos().filter(|_| moved && !metrics.touch);
+    let mirror = state.mirror.then_some(plane.program().mirror);
+    let ask = |draft: Draft, pick: Pick| Ask { packet, picks: &picks, draft, kind, mirror, pick, side };
+    // The spines a reverse fold or a squash of the line that waits can open
+    // at, where the engine names several (D113). A press on one is the
+    // spine's, not a new line's.
+    let spines = match &state.action {
+        Action::Line(Gesture::Proposed { draft, pick }) if pick.how.opens_at_a_spine() => {
+            let (draft, open) = (*draft, Pick::of(pick.how).with_flaps(pick.flaps));
+            let asked = Asked { draft, pick: open, kind, mirror };
+            state.sight.spines.get(asked, || spines_of(&propose(&ask(draft, open)), packet)).clone()
         }
+        _ => Vec::new(),
+    };
+    let spine_at = |at: Pos2| spines::at(&spines, &to_window, metrics.snap_distance, at);
+    let mut input = read_pointer(ui, frame.view);
+    if input.pressed.is_some_and(|at| spine_at(at).is_some()) {
+        input.pressed = None;
+    }
+    let mut align_command = None;
+    let holds = match &mut state.action {
+        Action::Line(gesture) if tool != FoldTool::Align => {
+            *gesture = gesture.after(tool, &input, &reach);
+            gesture.holds_the_pointer().then_some(input)
+        }
+        Action::Line(_) | Action::Aligning(_) if tool == FoldTool::Align => {
+            let before = std::mem::take(&mut state.action);
+            // Enter takes the strong line of a pair; it folds nothing yet.
+            let choosing = matches!(before, Action::Aligning(Aligning::Choosing(_)));
+            let (after, command) =
+                aligning::after(before, &input, &reach, packet, hover_moved, keys.commit, metrics.touch);
+            keys.commit &= !choosing;
+            state.action = after;
+            align_command = command;
+            match &state.action {
+                Action::Aligning(aligning) if aligning.holds_the_pointer() => Some(input),
+                _ => None,
+            }
+        }
+        // A line of "Align" under way ends with its tool.
+        Action::Aligning(_) => {
+            state.action = Action::default();
+            None
+        }
+        _ => None,
+    };
+    if let Some(input) = holds {
+        pointer = Pointer::Screen;
         // A press on the paper is taken at once: the paper stops turning.
-        if input.pressed.is_some() && gesture.holds_the_pointer() {
+        if input.pressed.is_some() {
             state.turning = None;
         }
     }
     let gesture = line_shown(&state.action);
     let interactive = matches!(state.action, Action::Line(_));
-    let mirror = state.mirror.then_some(plane.program().mirror);
-    let ask = |draft: Draft, pick: Pick| Ask { packet, picks: &picks, draft, kind, mirror, pick, side };
-    let chosen = gesture.draft(tool, &reach);
+    let chosen = gesture.draft(tool, &reach).or_else(|| aligning::strong(&state.action));
     let waiting = gesture.waiting().map(|(draft, pick)| Waiting { draft, pick });
     // The engine is asked once about a line: the answer is kept while the
     // line, the move, the flaps, the kind and "Mirror" stay as they are.
@@ -213,7 +261,7 @@ fn draw(
     note_line(ui.ctx(), state, plane, asked, proposal.as_ref(), &offered_moves, shown);
 
     let lone = lone_fold(state, plane, proposal.as_ref());
-    let mut command = side_panels(ui, frame, state, plane, shown, lone);
+    let mut command = side_panels(ui, frame, state, plane, shown, lone).or(align_command);
     // The large crease pattern lies over the view and its rows (row 100).
     let row = match state.pattern {
         PatternView::Large { .. } => {
@@ -237,22 +285,46 @@ fn draw(
         command = command.or(measure_card(ui, row.free, &picks, draft, &to_window).map(Command::Line));
     }
 
-    // The ghost follows the choice of flaps or the move under the pointer.
-    let previewed = row.hovered.zip(waiting).map(|(pick, Waiting { draft, .. })| {
+    // The ghost follows the choice of flaps or the move under the pointer,
+    // or the spine under the mouse.
+    let mouse = frame.view.response.hover_pos().filter(|_| !metrics.touch);
+    let spine_hovered = mouse.and_then(spine_at);
+    let hovered = row.hovered.or_else(|| Some(waiting?.pick.at_spine(spine_hovered?)));
+    let previewed = hovered.zip(waiting).map(|(pick, Waiting { draft, .. })| {
         state.sight.hovered.get(Asked { draft, pick, kind, mirror }, || propose(&ask(draft, pick))).clone()
     });
-    let how = row.hovered.or(chosen.map(|(_, pick)| pick)).unwrap_or_default().how;
+    if interactive && let Some(Waiting { pick, .. }) = waiting {
+        // What the view shows for a spine: the preview of the one the line
+        // opens at, or of the one under the mouse.
+        let preview = |spine: PaperPoint| {
+            if pick.spine() == Some(spine) {
+                proposal.as_ref()
+            } else if spine_hovered == Some(spine) {
+                previewed.as_ref()
+            } else {
+                None
+            }
+        };
+        let clicked = input.clicked.and_then(spine_at);
+        command = command.or(spines::command(&spines, pick, clicked, keys.walk, preview, shown));
+    }
+    let how = hovered.or(chosen.map(|(_, pick)| pick)).unwrap_or_default().how;
     let proposal = previewed.or(proposal);
     let lone = lone_fold(state, plane, proposal.as_ref()).map(|step| state.row_of_step(step));
     let state = &*state;
 
     // The mouse shows what a press would take; a finger has no hover.
     let hover = frame.view.response.hover_pos().filter(|_| !metrics.touch && !gesture.holds_the_pointer());
-    let aimed = match gesture {
-        Gesture::Dragging { grip, pointer } => reach.grip_at(tool, pointer, Some(&grip)),
-        Gesture::Chosen(first) => hover.and_then(|at| reach.grip_at(tool, at, Some(&first))),
-        Gesture::Idle | Gesture::Proposed { .. } => hover.and_then(|at| reach.grip_at(tool, at, None)),
-        Gesture::Lost | Gesture::Touched { .. } => None,
+    let under_way = match &state.action {
+        Action::Aligning(aligning) => Some(aligning),
+        _ => None,
+    };
+    let aimed = match (under_way, gesture) {
+        (Some(aligning), _) => aligning::aimed(aligning, &reach, hover),
+        (None, Gesture::Dragging { grip, pointer }) => reach.grip_at(tool, pointer, Some(&grip)),
+        (None, Gesture::Chosen(first)) => hover.and_then(|at| reach.grip_at(tool, at, Some(&first))),
+        (None, Gesture::Idle | Gesture::Proposed { .. }) => hover.and_then(|at| reach.grip_at(tool, at, None)),
+        (None, Gesture::Lost | Gesture::Touched { .. }) => None,
     };
     let reason = match &proposal {
         Some(Err(refusal)) => Some(reason(state, refusal, how, &offered_moves, lone)),
@@ -261,9 +333,14 @@ fn draw(
     // The tools stand over the view (D88): the hint line has the bottom
     // bar to itself.
     let hint_place = hint_place(frame);
+    let doing = match under_way {
+        Some(aligning) => aligning::doing(aligning, proposal.as_ref(), metrics.touch),
+        None => None,
+    }
+    .or_else(|| doing(state, &picks, gesture, aimed, proposal.as_ref(), reason.as_deref(), how, metrics.touch));
     let line = hint::line(
         fold_problem(state, plane),
-        doing(state, &picks, gesture, aimed, proposal.as_ref(), reason.as_deref(), how, metrics.touch),
+        doing,
         || at_rest(state, plane, aimed, shown, metrics.touch),
         |text| widgets::hint_fits(ui, hint_place, text),
     );
@@ -291,6 +368,10 @@ fn draw(
         if interactive && waiting.is_none() {
             draw_grips(&mut scene, &table, tool, gesture.first(), aimed);
         }
+        if let Some(aligning) = under_way {
+            aligning::draw(&mut scene, &table, aligning, aimed);
+        }
+        spines::draw(&mut scene, &table, &spines);
         if let Some(proposal) = &proposal {
             let draft = chosen.map(|(draft, _)| draft);
             draw_proposal(&mut scene, &table, proposal, draft, kind, frame.view.projection.camera.eye);
@@ -301,10 +382,14 @@ fn draw(
             }
         }
     }
+    let finger = match (gesture, under_way.and_then(Aligning::hand)) {
+        (Gesture::Dragging { pointer, .. }, _) | (_, Some(Hand::Down { pointer, .. })) => Some(pointer),
+        _ => None,
+    };
     if metrics.touch
-        && let Gesture::Dragging { pointer, .. } = gesture
+        && let Some(finger) = finger
     {
-        lens(ui, frame.view, &table, pointer, aimed, proposal.as_ref(), kind);
+        lens(ui, frame.view, &table, finger, aimed, proposal.as_ref(), kind);
     }
 
     let lying = flat.map(|flat| Placed { geometry: Arc::clone(flat), pose: table.bench.pose() });

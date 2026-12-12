@@ -80,3 +80,18 @@ fn a_refused_move_is_journaled_with_a_program_the_engine_refuses_again() {
     let again = paper_fold::fold(&program).expect_err("the engine refuses the kept program again");
     assert!(format!("{again:?}").contains("PassesThrough"), "{again:?}");
 }
+
+/// A squash chosen from the list is journaled by its name, and its two
+/// steps reach the program (D113).
+#[test]
+fn a_squash_is_journaled_by_its_name() {
+    let (player, log) = journaled();
+    let mut player = super::squash::boomerang_hinge(player);
+    player.choose_move(crate::fold_stage::propose::Move::Squash).expect("the list offers the squash");
+    player.push("fold-commit");
+    player.app.advance(0.5);
+    let entries = log.entries();
+    let events: Vec<&Event> = entries.iter().map(|entry| entry.event()).collect();
+    assert!(events.contains(&&Event::MoveChosen { how: MoveName::Squash }), "{events:#?}");
+    assert_eq!(player.program().steps.len(), 3, "the fold in half and the two steps of the squash");
+}

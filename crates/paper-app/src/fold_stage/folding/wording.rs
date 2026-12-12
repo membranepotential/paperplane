@@ -46,7 +46,7 @@ pub(super) fn reason(
     let other = match how {
         Move::Fold => Some(Move::Tuck),
         Move::Reverse(way) => Some(Move::Reverse(propose::other_way(way))),
-        Move::Tuck => None,
+        Move::Tuck | Move::Squash => None,
     };
     let works = other.filter(|other| moves.iter().any(|(this, fits)| this == other && fits.is_ok()));
     match works {
@@ -72,7 +72,7 @@ pub(super) fn doing(
     let said = match (gesture, proposal) {
         (_, Some(Err(_))) => (reason.unwrap_or_default().to_owned(), Tone::Problem),
         (Gesture::Proposed { draft, .. }, Some(Ok(offer))) => {
-            let waits = text::waiting(state.kind, how, offer.steps.len());
+            let waits = text::waiting(state.kind, how, offer.both_sides);
             // A crease from point to point runs between the two points, not
             // through them, and moves no paper a ghost could show (row 95).
             let through = matches!(draft, Draft::PointOnto { .. }) && state.kind == Kind::Crease;

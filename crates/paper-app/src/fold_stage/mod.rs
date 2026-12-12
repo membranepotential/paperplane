@@ -31,6 +31,8 @@
 //!
 //! - `pick`: what the pointer can take hold of on a packet.
 //! - `gesture`: from pointer input to a fold line the player chose.
+//! - `align`: the same for the tool "Align", whose line takes two actions
+//!   and may be one of several (D112).
 //! - `propose`: from that line to the steps the engine accepts, with the
 //!   mirrored partner and the choice of flaps, or to the refusal.
 //! - `steps`: the program as a list of entries, undo and redo.
@@ -56,6 +58,7 @@
 //!
 //! Text lives in [`text`].
 
+mod align;
 mod bench;
 mod folding;
 mod gesture;
@@ -83,6 +86,7 @@ use std::ops::Range;
 use egui::{Key, Modifiers, Ui};
 use paper_fold::{Bend, FoldProgram, MirrorLine, ShapeError, Step as FoldStep, ViewFrom};
 
+use self::align::Aligning;
 use self::gesture::Gesture;
 pub use self::propose::Kind;
 use self::propose::{Draft, FlapPick, FlapRun, Move, Pick};
@@ -136,6 +140,7 @@ pub fn move_name(how: crate::journal::event::MoveName) -> &'static str {
         MoveName::Tuck => Move::Tuck,
         MoveName::InsideReverse => Move::Reverse(paper_fold::ReverseWay::Inside),
         MoveName::OutsideReverse => Move::Reverse(paper_fold::ReverseWay::Outside),
+        MoveName::Squash => Move::Squash,
     })
 }
 
@@ -177,24 +182,37 @@ impl Tab for FoldTab {
     }
 }
 
-/// The four ways to choose a fold line (D18 "Folding by hand").
+/// The five ways to choose a fold line (D18 "Folding by hand", D112): three
+/// basic tools, and two advanced ones behind one button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FoldTool {
     #[default]
     PointToPoint,
     EdgeToEdge,
     TwoPoints,
+    /// A line from two alignments: through a point, square to a line, a
+    /// point onto a line (D112).
+    Align,
     Free,
 }
 
 impl FoldTool {
-    pub const ALL: [FoldTool; 4] = [FoldTool::PointToPoint, FoldTool::EdgeToEdge, FoldTool::TwoPoints, FoldTool::Free];
+    /// In the order of their keys, 1 to 5.
+    pub const ALL: [FoldTool; 5] =
+        [FoldTool::PointToPoint, FoldTool::EdgeToEdge, FoldTool::TwoPoints, FoldTool::Align, FoldTool::Free];
+    /// The tools behind the button "Advanced".
+    pub const ADVANCED: [FoldTool; 2] = [FoldTool::Align, FoldTool::Free];
+
+    pub fn is_advanced(self) -> bool {
+        FoldTool::ADVANCED.contains(&self)
+    }
 
     fn test_id(self) -> TestId {
         TestId::new(match self {
             FoldTool::PointToPoint => "tool-point-to-point",
             FoldTool::EdgeToEdge => "tool-edge-to-edge",
             FoldTool::TwoPoints => "tool-two-points",
+            FoldTool::Align => "tool-align",
             FoldTool::Free => "tool-free",
         })
     }
@@ -213,6 +231,8 @@ struct Waiting {
 enum Menu {
     /// On a phone, where the tools do not fit side by side.
     Tool,
+    /// The advanced tools, where the tools stand side by side (D112).
+    Advanced,
     /// On a phone: valley, mountain or crease. A line that waits stays.
     Kind(Option<Waiting>),
     /// The flaps that the line that waits can move.
@@ -228,7 +248,7 @@ impl Menu {
     /// The fold line that waits behind the open list.
     fn waiting(&self) -> Option<Waiting> {
         match self {
-            Menu::Tool | Menu::BendFlaps { .. } => None,
+            Menu::Tool | Menu::Advanced | Menu::BendFlaps { .. } => None,
             Menu::Kind(waiting) => *waiting,
             Menu::Flaps(waiting) | Menu::Moves(waiting) => Some(*waiting),
         }
@@ -238,6 +258,7 @@ impl Menu {
     fn opener(&self) -> &'static str {
         match self {
             Menu::Tool => "tool-menu",
+            Menu::Advanced => "tool-advanced",
             Menu::Kind(_) => "kind-menu",
             Menu::Moves(_) => "fold-move",
             Menu::Flaps(_) | Menu::BendFlaps { .. } => "fold-flaps",
@@ -291,6 +312,9 @@ enum Action {
     /// Shape step: choosing the line of a bend, on the packet laid flat.
     /// A bend has no move: only its flaps are chosen.
     Bending(Gesture<FlapPick>),
+    /// Fold step: a line of "Align" under way, not yet a line that waits
+    /// (D112). Once it is one, it waits as `Line(Gesture::Proposed)`.
+    Aligning(Aligning),
 }
 
 impl Default for Action {
@@ -309,7 +333,7 @@ impl Action {
         match self {
             Action::Line(Gesture::Proposed { draft, pick }) => Some(Waiting { draft: *draft, pick: *pick }),
             Action::Choosing(menu) => menu.waiting(),
-            Action::Line(_) | Action::Confirming { .. } | Action::Bending(_) => None,
+            Action::Line(_) | Action::Confirming { .. } | Action::Bending(_) | Action::Aligning(_) => None,
         }
     }
 
@@ -319,6 +343,7 @@ impl Action {
             Action::Choosing(menu) => menu.waiting().is_some(),
             Action::Confirming { .. } => true,
             Action::Bending(_) => false,
+            Action::Aligning(aligning) => *aligning != Aligning::default(),
         }
     }
 
@@ -355,6 +380,17 @@ enum Command {
     Flaps(FlapRun),
     /// The line shown makes this move, with the flaps suggested for it.
     Move(Move),
+    /// The reverse fold or squash shown opens at this spine (D113).
+    Spine(paper_fold::PaperPoint),
+    /// Choose again the aligned line of this step, which no longer lands
+    /// where it did (D112).
+    Again(usize),
+    /// The step at `step` takes this line in place of its own, after it
+    /// was chosen again.
+    Reland {
+        step: usize,
+        line: Draft,
+    },
     /// The line that waits becomes this one: the nearest line the engine
     /// offers for a refused one, or the line with a measure typed in.
     Line(Draft),
@@ -602,18 +638,20 @@ impl FoldState {
                     self.turning = Some(Turning { turn: Turn::Fold { from: shown, to }, elapsed: 0.0 });
                 }
             }
-            Command::Tool(tool) => {
-                self.tool = tool;
-                self.action = Action::default();
-            }
+            Command::Tool(tool) => match &mut self.action {
+                // The key of "Align" again: the next of its lines (D112).
+                Action::Aligning(Aligning::Choosing(choice)) if tool == FoldTool::Align => choice.next(),
+                _ => {
+                    self.tool = tool;
+                    self.action = Action::default();
+                }
+            },
             Command::Kind(kind) => {
                 self.kind = kind;
                 self.close_the_list();
                 // Another kind of line moves other flaps, and a crease or a
                 // direction makes no reverse fold.
-                self.change_line(|draft, pick| {
-                    (draft, Pick { how: pick.how.with_kind(kind), flaps: FlapPick::Suggested })
-                });
+                self.change_line(|draft, pick| (draft, Pick::of(pick.how.with_kind(kind))));
             }
             Command::Mirror(on) => self.mirror = on,
             Command::Menu(Some(menu)) => self.action = Action::Choosing(menu),
@@ -641,9 +679,25 @@ impl FoldState {
             }
             Command::Move(how) => {
                 self.close_the_list();
-                self.change_line(|draft, _| (draft, Pick { how, flaps: FlapPick::Suggested }));
+                self.change_line(|draft, _| (draft, Pick::of(how)));
             }
             Command::Line(line) => self.change_line(|_, pick| (line, pick)),
+            Command::Spine(spine) => self.change_line(|draft, pick| (draft, pick.at_spine(spine))),
+            Command::Again(step) => {
+                if let Some(choice) = align::again(plane, step, self.side) {
+                    self.progress = Progress::at(step, folded);
+                    self.turning = None;
+                    self.tool = FoldTool::Align;
+                    self.action = Action::Aligning(Aligning::Choosing(choice));
+                }
+            }
+            Command::Reland { step, line } => {
+                if let Some(old) = plane.program().steps.get(step) {
+                    let new = propose::with_line(old.clone(), line.spec());
+                    self.change_steps(plane, &Edit::Replace { at: step, step: new });
+                }
+                self.action = Action::default();
+            }
             Command::TurnOver => {
                 self.side = match self.side {
                     ViewFrom::Above => ViewFrom::Below,
@@ -705,7 +759,7 @@ impl FoldState {
         match &mut self.action {
             Action::Line(Gesture::Proposed { draft, pick }) => (*draft, *pick) = change(*draft, *pick),
             Action::Bending(Gesture::Proposed { draft, pick: flaps }) => {
-                let (changed, pick) = change(*draft, Pick { how: Move::Fold, flaps: *flaps });
+                let (changed, pick) = change(*draft, Pick::of(Move::Fold).with_flaps(*flaps));
                 (*draft, *flaps) = (changed, pick.flaps);
             }
             _ => {}

@@ -17,8 +17,9 @@
 //! ones it refuses; the screen restates none of the engine's rules.
 
 use paper_fold::{
-    Direction, FlapChoice, FoldError, LineSpec, Location, Mark, MirrorLine, MovingPiece, NoPartner, Packet, PairError,
-    PaperPoint, Preview, ReverseWay, Step, ViewFrom, flaps, fold_pair, preview_step, resolve_line,
+    Alignment, Alignments, Direction, FlapChoice, FoldError, LineSpec, Location, Mark, MirrorLine, MovingPiece,
+    NoPartner, Packet, PairError, PaperPoint, Preview, ReverseWay, Segment, SquashError, Step, StepRefused, ViewFrom,
+    WhyNoSpine, candidate_lines, flaps, fold_pair, fold_step, preview_step, resolve_line, squash,
 };
 use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
@@ -66,23 +67,39 @@ pub enum Move {
     /// The tip of a flap that is folded in two goes in between its two
     /// layers, or wraps around them (D44). It has no direction.
     Reverse(ReverseWay),
+    /// The flap is opened and pressed flat with its spine on the line, the
+    /// hinge (D109, D113): an inside reverse fold, then a fold of one side
+    /// over the hinge, valley for the upper side, mountain for the lower.
+    Squash,
 }
 
 impl Move {
-    pub const ALL: [Move; 4] =
-        [Move::Fold, Move::Tuck, Move::Reverse(ReverseWay::Inside), Move::Reverse(ReverseWay::Outside)];
+    pub const ALL: [Move; 5] =
+        [Move::Fold, Move::Tuck, Move::Reverse(ReverseWay::Inside), Move::Reverse(ReverseWay::Outside), Move::Squash];
 
-    /// The step that makes this move along `line`. `direction` is the one
-    /// the player asked for, as stored; a reverse fold has none.
-    pub fn step(self, line: LineSpec, direction: Direction, flaps: FlapChoice) -> Step {
-        match self {
-            Move::Fold => Step::Fold { line, direction, flaps },
-            Move::Tuck => Step::Tuck { line, direction, flaps },
-            Move::Reverse(way) => Step::Reverse { line, way, flaps, spine: None },
-        }
+    /// The steps that make this move along `line` on `packet`: one, or the
+    /// two of a squash, which the engine builds. `direction` is the one the
+    /// player asked for, as stored; a reverse fold has none. `spine` is the
+    /// spine of a reverse fold or a squash, if the player chose one.
+    fn steps(
+        self,
+        packet: &Packet,
+        line: LineSpec,
+        direction: Direction,
+        flaps: FlapChoice,
+        spine: Option<PaperPoint>,
+    ) -> Result<Vec<Step>, SquashError> {
+        Ok(match self {
+            Move::Fold => vec![Step::Fold { line, direction, flaps }],
+            Move::Tuck => vec![Step::Tuck { line, direction, flaps }],
+            Move::Reverse(way) => vec![Step::Reverse { line, way, flaps, spine }],
+            Move::Squash => squash(packet, &line, &flaps, direction, spine)?.steps.to_vec(),
+        })
     }
 
-    /// The move of a step; `None` for a crease.
+    /// The move of a step; `None` for a crease. A squash is two steps, so
+    /// no step is one.
+    #[cfg(test)]
     pub fn of(step: &Step) -> Option<Move> {
         match step {
             Step::Crease(_) => None,
@@ -98,8 +115,14 @@ impl Move {
     pub fn with_kind(self, kind: Kind) -> Move {
         match (self, kind) {
             (Move::Tuck, Kind::Valley | Kind::Mountain) => Move::Tuck,
+            (Move::Squash, Kind::Valley | Kind::Mountain) => Move::Squash,
             _ => Move::Fold,
         }
+    }
+
+    /// A reverse fold or a squash: the moves whose tip opens at a spine.
+    pub fn opens_at_a_spine(self) -> bool {
+        matches!(self, Move::Reverse(_) | Move::Squash)
     }
 }
 
@@ -111,19 +134,40 @@ pub fn other_way(way: ReverseWay) -> ReverseWay {
     }
 }
 
-/// What the player chose for a line besides where it runs: the move and
-/// the flaps. A new line starts as a fold of the flaps the screen suggests.
-/// A bend line uses only its flaps: nothing sets the move of one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// What the player chose for a line besides where it runs: the move, the
+/// flaps and the spine. A new line starts as a fold of the flaps the screen
+/// suggests. A bend line uses only its flaps: nothing sets the move of one.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Pick {
     pub how: Move,
     pub flaps: FlapPick,
+    /// The spine a reverse fold or a squash opens at, chosen by the player
+    /// where the engine finds several (D113). `None`: the engine finds it.
+    /// A fold and a tuck have none, and [`Pick::spine`] says so.
+    spine: Option<PaperPoint>,
 }
 
 impl Pick {
-    /// The same move with these flaps.
+    /// The move `how` of the flaps the screen suggests, at the spine the
+    /// engine finds.
+    pub fn of(how: Move) -> Pick {
+        Pick { how, flaps: FlapPick::Suggested, spine: None }
+    }
+
+    /// The same move with these flaps. Other flaps can open at other
+    /// spines, so the spine is the engine's again.
     pub fn with_flaps(self, flaps: FlapPick) -> Pick {
-        Pick { flaps, ..self }
+        Pick { flaps, spine: None, ..self }
+    }
+
+    /// The same move at this spine: for a reverse fold or a squash only.
+    pub fn at_spine(self, spine: PaperPoint) -> Pick {
+        Pick { spine: self.how.opens_at_a_spine().then_some(spine), ..self }
+    }
+
+    /// The spine chosen, if the move opens at one.
+    pub fn spine(self) -> Option<PaperPoint> {
+        self.spine.filter(|_| self.how.opens_at_a_spine())
     }
 }
 
@@ -140,6 +184,11 @@ pub enum Draft {
     /// A line drawn freely between two points of the packet. The paper on
     /// its left moves.
     Free { from: DVec2, to: DVec2 },
+    /// A line of two alignments, made with "Align" (D112): one of the lines
+    /// of `pair`, which runs along `line` on the packet and lands its
+    /// moving feature at `lands` (see [`paper_fold::Candidate`]). The paper
+    /// on the left of `line` moves.
+    Aligned { pair: Alignments, line: Line2, lands: PaperPoint },
 }
 
 impl Draft {
@@ -150,6 +199,8 @@ impl Draft {
             Draft::EdgeOnto { moving, target } => Draft::EdgeOnto { moving: target, target: moving },
             Draft::Through { from, to } => Draft::Through { from: to, to: from },
             Draft::Free { from, to } => Draft::Free { from: to, to: from },
+            Draft::Aligned { pair, line, lands } => flipped_alignments(pair, lands)
+                .map_or(self, |(pair, lands)| Draft::Aligned { pair, line: line.reversed(), lands }),
         }
     }
 
@@ -159,7 +210,7 @@ impl Draft {
         match *self {
             Draft::PointOnto { moving, target } => vec![moving, target],
             Draft::Through { from, to } => vec![from, to],
-            Draft::EdgeOnto { .. } | Draft::Free { .. } => Vec::new(),
+            Draft::EdgeOnto { .. } | Draft::Free { .. } | Draft::Aligned { .. } => Vec::new(),
         }
     }
 
@@ -183,18 +234,20 @@ impl Draft {
             Draft::Free { from, to } => {
                 LineSpec::Free { point: from, direction: Angle::from_radians((to - from).to_angle()) }
             }
+            Draft::Aligned { pair, lands, .. } => LineSpec::Aligned { pair, lands },
         }
     }
 
     /// The line on the packet as the picked places give it, without the
     /// engine: for drawing a line the engine refuses. `None` for two edges,
     /// whose line only the engine constructs.
-    fn rough_line(&self) -> Option<Line2> {
+    pub fn rough_line(&self) -> Option<Line2> {
         match *self {
             Draft::PointOnto { moving, target } => Line2::bisector(moving.on_packet, target.on_packet),
             Draft::EdgeOnto { .. } => None,
             Draft::Through { from, to } => Line2::through(from.on_packet, to.on_packet),
             Draft::Free { from, to } => Line2::through(from, to),
+            Draft::Aligned { line, .. } => Some(line),
         }
     }
 
@@ -211,6 +264,30 @@ impl Draft {
         // Equal halves stay as the player drew them.
         if left > right + paper_geom::AREA_EPS { self.flipped() } else { self }
     }
+}
+
+/// The pair with the other feature of each "onto" moving, and the landing
+/// that then names the same line: the same place for a point and a line
+/// (the image of the point on the line is the place of the line that lands
+/// on the point), the other end for a line laid onto itself, whose
+/// staying end it names. `None` if the engine refuses the pair so turned.
+fn flipped_alignments(pair: Alignments, lands: PaperPoint) -> Option<(Alignments, PaperPoint)> {
+    let flip = |alignment: Alignment| match alignment {
+        Alignment::PointOntoLine { point, line } => Alignment::LineOntoPoint { line, point },
+        Alignment::LineOntoPoint { line, point } => Alignment::PointOntoLine { point, line },
+        other => other,
+    };
+    let (a, b) = pair.alignments();
+    let onto_itself = [a, b].into_iter().find_map(|alignment| match alignment {
+        Alignment::LineOntoItself(segment) => Some(segment.ends()),
+        _ => None,
+    });
+    let lands = match onto_itself {
+        Some((first, second)) if first == lands => second,
+        Some((first, _)) => first,
+        None => lands,
+    };
+    Some((Alignments::new(flip(a), flip(b)).ok()?, lands))
 }
 
 /// Flaps that lie on each other, among the flaps on the moving side of a
@@ -272,7 +349,7 @@ fn every_run(total: usize) -> Vec<FlapRun> {
 /// A reverse fold, which turns its two layers opposite ways, counts from
 /// the top.
 fn plain_runs(direction: Direction, how: Move, total: usize) -> impl Iterator<Item = FlapRun> {
-    let from_the_top = matches!((direction, how), (Direction::Valley, _) | (_, Move::Reverse(_)));
+    let from_the_top = direction == Direction::Valley || how.opens_at_a_spine();
     (1..=total)
         .map(move |count| if from_the_top { FlapRun::top(count) } else { FlapRun { first: total - count, count } })
 }
@@ -330,6 +407,9 @@ pub struct Offer {
     /// inside reverse fold. Convex outlines on the packet. Empty for a
     /// fold.
     pub hidden: Vec<Vec<DVec2>>,
+    /// Whether "Mirror" adds the mirror image of each step: the button
+    /// then folds both sides.
+    pub both_sides: bool,
     /// The packet after the steps.
     pub after: Packet,
 }
@@ -343,6 +423,9 @@ pub enum Why {
     Partner(FoldError),
     /// The fold has no mirror image.
     NoPartner(NoPartner),
+    /// A squash: no choice of flaps moves the paper that one of its steps
+    /// must move and nothing else, since other paper is joined to it.
+    JoinedFlaps,
 }
 
 /// A fold that cannot be made.
@@ -388,7 +471,7 @@ impl Ask<'_> {
     /// The same question about another move, with the flaps the screen
     /// suggests for it.
     fn with_move(&self, how: Move) -> Ask<'_> {
-        Ask { pick: Pick { how, flaps: FlapPick::Suggested }, ..*self }
+        Ask { pick: Pick::of(how), ..*self }
     }
 }
 
@@ -401,25 +484,26 @@ pub fn propose(ask: &Ask<'_>) -> Proposal {
     let spec = ask.draft.spec();
     let offer = |made: Made, flaps: Flaps| made.offer(flaps, ask);
     let Some(direction) = ask.direction() else {
-        return attempt(ask, Step::Crease(spec)).map(|made| offer(made, Flaps { chosen: FlapRun::top(0), total: 0 }));
+        return attempt(ask, vec![Step::Crease(spec)])
+            .map(|made| offer(made, Flaps { chosen: FlapRun::top(0), total: 0 }));
     };
     let total = flaps(ask.packet, &spec)
         .map_err(|error| {
             // The line itself is refused: so is a step along it with any flaps.
-            let asked = vec![ask.pick.how.step(spec, direction, FlapChoice::All)];
+            let asked = vec![Step::Fold { line: spec, direction, flaps: FlapChoice::All }];
             refusal(ask, Why::Fold(error), ask.packet, asked)
         })?
         .len()
         .max(1);
-    let step = |run: FlapRun| ask.pick.how.step(spec, direction, run.choice(total));
+    let step = |run: FlapRun| made_of(ask, spec, direction, run.choice(total));
     if let FlapPick::Run(run) = ask.pick.flaps
         && run.fits(total)
-        && let Ok(made) = attempt(ask, step(run))
+        && let Ok(made) = step(run)
     {
         return Ok(offer(made, Flaps { chosen: run, total }));
     }
     let mut tried: Vec<(FlapRun, Result<Made, Box<Refusal>>)> =
-        plain_runs(direction, ask.pick.how, total).map(|run| (run, attempt(ask, step(run)))).collect();
+        plain_runs(direction, ask.pick.how, total).map(|run| (run, step(run))).collect();
     if let Some(at) = suggested(&tried, ask) {
         let (run, made) = tried.swap_remove(at);
         return made.map(|made| offer(made, Flaps { chosen: run, total }));
@@ -430,7 +514,7 @@ pub fn propose(ask: &Ask<'_>) -> Proposal {
         every_run(total).into_iter().filter(|run| !tried.iter().any(|(tried, _)| tried == run)).collect();
     inside.sort_by_key(|run| std::cmp::Reverse(run.count));
     for run in inside {
-        if let Ok(made) = attempt(ask, step(run)) {
+        if let Ok(made) = step(run) {
             return Ok(offer(made, Flaps { chosen: run, total }));
         }
     }
@@ -470,6 +554,11 @@ pub fn moves(ask: &Ask<'_>) -> Vec<Offered> {
             _ => Ok(()),
         },
         (_, Ok(_)) => Ok(()),
+        // A tip that opens at several spines asks which (D113): the move
+        // can be chosen, and its dots say where.
+        (_, Err(refusal)) if matches!(refusal.why, Why::Fold(FoldError::NoSpine { why: WhyNoSpine::Several, .. })) => {
+            Ok(())
+        }
         (Move::Reverse(way), Err(refusal))
             if matches!(refusal.why, Why::Fold(FoldError::PassesThrough { .. }))
                 && made(Move::Reverse(other_way(way))).is_some() =>
@@ -496,8 +585,8 @@ pub fn choices(ask: &Ask<'_>) -> Vec<Choice> {
     every_run(total)
         .into_iter()
         .filter_map(|run| {
-            let step = ask.pick.how.step(spec, direction, run.choice(total));
-            attempt(ask, step).ok().map(|made| Choice { run, area: area(&made) })
+            let made = made_of(ask, spec, direction, run.choice(total));
+            made.ok().map(|made| Choice { run, area: area(&made) })
         })
         .collect()
 }
@@ -514,7 +603,7 @@ fn suggested(tried: &[(FlapRun, Result<Made, Box<Refusal>>)], ask: &Ask<'_>) -> 
     let legal = || tried.iter().enumerate().filter_map(|(at, (_, made))| made.as_ref().ok().map(|made| (at, made)));
     let in_half = ask.mirror.is_some_and(|mirror| halves_lie_on_each_other(ask.packet, &mirror));
     // `tried` runs from one flap to all of them.
-    let paired = legal().filter(|(_, made)| made.steps.len() == 2).map(|(at, _)| at).max();
+    let paired = legal().filter(|(_, made)| made.both_sides).map(|(at, _)| at).max();
     paired.filter(|_| in_half).or_else(|| legal().map(|(at, _)| at).max())
 }
 
@@ -536,6 +625,8 @@ pub fn halves_lie_on_each_other(packet: &Packet, mirror: &MirrorLine) -> bool {
 struct Made {
     steps: Vec<Step>,
     previews: Vec<Preview>,
+    /// Each step is followed by its mirror image.
+    both_sides: bool,
 }
 
 impl Made {
@@ -545,7 +636,7 @@ impl Made {
             self.previews.iter().map(|preview| preview.moving.iter().map(moved).collect()).collect();
         let (in_sight, hidden) = match ask.pick.how {
             Move::Fold => (moving.iter().flatten().map(|piece| piece.to.clone()).collect(), Vec::new()),
-            Move::Tuck | Move::Reverse(_) => {
+            Move::Tuck | Move::Reverse(_) | Move::Squash => {
                 let before = std::iter::once(ask.packet).chain(self.previews.iter().map(|preview| &preview.after));
                 let seen = before.zip(&self.previews).map(|(before, preview)| landing(before, preview, ask.side));
                 let (in_sight, hidden): (Vec<_>, Vec<_>) = seen.unzip();
@@ -553,7 +644,7 @@ impl Made {
             }
         };
         let after = self.previews.last().map_or_else(|| ask.packet.clone(), |preview| preview.after.clone());
-        Offer { steps: self.steps, lines, moving, flaps, in_sight, hidden, after }
+        Offer { steps: self.steps, lines, moving, flaps, in_sight, hidden, after, both_sides: self.both_sides }
     }
 }
 
@@ -617,28 +708,72 @@ fn moved(piece: &MovingPiece) -> Moved {
     Moved { from: placed(&piece.from), to: placed(&piece.to) }
 }
 
-/// Tries one step, with its partner while "Mirror" is on.
-fn attempt(ask: &Ask<'_>, step: Step) -> Result<Made, Box<Refusal>> {
-    let first = preview_step(ask.packet, &step)
-        .map_err(|error| refusal(ask, Why::Fold(error), ask.packet, vec![step.clone()]))?;
-    let step = on_the_paper_that_moves(step, &ask.draft, ask.picks, &first.moving);
-    let Some(mirror) = ask.mirror else { return Ok(Made { steps: vec![step], previews: vec![first] }) };
-    match fold_pair(ask.packet, &mirror, &step) {
-        Ok(pair) => match pair.partner {
-            None => Ok(Made { steps: vec![step], previews: vec![first] }),
-            Some(partner) => {
-                let second = preview_step(&first.after, &partner).map_err(|error| {
-                    refusal(ask, Why::Partner(error), &first.after, vec![step.clone(), partner.clone()])
-                })?;
-                Ok(Made { steps: vec![step, partner], previews: vec![first, second] })
+/// The steps of the move of `ask` along `spec` with these flaps, tried.
+/// A squash the engine cannot build is refused with its reason.
+fn made_of(ask: &Ask<'_>, spec: LineSpec, direction: Direction, flaps: FlapChoice) -> Result<Made, Box<Refusal>> {
+    let steps = ask.pick.how.steps(ask.packet, spec, direction, flaps, ask.pick.spine());
+    steps.map_err(|error| squash_refused(ask, error)).and_then(|steps| attempt(ask, steps))
+}
+
+/// Why the engine builds no squash, as the screen shows a refusal: the
+/// place is named on the packet the refused step was tried on.
+fn squash_refused(ask: &Ask<'_>, error: SquashError) -> Box<Refusal> {
+    let packet = ask.packet;
+    match error {
+        SquashError::Flap(error) => refusal(ask, Why::Fold(error), packet, Vec::new()),
+        SquashError::Open(StepRefused::Refused { step, error }) => refusal(ask, Why::Fold(error), packet, vec![*step]),
+        SquashError::Open(StepRefused::NoSuchFlaps) => refusal(ask, Why::JoinedFlaps, packet, Vec::new()),
+        SquashError::Flatten { open, refused } => {
+            let opened = fold_step(packet, &open).ok();
+            let asked_of = opened.as_ref().unwrap_or(packet);
+            match refused {
+                StepRefused::Refused { step, error } => refusal(ask, Why::Fold(error), asked_of, vec![*open, *step]),
+                StepRefused::NoSuchFlaps => refusal(ask, Why::JoinedFlaps, asked_of, vec![*open]),
             }
-        },
-        Err(PairError::First(error)) => Err(refusal(ask, Why::Fold(error), ask.packet, vec![step])),
-        Err(PairError::NoPartner(none)) => Err(refusal(ask, Why::NoPartner(none), ask.packet, vec![step])),
-        Err(PairError::Partner { error, partner }) => {
-            Err(refusal(ask, Why::Partner(error), &first.after, vec![step, *partner]))
         }
     }
+}
+
+/// Tries the steps of a move in turn, each followed by its partner while
+/// "Mirror" is on: a fold and its mirror image, or the two steps of a
+/// squash each followed by its image.
+fn attempt(ask: &Ask<'_>, steps: Vec<Step>) -> Result<Made, Box<Refusal>> {
+    let one = steps.len() == 1;
+    let mut made = Made { steps: Vec::new(), previews: Vec::new(), both_sides: false };
+    for step in steps {
+        let before = made.previews.last().map_or(ask.packet, |preview| &preview.after);
+        let asked = |more: &[Step]| made.steps.iter().chain(more).cloned().collect::<Vec<_>>();
+        let first = preview_step(before, &step)
+            .map_err(|error| refusal(ask, Why::Fold(error), before, asked(std::slice::from_ref(&step))))?;
+        // Only the line the player drew is named by picked points; the
+        // engine names the lines of a squash.
+        let step = if one { on_the_paper_that_moves(step, &ask.draft, ask, &first.moving) } else { step };
+        let partner = match ask.mirror {
+            None => None,
+            Some(mirror) => match fold_pair(before, &mirror, &step) {
+                Ok(pair) => pair.partner,
+                Err(PairError::First(error)) => return Err(refusal(ask, Why::Fold(error), before, asked(&[step]))),
+                Err(PairError::NoPartner(none)) => {
+                    return Err(refusal(ask, Why::NoPartner(none), before, asked(&[step])));
+                }
+                Err(PairError::Partner { error, partner }) => {
+                    return Err(refusal(ask, Why::Partner(error), &first.after, asked(&[step, *partner])));
+                }
+            },
+        };
+        let second = match &partner {
+            Some(partner) => Some(preview_step(&first.after, partner).map_err(|error| {
+                refusal(ask, Why::Partner(error), &first.after, asked(&[step.clone(), partner.clone()]))
+            })?),
+            None => None,
+        };
+        made.both_sides = partner.is_some();
+        made.steps.push(step);
+        made.previews.push(first);
+        made.steps.extend(partner);
+        made.previews.extend(second);
+    }
+    Ok(made)
 }
 
 /// The step with its line named by points of the paper that moves.
@@ -649,10 +784,14 @@ fn attempt(ask: &Ask<'_>, step: Step) -> Result<Made, Box<Refusal>> {
 /// images of these points, after the fold: a point that the fold has moved
 /// would put the partner's line elsewhere. So the moving point or edge is
 /// taken from the paper that moves, and the target from paper that stays.
-fn on_the_paper_that_moves(step: Step, draft: &Draft, picks: &Picks, moving: &[MovingPiece]) -> Step {
+/// For a line of two alignments the same holds for the feature that moves
+/// and the one it lands on; the landing is then the engine's for the pair
+/// so named.
+fn on_the_paper_that_moves(step: Step, draft: &Draft, ask: &Ask<'_>, moving: &[MovingPiece]) -> Step {
     if !step.is_fold() {
         return step;
     }
+    let (picks, packet) = (ask.picks, ask.packet);
     let moves = |point: DVec2| moving.iter().any(|piece| piece.outline.contains(point));
     let point = |anchor: &Anchor, wanted: bool| {
         let there = picks.sharing_the_place_of(anchor);
@@ -671,12 +810,46 @@ fn on_the_paper_that_moves(step: Step, draft: &Draft, picks: &Picks, moving: &[M
             LineSpec::EdgeOnto { moving: edge(moving, true), target: edge(target, false) }
         }
         Draft::Through { .. } | Draft::Free { .. } => return step,
+        Draft::Aligned { pair, line: drawn, .. } => {
+            let anchor = |at: PaperPoint| Some(Anchor { point: at, on_packet: packet.locate(at)?, measure: None });
+            let named_point = |at: PaperPoint, wanted: bool| anchor(at).map_or(at, |anchor| point(&anchor, wanted));
+            let named_line = |segment: Segment, wanted: bool| {
+                let (a, b) = segment.ends();
+                let Some((on_a, on_b)) = packet.locate(a).zip(packet.locate(b)) else { return segment };
+                let (a, b) = edge(&Edge { ends: (a, b), on_packet: (on_a, on_b) }, wanted);
+                Segment::new(a, b).unwrap_or(segment)
+            };
+            let named = |alignment: Alignment| match alignment {
+                Alignment::PointOntoLine { point, line } => {
+                    Alignment::PointOntoLine { point: named_point(point, true), line: named_line(line, false) }
+                }
+                Alignment::LineOntoPoint { line, point } => {
+                    Alignment::LineOntoPoint { line: named_line(line, true), point: named_point(point, false) }
+                }
+                on_the_line @ (Alignment::OnFold(_) | Alignment::LineOntoItself(_)) => on_the_line,
+            };
+            let (a, b) = pair.alignments();
+            let Ok(renamed) = Alignments::new(named(a), named(b)) else { return step };
+            if renamed == *pair {
+                return step;
+            }
+            // The same line, as the pair so named gives it.
+            let same = |candidate: &paper_fold::Candidate| {
+                candidate.line.dir().dot(drawn.dir()) > 1.0 - SAME_PLACE
+                    && candidate.line.signed_distance(drawn.point()).abs() < SAME_PLACE
+            };
+            let found = candidate_lines(packet, &renamed).ok().and_then(|lines| lines.into_iter().find(same));
+            match found {
+                Some(candidate) => LineSpec::Aligned { pair: renamed, lands: candidate.lands },
+                None => return step,
+            }
+        }
     };
     with_line(step, line)
 }
 
 /// The same step along another line.
-fn with_line(step: Step, line: LineSpec) -> Step {
+pub fn with_line(step: Step, line: LineSpec) -> Step {
     match step {
         Step::Crease(_) => Step::Crease(line),
         Step::Fold { direction, flaps, .. } => Step::Fold { line, direction, flaps },
@@ -710,7 +883,7 @@ fn refusal(ask: &Ask<'_>, why: Why, asked_of: &Packet, asked: Vec<Step>) -> Box<
     let place = match &why {
         Why::Fold(error) | Why::Partner(error) | Why::NoPartner(NoPartner::Refused(error)) => place_of(error),
         Why::NoPartner(NoPartner::PacketNotSymmetric { at }) => Some(*at),
-        Why::NoPartner(_) => None,
+        Why::NoPartner(_) | Why::JoinedFlaps => None,
     };
     let instead = match &why {
         Why::Fold(FoldError::Sliver { instead, .. } | FoldError::NearGuide { instead, .. }) => *instead,

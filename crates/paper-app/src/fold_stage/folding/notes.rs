@@ -63,6 +63,7 @@ pub(super) fn note_line(
             Why::Fold(_) => RefusedPart::Fold,
             Why::Partner(_) => RefusedPart::MirrorImage,
             Why::NoPartner(_) => RefusedPart::NoMirrorImage,
+            Why::JoinedFlaps => RefusedPart::Fold,
         };
         let (steps, error) = (refusal.asked.clone(), format!("{:?}", refusal.why));
         let refused = Refused { at_step: shown, part, steps, reason, error, at };
@@ -78,5 +79,6 @@ fn move_name(how: Move) -> crate::journal::event::MoveName {
         Move::Tuck => MoveName::Tuck,
         Move::Reverse(paper_fold::ReverseWay::Inside) => MoveName::InsideReverse,
         Move::Reverse(paper_fold::ReverseWay::Outside) => MoveName::OutsideReverse,
+        Move::Squash => MoveName::Squash,
     }
 }

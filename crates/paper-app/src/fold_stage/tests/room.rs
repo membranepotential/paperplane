@@ -28,7 +28,7 @@ const TOP_ROW_TOOLS: [&str; 9] = [
     "tool-point-to-point",
     "tool-edge-to-edge",
     "tool-two-points",
-    "tool-free",
+    "tool-advanced",
     "direction-valley",
     "direction-mountain",
     "direction-crease",
@@ -57,7 +57,7 @@ fn lacking(player: &Player, state: &str, names: &[&str], missing: &mut Vec<Strin
 /// The top row as it shows: with the lists of tools and kinds where the
 /// buttons do not fit in one line.
 fn top_row(player: &Player) -> &'static [&'static str] {
-    if player.app.control("tool-menu").is_some() || player.app.control("tool-free").is_none() {
+    if player.app.control("tool-menu").is_some() || player.app.control("tool-advanced").is_none() {
         &TOP_ROW_MENUS
     } else {
         &TOP_ROW_TOOLS
@@ -278,10 +278,16 @@ fn a_bend_line_in_the_shape_step_comes_back_as_it_was() {
 }
 
 /// The view turns with a drag beside the paper, as no gesture holds the
-/// pointer.
+/// pointer: at the top left of the view, or under the free rows where
+/// they reach that far left.
 fn the_view_turns(player: &mut Player) -> bool {
     let before = player.app.camera();
-    let empty = player.view().left_top() + egui::vec2(20.0, 20.0);
+    let corner = player.view().left_top() + egui::vec2(20.0, 20.0);
+    let first = ["tool-point-to-point", "tool-menu"].into_iter().find_map(|name| player.app.control(name));
+    let empty = match first {
+        Some(button) if button.rect.expand(20.0).contains(corner) => egui::pos2(corner.x, button.rect.bottom() + 80.0),
+        _ => corner,
+    };
     player.drag(empty, empty + egui::vec2(60.0, 0.0));
     player.app.camera() != before
 }

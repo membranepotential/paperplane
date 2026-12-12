@@ -60,6 +60,12 @@ impl<K: PartialEq, V> Memo<K, V> {
         let (_, value) = self.0.as_ref().expect("just filled");
         value
     }
+
+    /// The value kept, whatever its key.
+    #[cfg(test)]
+    pub fn value(&self) -> Option<&V> {
+        self.0.as_ref().map(|(_, value)| value)
+    }
 }
 
 /// A fold line as the engine is asked about it.
@@ -106,6 +112,10 @@ pub struct Sight {
     pub choices: Memo<Asked, Vec<super::propose::Choice>>,
     /// Which moves the line that waits can make, see [`super::propose::moves`].
     pub moves: Memo<Asked, Vec<Offered>>,
+    /// The spines a reverse fold or a squash of the line that waits can
+    /// open at, where the engine names several (D113), see
+    /// [`super::folding::spines_of`].
+    pub spines: Memo<Asked, Vec<(PaperPoint, DVec2)>>,
     pub bend: Memo<AskedBend, super::shaping::BendProposal>,
     /// The first fold of the paper shown that has no mirror image, see
     /// [`Sight::lone_fold`].
@@ -139,6 +149,7 @@ impl Sight {
             hovered: Memo::default(),
             choices: Memo::default(),
             moves: Memo::default(),
+            spines: Memo::default(),
             bend: Memo::default(),
             lone_fold: Memo::default(),
         };
