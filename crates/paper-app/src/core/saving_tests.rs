@@ -222,37 +222,31 @@ fn a_saved_plane_duplicates_deletes_and_opens_after_the_question() {
     assert_eq!(app.core().app().plane_name(), "My plane, changed", "the plane in work stays, unsaved");
 }
 
-/// Where no file dialog can be shown (D127), plane files go out into the
-/// folder of plane files and come in from its list, and the player reads
-/// that no dialog opened.
+/// Memory files go through a folder of plane files, as the native program
+/// did before D127 and as its session logs replay.
 #[test]
-fn without_a_file_dialog_plane_files_go_out_and_come_in_through_the_folder() {
+fn plane_files_go_out_and_come_in() {
     let dart = App::new(Origin::Preset(Preset::ClassicDart)).file_of_plane();
     let files = MemoryFiles::listing(&[(dart.file_name.as_str(), dart.text.as_str())]);
     let mut app = with_storage(App::start(), MemoryStore::default(), files, false, DESKTOP);
     app.click("gallery-open-file").unwrap();
     app.advance(0.1);
-    assert!(app.shows_text("Paperplane could not open a file dialog here. Plane files in the memory:"));
+    assert!(app.shows_text("Plane files in the memory:"));
     app.click("open-file-0").unwrap();
     assert_eq!(notice(&app), "Added “Classic dart” to My planes.");
     assert_eq!(app.step(), Some(Step::Fold), "the file opened");
     assert!(!app.is_visible("open-file-0"));
 
     menu(&mut app, "menu-save-file");
-    let wrote = "Paperplane could not open a file dialog here, so it wrote “Classic dart.paperplane” to the folder \
-                 the memory.";
-    assert_eq!(notice(&app), wrote);
+    assert_eq!(notice(&app), "Wrote “Classic dart.paperplane” to the folder the memory.");
     assert!(app.is_visible("saving-notice-action"), "Show the folder");
-    app.advance(saving::CONFIRMATION_SECONDS + 1.0);
-    assert!(app.is_visible("saving-notice"), "the player reads it until they dismiss it");
     app.click("saving-notice-dismiss").unwrap();
     assert!(!app.is_visible("saving-notice"));
 
     // Natively, an empty folder says where to put files.
     let mut empty = desktop(App::start());
     empty.click("gallery-open-file").unwrap();
-    let none = "Paperplane could not open a file dialog here, and the memory holds no plane files.";
-    assert!(notice(&empty).starts_with(none), "{}", notice(&empty));
+    assert!(notice(&empty).starts_with("No plane files in the memory."), "{}", notice(&empty));
 }
 
 #[test]
@@ -1100,7 +1094,7 @@ mod dialog {
     use crate::journal::replay::{Check, Played, Replay};
     use crate::journal::time::Wall;
     use crate::journal::{About, Journal, MemoryLog, MemorySink, Mode, Recorder};
-    use crate::storage::dialog::{Asked, DialogFiles, NoDialog, ScriptedDialog};
+    use crate::storage::dialog::{Asked, Closed, DialogFiles, NoDialog, ScriptedDialog};
     use crate::storage::folder::SharedFolder;
 
     /// A new empty folder for one test, under the system's temporary folder.
@@ -1150,7 +1144,7 @@ mod dialog {
     fn the_save_dialog_writes_the_file_where_the_player_chose_and_cancel_writes_nothing() {
         let folder = fresh_folder("save");
         let chosen = folder.join("Sunday dart.paperplane");
-        let dialog = ScriptedDialog::answering([Ok(Some(chosen.clone())), Ok(None)]);
+        let dialog = ScriptedDialog::answering([Ok(Closed::Chose(chosen.clone())), Ok(Closed::Cancelled)]);
         let asked = std::rc::Rc::clone(&dialog.asked);
         let (mut app, log) = session(dialog, &folder);
         let text = app.core().app().file_of_plane().text;
@@ -1185,7 +1179,7 @@ mod dialog {
         let locked = folder.join("locked");
         fs::create_dir(&locked).unwrap();
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
-        let dialog = ScriptedDialog::answering([Ok(Some(locked.join("Dart.paperplane")))]);
+        let dialog = ScriptedDialog::answering([Ok(Closed::Chose(locked.join("Dart.paperplane")))]);
         let (mut app, _log) = session(dialog, &folder);
         menu(&mut app, "menu-save-file");
         app.advance(0.1);
@@ -1207,7 +1201,8 @@ mod dialog {
         let glider = folder.join("Glider.paperplane");
         let dart = App::new(Origin::Preset(Preset::ClassicDart)).file_of_plane();
         fs::write(&glider, &dart.text).unwrap();
-        let (mut app, log) = session(ScriptedDialog::answering([Ok(None), Ok(Some(glider))]), &folder);
+        let (mut app, log) =
+            session(ScriptedDialog::answering([Ok(Closed::Cancelled), Ok(Closed::Chose(glider))]), &folder);
         menu(&mut app, "menu-gallery");
 
         app.click("gallery-open-file").unwrap();
@@ -1227,19 +1222,54 @@ mod dialog {
     }
 
     /// Where no dialog can be shown, the file goes into the folder of plane
-    /// files as before, and the player reads so.
+    /// files as before, and "Open a file" lists that folder; the player
+    /// reads that no dialog opened, and the sentence after the save stays.
     #[test]
     fn without_a_dialog_the_file_goes_into_the_folder_of_plane_files() {
         let folder = fresh_folder("none");
-        let (mut app, _log) = session(ScriptedDialog::answering([Err(NoDialog)]), &folder);
+        let (mut app, _log) = session(ScriptedDialog::answering([Err(NoDialog), Err(NoDialog)]), &folder);
         menu(&mut app, "menu-save-file");
         let shared = folder.join("Paperplane");
         assert_eq!(files_in(&shared), ["Classic dart.paperplane"]);
-        assert!(
-            notice(&app).starts_with("Paperplane could not open a file dialog here, so it wrote"),
-            "{}",
-            notice(&app)
+        let wrote = format!(
+            "Paperplane could not open a file dialog here, so it wrote “Classic dart.paperplane” to the folder {}.",
+            shared.display()
         );
+        assert_eq!(notice(&app), wrote);
+        assert!(app.is_visible("saving-notice-action"), "Show the folder");
+        app.advance(saving::CONFIRMATION_SECONDS + 1.0);
+        assert!(app.is_visible("saving-notice"), "the player reads it until they dismiss it");
+        app.click("saving-notice-dismiss").unwrap();
+
+        menu(&mut app, "menu-gallery");
+        app.click("gallery-open-file").unwrap();
+        app.advance(0.1);
+        let listed = format!("Paperplane could not open a file dialog here. Plane files in {}:", shared.display());
+        assert!(app.shows_text(&listed));
+        assert!(app.is_visible("open-file-0"));
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    /// A name typed in the save dialog without the ending `.paperplane` gets
+    /// it, as on Windows and macOS; where a file of that name with the
+    /// ending exists, which the dialog did not ask about, the name stays as
+    /// typed and that file stays as it was.
+    #[test]
+    fn a_name_typed_without_the_ending_gets_it_unless_that_file_exists() {
+        let folder = fresh_folder("ending");
+        fs::write(folder.join("Kept.paperplane"), "kept").unwrap();
+        let script = [Ok(Closed::Chose(folder.join("Sunday"))), Ok(Closed::Chose(folder.join("Kept")))];
+        let (mut app, _log) = session(ScriptedDialog::answering(script), &folder);
+        let text = app.core().app().file_of_plane().text;
+        menu(&mut app, "menu-save-file");
+        app.advance(0.1);
+        assert_eq!(fs::read_to_string(folder.join("Sunday.paperplane")).unwrap(), text);
+        assert!(notice(&app).starts_with("Wrote “Sunday.paperplane”"), "{}", notice(&app));
+        menu(&mut app, "menu-save-file");
+        app.advance(0.1);
+        assert_eq!(fs::read_to_string(folder.join("Kept")).unwrap(), text, "the name as typed");
+        assert_eq!(fs::read_to_string(folder.join("Kept.paperplane")).unwrap(), "kept", "not asked about");
+        assert_eq!(files_in(&folder), ["Kept", "Kept.paperplane", "Sunday.paperplane"]);
         let _ = fs::remove_dir_all(&folder);
     }
 
@@ -1250,7 +1280,7 @@ mod dialog {
     fn a_replay_of_a_save_through_the_dialog_opens_no_dialog() {
         let folder = fresh_folder("replay");
         let chosen = folder.join("Sunday dart.paperplane");
-        let dialog = ScriptedDialog::answering([Ok(Some(chosen.clone())), Ok(None)]);
+        let dialog = ScriptedDialog::answering([Ok(Closed::Chose(chosen.clone())), Ok(Closed::Cancelled)]);
         let asked = std::rc::Rc::clone(&dialog.asked);
         let (mut app, log) = session(dialog, &folder);
         menu(&mut app, "menu-save-file");

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::Journal;
 use super::event::{Event, StoreErrorName};
 use super::feed::Feed;
-use crate::storage::files::{Answered, Dialog, Files, Given, Listed, Offered, Picked};
+use crate::storage::files::{Answered, Dialog, Files, FolderUse, Given, Listed, Offered, Picked};
 use crate::storage::text::Place;
 use crate::storage::{Key, OpenError, Outgoing, PlaneId, ReadError, Store, StoreError};
 
@@ -98,7 +98,17 @@ pub enum FilesAnswer {
 #[serde(rename_all = "snake_case")]
 pub enum GivenRecord {
     Downloaded,
-    Written { file: String },
+    /// Into the folder of plane files, the usual way ([`FolderUse::Usual`]):
+    /// every native "Save to a file" of format 7 and before.
+    Written {
+        file: String,
+    },
+    /// Into the folder of plane files, where no file dialog could be shown
+    /// (format 8, D127).
+    WrittenWithoutDialog {
+        file: String,
+    },
+    /// The save dialog opened (format 8, D127).
     Asked,
 }
 
@@ -154,7 +164,14 @@ impl From<AnsweredRecord> for Answered {
 #[serde(rename_all = "snake_case")]
 pub enum OfferedRecord {
     Picker,
-    Listed { files: Vec<String> },
+    /// The folder's list, the usual way ([`FolderUse::Usual`]).
+    Listed {
+        files: Vec<String>,
+    },
+    /// The folder's list, where no file dialog could be shown (format 8).
+    ListedWithoutDialog {
+        files: Vec<String>,
+    },
 }
 
 /// A file picked or dropped: its name, and its text or why it was not read.
@@ -210,6 +227,12 @@ impl From<PickedRecord> for Picked {
     fn from(record: PickedRecord) -> Picked {
         Picked { file_name: record.file_name, text: record.text.map_err(Into::into) }
     }
+}
+
+/// The files of a recorded list, by name: the path stays on the machine
+/// that wrote the journal.
+fn listed(files: Vec<String>) -> Vec<Listed> {
+    files.into_iter().map(|name| Listed::new(PathBuf::from(name))).collect()
 }
 
 fn error_of<T>(answer: &Result<T, StoreError>) -> Result<(), StoreErrorName> {
@@ -317,7 +340,10 @@ impl Files for TapedFiles {
         let answer = self.inner.give(file);
         let record = answer.as_ref().map(|given| match given {
             Given::Downloaded => GivenRecord::Downloaded,
-            Given::Written { file } => GivenRecord::Written { file: file.clone() },
+            Given::Written { file, folder_use: FolderUse::Usual } => GivenRecord::Written { file: file.clone() },
+            Given::Written { file, folder_use: FolderUse::NoDialog } => {
+                GivenRecord::WrittenWithoutDialog { file: file.clone() }
+            }
             Given::Asked => GivenRecord::Asked,
         });
         self.tape(FilesAnswer::Give { file: file.file_name.clone(), answer: record.map_err(Into::into) });
@@ -328,8 +354,12 @@ impl Files for TapedFiles {
         let answer = self.inner.offer();
         let record = answer.as_ref().map(|offered| match offered {
             Offered::Picker => OfferedRecord::Picker,
-            Offered::Listed(files) => {
-                OfferedRecord::Listed { files: files.iter().map(|file| file.file_name.clone()).collect() }
+            Offered::Listed { files, folder_use } => {
+                let files = files.iter().map(|file| file.file_name.clone()).collect();
+                match folder_use {
+                    FolderUse::Usual => OfferedRecord::Listed { files },
+                    FolderUse::NoDialog => OfferedRecord::ListedWithoutDialog { files },
+                }
             }
         });
         self.tape(FilesAnswer::Offer { answer: record.map_err(Into::into) });
@@ -546,7 +576,10 @@ impl Files for PlayedFiles {
             FilesAnswer::Give { answer, .. } => Ok(answer
                 .map(|given| match given {
                     GivenRecord::Downloaded => Given::Downloaded,
-                    GivenRecord::Written { file } => Given::Written { file },
+                    GivenRecord::Written { file } => Given::Written { file, folder_use: FolderUse::Usual },
+                    GivenRecord::WrittenWithoutDialog { file } => {
+                        Given::Written { file, folder_use: FolderUse::NoDialog }
+                    }
                     GivenRecord::Asked => Given::Asked,
                 })
                 .map_err(Into::into)),
@@ -563,7 +596,10 @@ impl Files for PlayedFiles {
                     .map(|offered| match offered {
                         OfferedRecord::Picker => Offered::Picker,
                         OfferedRecord::Listed { files } => {
-                            Offered::Listed(files.into_iter().map(|name| Listed::new(PathBuf::from(name))).collect())
+                            Offered::Listed { files: listed(files), folder_use: FolderUse::Usual }
+                        }
+                        OfferedRecord::ListedWithoutDialog { files } => {
+                            Offered::Listed { files: listed(files), folder_use: FolderUse::NoDialog }
                         }
                     })
                     .map_err(Into::into)),

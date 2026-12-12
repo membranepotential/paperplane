@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use paper_app::core::{Core, Storage};
 use paper_app::headless::Headless;
 use paper_app::state::{App, KeepWork, Step};
+use paper_app::storage::dialog::{DialogFiles, ScriptedDialog};
 use paper_app::storage::folder::{FolderStore, SharedFolder, read_file};
 use paper_app::storage::format::{self, PlaneFile, PlaneName};
 use paper_app::storage::text::Place;
@@ -114,7 +115,7 @@ fn program_on(root: &std::path::Path) -> Headless {
     let mut core = Core::new(App::start());
     let storage = Storage {
         library: Library::new(Box::new(FolderStore::at(root.to_path_buf())), 3),
-        files: Box::new(SharedFolder::at(root.join("shared"))),
+        files: Box::new(DialogFiles::new(Box::new(ScriptedDialog::default()), SharedFolder::at(root.join("shared")))),
         place: Place::Folder(root.display().to_string()),
     };
     core.attach_storage(storage, KeepWork::Restore);

@@ -3,6 +3,7 @@
 //! happened and what to do. A path is shown only natively, where the player
 //! can open it.
 
+use super::files::FolderUse;
 use super::format::{EXTENSION, PlaneName, ReadError};
 use super::library::NameProblem;
 use super::store::{SET_ASIDE_FILE, StoreError};
@@ -44,10 +45,13 @@ pub const fn name_problem(problem: NameProblem) -> &'static str {
     }
 }
 
-/// Natively, over the list of plane files "Open a file" offers where no
-/// file dialog can be shown.
-pub fn files_in(folder: &str) -> String {
-    format!("{NO_DIALOG}. Plane files in {folder}:")
+/// Over the list of plane files "Open a file" offers from the folder of
+/// plane files.
+pub fn files_in(folder: &str, folder_use: FolderUse) -> String {
+    match folder_use {
+        FolderUse::Usual => format!("Plane files in {folder}:"),
+        FolderUse::NoDialog => format!("{NO_DIALOG}. Plane files in {folder}:"),
+    }
 }
 
 /// Where texts are kept, as the player may read it: the folder natively,
@@ -314,8 +318,9 @@ pub fn added(name: &PlaneName) -> String {
     format!("Added “{name}” to My planes.")
 }
 
-/// After "Save to a file" natively, in the folder the player chose in the
-/// save dialog.
+/// After "Save to a file" natively: in the folder the player chose in the
+/// save dialog, or in the folder of plane files where that is the usual
+/// way ([`FolderUse::Usual`]).
 pub fn wrote_file(file: &str, folder: &str) -> String {
     format!("Wrote “{file}” to the folder {folder}.")
 }
@@ -332,12 +337,16 @@ pub fn not_while_open(file: &str) -> String {
     format!("“{file}” did not open while a question, the menu or a panel is open. Close it, then open the file again.")
 }
 
-/// Natively, "Open a file" where no file dialog can be shown and the folder
-/// of plane files has none.
-pub fn no_files(folder: &str) -> String {
-    format!(
-        "{NO_DIALOG}, and {folder} holds no plane files. Put a .{EXTENSION} file there, or drop one onto the window."
-    )
+/// "Open a file" when the folder of plane files has none.
+pub fn no_files(folder: &str, folder_use: FolderUse) -> String {
+    match folder_use {
+        FolderUse::Usual => {
+            format!("No plane files in {folder}. Put a .{EXTENSION} file there, or drop one onto the window.")
+        }
+        FolderUse::NoDialog => format!(
+            "{NO_DIALOG}, and {folder} holds no plane files. Put a .{EXTENSION} file there, or drop one onto the window."
+        ),
+    }
 }
 
 /// The question before the saved plane `name` is deleted.

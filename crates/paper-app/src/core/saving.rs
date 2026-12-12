@@ -20,8 +20,8 @@ use crate::screen::{Destination, OpenPlane};
 use crate::state::{Belongs, KeepWork, Offer, StartProblem, Step};
 use crate::storage::text::{self as words, Change, Failure, Place, Tried};
 use crate::storage::{
-    Answered, Dialog, FetchError, Files, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked, PlaneId,
-    PlaneName, SaveError, StoreError,
+    Answered, Dialog, FetchError, Files, FolderUse, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked,
+    PlaneId, PlaneName, SaveError, StoreError,
 };
 use crate::ui::registry::TestId;
 use crate::ui::widgets;
@@ -374,11 +374,13 @@ impl Core {
                 shelf(self, ShelfAction::ChooseFile);
                 match self.keeping.files.offer() {
                     Ok(Offered::Picker) => {}
-                    Ok(Offered::Listed(files)) if files.is_empty() => {
-                        let text = words::no_files(&folder_name(&self.keeping.files.place()));
+                    Ok(Offered::Listed { files, folder_use }) if files.is_empty() => {
+                        let text = words::no_files(&folder_name(&self.keeping.files.place()), folder_use);
                         self.tell_problem(text);
                     }
-                    Ok(Offered::Listed(files)) => self.shell.asking = Some(Asking::File(files)),
+                    Ok(Offered::Listed { files, folder_use }) => {
+                        self.shell.asking = Some(Asking::File { files, folder_use });
+                    }
                     Err(error) => self.failed(Tried::ListFiles, &error),
                 }
             }
@@ -408,11 +410,11 @@ impl Core {
     /// Natively, the list of plane files "Open a file" offers, while it is
     /// open. Choosing one opens it; "Cancel" closes the list.
     pub(super) fn choose_file(&mut self, ui: &mut Ui) {
-        let Some(Asking::File(files)) = &self.shell.asking else { return };
+        let Some(Asking::File { files, folder_use }) = &self.shell.asking else { return };
         let folder = folder_name(&self.keeping.files.place());
         let mut chosen: Option<Listed> = None;
         let closed = widgets::info_dialog(ui, "open-file", words::OPEN_FILE, words::CANCEL, |ui| {
-            widgets::note(ui, &words::files_in(&folder));
+            widgets::note(ui, &words::files_in(&folder, *folder_use));
             for (index, file) in files.iter().enumerate() {
                 let id = TestId::indexed("open-file", index);
                 if widgets::menu_item(ui, id, &file.file_name, false, true).clicked() {
@@ -445,7 +447,11 @@ impl Core {
     fn give(&mut self, file: &crate::storage::Outgoing) {
         match self.keeping.files.give(file) {
             Ok(Given::Downloaded | Given::Asked) => {}
-            Ok(Given::Written { file }) => {
+            Ok(Given::Written { file, folder_use: FolderUse::Usual }) => {
+                let folder = folder_name(&self.keeping.files.place());
+                self.tell_done(words::wrote_file(&file, &folder), true);
+            }
+            Ok(Given::Written { file, folder_use: FolderUse::NoDialog }) => {
                 let folder = folder_name(&self.keeping.files.place());
                 let text = words::wrote_file_without_dialog(&file, &folder);
                 self.shell.told = Some(Told { text, show_folder: true, fades_in: None });

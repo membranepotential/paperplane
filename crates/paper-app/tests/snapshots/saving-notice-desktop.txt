@@ -92,6 +92,6 @@ text "Other folds" at 842.5 132.0 size 11 Proportional colour #5e6a6bff
 text "Mirror" at 942.5 132.0 size 11 Proportional colour #edf1e7ff
 text "Pick a point, then where it should land: the paper folds so that the first lands on the second." at 640.0 157.0 size 13 Proportional colour #1f2a2eff
 text "Drag a point onto another. Or click one, then the other." at 12.0 756.0 size 13 Proportional colour #1f2a2eff
-text "Paperplane could not open a file dialog here, so it wrote “Classic dart.paperplane” to the folder the memory." at 12.0 64.0 size 13 Proportional colour #5e6a6bff
+text "Wrote “Classic dart.paperplane” to the folder the memory." at 12.0 64.0 size 13 Proportional colour #5e6a6bff
 text "Dismiss" at 1210.5 64.0 size 13 Proportional colour #1f2a2eff
 text "Show the folder" at 1079.7 64.0 size 13 Proportional colour #1f2a2eff

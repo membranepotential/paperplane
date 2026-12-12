@@ -21,9 +21,8 @@ use super::text::Place;
 pub enum Given {
     /// The browser downloads it; the browser shows that itself.
     Downloaded,
-    /// Natively, where no file dialog can be shown: written as `file` into
-    /// the folder of plane files.
-    Written { file: String },
+    /// Written as `file` into the folder of plane files.
+    Written { file: String, folder_use: FolderUse },
     /// Natively: the system's save dialog opened. What the player chose
     /// arrives later through [`Files::take_answered`].
     Asked,
@@ -35,10 +34,21 @@ pub enum Offered {
     /// The platform's own picker or the system's open dialog opened. What
     /// the player picked arrives later through [`Files::take_answered`].
     Picker,
-    /// Natively, where no file dialog can be shown: the plane files in the
-    /// folder of plane files, by name, for the player to choose from. Empty
-    /// if it has none.
-    Listed(Vec<Listed>),
+    /// The plane files in the folder of plane files, by name, for the
+    /// player to choose from. Empty if it has none.
+    Listed { files: Vec<Listed>, folder_use: FolderUse },
+}
+
+/// Why plane files go through the folder of plane files, which decides
+/// what the player reads about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderUse {
+    /// The folder is the way plane files go: in [`MemoryFiles`], and in the
+    /// native program before D127, whose session logs a replay plays.
+    Usual,
+    /// Natively, where no file dialog can be shown (D127): the player reads
+    /// that no dialog opened.
+    NoDialog,
 }
 
 /// A plane file in the folder of plane files.
@@ -51,13 +61,18 @@ pub struct Listed {
 
 impl Listed {
     pub fn new(path: PathBuf) -> Listed {
-        let file_name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        Listed { file_name, path }
+        Listed { file_name: file_name(&path), path }
     }
 
     pub fn path(&self) -> &std::path::Path {
         &self.path
     }
+}
+
+/// The name of the file at `path`, as the player reads it: without its
+/// folder, and empty for a path that names none.
+pub fn file_name(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
 /// A file the player picked or dropped: its name and its text, or why it
@@ -110,9 +125,8 @@ pub trait Files: std::fmt::Debug {
     fn place(&self) -> Place;
 }
 
-/// Plane files in memory. Without files listed, "Open a file" lists none,
-/// as the native folder of plane files without plane files does where no
-/// file dialog can be shown.
+/// Plane files in memory, through a folder of plane files as the native
+/// program had before D127. Without files listed, "Open a file" lists none.
 #[derive(Debug, Clone, Default)]
 pub struct MemoryFiles {
     /// The files "Open a file" lists: name and text.
@@ -157,7 +171,7 @@ impl Files for MemoryFiles {
     fn give(&mut self, file: &Outgoing) -> Result<Given, StoreError> {
         Ok(match self.picks {
             Some(_) => Given::Downloaded,
-            None => Given::Written { file: file.file_name.clone() },
+            None => Given::Written { file: file.file_name.clone(), folder_use: FolderUse::Usual },
         })
     }
 
@@ -168,7 +182,10 @@ impl Files for MemoryFiles {
                 self.picked.extend(picks.iter().cloned().map(Answered::Picked));
                 Ok(Offered::Picker)
             }
-            None => Ok(Offered::Listed(self.listed.iter().map(|(name, _)| Listed::new(PathBuf::from(name))).collect())),
+            None => {
+                let files = self.listed.iter().map(|(name, _)| Listed::new(PathBuf::from(name))).collect();
+                Ok(Offered::Listed { files, folder_use: FolderUse::Usual })
+            }
         }
     }
 

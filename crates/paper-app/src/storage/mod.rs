@@ -34,7 +34,7 @@ pub mod suite;
 pub mod text;
 pub mod work;
 
-pub use files::{Answered, Dialog, Files, Given, Listed, MemoryFiles, Offered, Picked};
+pub use files::{Answered, Dialog, Files, FolderUse, Given, Listed, MemoryFiles, Offered, Picked};
 pub use format::{PlaneFile, PlaneName, ReadError};
 pub use library::{FetchError, Library, NameProblem, OpenError, Outgoing, Restored, SaveError, Saved};
 pub use store::{Key, MemoryStore, PlaneId, Store, StoreError};

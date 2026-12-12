@@ -11,13 +11,21 @@ use paper_app::headless::Headless;
 use paper_app::plane::Origin;
 use paper_app::state::{App, KeepWork};
 use paper_app::storage::text::Place;
-use paper_app::storage::{Library, MemoryFiles, MemoryStore, PlaneFile, PlaneName};
+use paper_app::storage::{
+    Answered, Files, Given, Library, Listed, MemoryFiles, MemoryStore, OpenError, Outgoing, PlaneFile, PlaneName,
+    StoreError,
+};
 use paper_fold::Preset;
 
 const FOLDER: &str = "tests/snapshots";
 
 /// The program with `app` and three saved planes on memory storage.
 fn with_shelf(app: App, width: f32, height: f32) -> Headless {
+    with_shelf_and(app, Box::new(MemoryFiles::default()), width, height)
+}
+
+/// The same, with plane files through `files`.
+fn with_shelf_and(app: App, files: Box<dyn Files>, width: f32, height: f32) -> Headless {
     let mut library = Library::new(Box::new(MemoryStore::default()), 11);
     for (name, preset) in
         [("Long glider", Preset::Suzanne), ("Hangar dart", Preset::ClassicDart), ("Sunday", Preset::TheBasic)]
@@ -25,7 +33,6 @@ fn with_shelf(app: App, width: f32, height: f32) -> Headless {
         library.add(PlaneFile { name: PlaneName::new(name).unwrap(), program: preset.program() }).unwrap();
     }
     let mut core = Core::new(app);
-    let files = Box::new(MemoryFiles::default());
     core.attach_storage(
         Storage { library, files, place: Place::Folder("/home/ada/Documents/Paperplane".into()) },
         KeepWork::Never,
@@ -111,6 +118,58 @@ fn the_plane_menu_and_the_notice_after_saving_to_a_file() {
     golden::check(FOLDER, "copy-phone", &mut app);
     press(&mut app, "copy-plane-confirm");
     golden::check(FOLDER, "saving-notice-phone", &mut app);
+}
+
+/// Plane files through a save dialog (D127) in which the player chose
+/// "Sunday dart.paperplane" in the folder `/home/ada/Planes`.
+#[derive(Debug, Default)]
+struct SavedThroughDialog {
+    asked: bool,
+}
+
+impl Files for SavedThroughDialog {
+    fn give(&mut self, _file: &Outgoing) -> Result<Given, StoreError> {
+        self.asked = true;
+        Ok(Given::Asked)
+    }
+
+    fn offer(&mut self) -> Result<paper_app::storage::Offered, StoreError> {
+        Err(StoreError::Unavailable)
+    }
+
+    fn read(&self, _file: &Listed) -> Result<String, OpenError> {
+        Err(OpenError::Store(StoreError::Unavailable))
+    }
+
+    fn take_answered(&mut self) -> Vec<Answered> {
+        let written = Answered::Written { file: "Sunday dart.paperplane".into(), folder: "/home/ada/Planes".into() };
+        if std::mem::take(&mut self.asked) { vec![written] } else { Vec::new() }
+    }
+
+    fn show_folder(&self) -> Result<(), StoreError> {
+        Err(StoreError::Unavailable)
+    }
+
+    fn place(&self) -> Place {
+        Place::Folder("/home/ada/Documents/Paperplane".into())
+    }
+}
+
+/// D127: the notice after a save through the system's dialog names the
+/// file and the folder the player chose, with no "Show the folder".
+#[test]
+fn the_notice_after_saving_to_a_file_through_the_dialog() {
+    let mut app = with_shelf_and(dart(), Box::new(SavedThroughDialog::default()), 1280.0, 800.0);
+    press(&mut app, "app-menu");
+    press(&mut app, "menu-save-file");
+    golden::check(FOLDER, "saving-notice-dialog-desktop", &mut app);
+
+    let mut app = with_shelf_and(dart(), Box::new(SavedThroughDialog::default()), 390.0, 844.0);
+    app.core_mut().set_sheet_open(true);
+    app.advance(0.5);
+    press(&mut app, "app-menu");
+    press(&mut app, "menu-save-file");
+    golden::check(FOLDER, "saving-notice-dialog-phone", &mut app);
 }
 
 /// D87: the first save asks for a name, filled in and selected; a name a
