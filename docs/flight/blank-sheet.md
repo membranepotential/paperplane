@@ -5,7 +5,7 @@ On 2026-12-12 the owner threw a blank A4 sheet and said three things: the stiff 
 The answers in short:
 
 1. **"Completely vertical" is a dive along the sheet's own plane, nose first.** The stiff sheet climbs, stops in the air twice, and after the second stop, 2.2 m above the floor, it falls edge-on: the air meets it within 0.4° of its plane, it does not turn, and it reaches 5.6 m/s. Nothing holds it there. A flat sheet that moves along its own plane feels only friction, and the model's sheet leaves that state so slowly that it needs 5 to 12 m of fall; the floor comes first. The term that makes it slow is the lift and the torque of attached flow on a sheet that turns. No guard acts in these throws. Whether a stiff board of this weight really does this is not known; a real sheet is not stiff. A drop that takes five minutes decides, see [What to measure](#what-to-measure).
-2. **The dive at 14 m/s is the same motion, tail first, and it starts because the bending model is far outside its range.** The model lets the sheet go bent by 126 mm, with paper standing 63° off the flat sheet. That sheet loses most of its lift as soon as it turns, rears up through the stall in 0.2 s, stops, and slides back along its own plane to the floor. The stiff sheet in the same throw flies 8.7 m, and so does paper ten times as stiff, which bends by 18 mm. The throw at 15.4 m/s and 20° rears up the same way, but 0.5 m higher and less steep, so the slide back has room to turn into an arc.
+2. **The dive at 14 m/s is the same motion, tail first, and it starts because the bending model is far outside its range.** The model lets the sheet go bent by 126 mm, with paper standing 63° off the flat sheet. Bent so, it carries a fifth of the stiff sheet's air load. The lift that turns the stiff sheet's path with its nose shrinks to a fifth too, so the nose runs ahead of the path: the sheet rears up through the stall in 0.2 s, stops, and slides back along its own plane to the floor. The stiff sheet in the same throw flies 8.7 m, and so does paper ten times as stiff, which bends by 18 mm. The throw at 15.4 m/s and 20° rears up the same way, but 0.5 m higher and less steep, so the slide back has room to turn into an arc.
 3. **The bend is large in the model and both places that could show it show nothing.** In the two bending throws the corners move by up to 161 mm. The result card prints the largest turn of a part against its fold line, and a sheet has no fold line: 0.0°. The picture moves every panel as one flat piece, and a sheet is one panel: it is drawn flat. A real sheet under these loads does not bend by millimetres either: it folds over.
 
 Decisions on this page: none.
@@ -161,17 +161,18 @@ For a real sheet of paper: yes, it is wrong, and for a known reason. The stiff s
 
 - Nothing in the stiff model is changed. Taking the turning part of the attached load out, or adding Munk's moment, would each make the sheet come down the way the owner expects. Both would be tuning to one remark: the first removes a term that the theory of attached flow requires, the second was rejected by E4.
 - The drop on edge below tests the term that decides, with a real sheet and with a card, in five minutes.
+- With the switch "Paper bends" on, the same throw comes down more like the paper the owner expects: it climbs to 3.18 m, stops five times, turns by 80° in all, and lands 0.09 m in front of the throw line after 3.62 s. It gets there with a bend of up to 54 mm, which is outside the bending model's range (question 2). So this is no proof that the model has paper right.
 - The dive is a property of a body the game does not need: a blank sheet that cannot bend. The way to a sheet that comes down like paper is the bending inside a part ([D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)), not a change of the air on the stiff sheet.
 
 ## Question 2: the dive of the bending sheet at 14 m/s
 
 ### The flight in numbers
 
-Throw 26. "Load of the stiff sheet" and "torque of the stiff sheet" are what the stiff sheet would feel in the same motion; "on the bent sheet" is what the flight uses. The bend is the longest way a point of the paper has moved out of the flat sheet.
+Throw 26. "Load, stiff sheet" and "torque, stiff sheet" are what the stiff sheet would feel in the same motion; "bent sheet" is what the flight uses. The bend is the longest way a point of the paper has moved out of the flat sheet. The first row's values for the bent sheet are from the probe `the_load_of_the_bent_sheet_by_bend_and_turning`: before its first step the flight reports the load without the change of the lattice by the bend (15.2 weights), which no step uses.
 
 | Time | Height | Speed | Path | Nose | Angle of the air | Turning rate | Load, stiff sheet | Load, bent sheet | Torque, stiff sheet | Torque, bent sheet | Bend |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 0.00 s | 1.80 m | 14.00 m/s | +3.0° | +8.0° | +5.0° | 0.00 rad/s | 17.9 | 15.2 | +71.9 mN·m | +72.3 mN·m | 126 mm |
+| 0.00 s | 1.80 m | 14.00 m/s | +3.0° | +8.0° | +5.0° | 0.00 rad/s | 17.9 | 3.4 | +71.9 mN·m | +12.8 mN·m | 126 mm |
 | 0.05 | 1.86 | 12.54 | +10.0° | +16.4° | +6.5° | +5.41 | 25.5 | 4.5 | +47.4 | +7.3 | 128 |
 | 0.10 | 2.03 | 10.02 | +24.9° | +37.5° | +12.6° | +9.05 | 37.4 | 5.2 | +50.2 | +4.6 | 141 |
 | 0.15 | 2.25 | 6.24 | +40.3° | +66.1° | +25.8° | +10.58 | 33.9 | 5.9 | +24.4 | +1.4 | 158 |
@@ -209,11 +210,25 @@ The cause is the size of the bend.
 - The stiff sheet in this throw does what it does in question 1: it climbs on its rail to 5.66 m with the air within 5° of its plane and lands at 8.74 m.
 - Paper that bends by 18 mm or less flies like the stiff sheet, within 0.1 m.
 - The copy paper of the program is let go bent by 126 mm, on a sheet whose half length is 148 mm, with paper standing 63° off the flat sheet. The bending shapes are straight-line shapes: each point moves along a fixed direction in proportion to the size of the shape. They describe small bends ([flexible-plane.md, "Terms"](flexible-plane.md#terms): "every small bending of the plane is a sum of modes"), and D49 calls the model far from true beyond 45°. [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) measured them against the mesh solved with exact angles: within 10 % only up to 0.6° of slope, 28 to 130 % too soft beyond, and the shape they give a bent sheet is a dome, which paper cannot take. At 63° their numbers mean only that the load is more than the sheet can carry.
-- With that bend the sheet's air loads are not those of the stiff sheet. At the release the bent sheet has 0.85 of the stiff sheet's load. 0.05 s later, turning at 5.4 rad/s, it has 4.5 weights where the stiff sheet in the same motion has 25.5, and 7.3 mN·m of torque where the stiff sheet has 47.4. The lift of turning, which keeps the stiff sheet's path with its nose, is gone, so the nose runs ahead of the path and the sheet stalls.
+**What the bend does to the air.** The sheet stands in the air of the release (14 m/s, 5° from below), bent by a share of the shape it is let go in, and turns nose up. Load in weights, torque about the span in mN·m, from the probe `the_load_of_the_bent_sheet_by_bend_and_turning`:
 
-The test `the_dive_of_the_hard_throw_comes_from_the_size_of_the_bend` asserts the three rows that matter: copy paper, the stiff sheet, and paper ten times as stiff.
+| Bend | Steepest paper | Not turning | Turning at 5 rad/s | Turning at 10 rad/s |
+|---|---|---|---|---|
+| none (the stiff sheet) | 0° | 17.9, +71.9 | 23.9, +44.7 | 30.0, +17.4 |
+| 0.1 of the release shape, 13 mm | 11° | 17.5, +70.3 | 23.4, +43.7 | 29.3, +17.1 |
+| 0.3, 38 mm | 31° | 14.5, +58.7 | 19.5, +36.6 | 24.5, +14.4 |
+| 0.6, 76 mm | 50° | 8.2, +33.2 | 11.0, +20.6 | 13.8, +8.1 |
+| the release shape, 126 mm | 63° | 3.4, +12.8 | 4.5, +7.6 | 5.5, +2.4 |
+| only its shape at 2.6 Hz, in which the corners move most, 84 mm | | 16.2, +65.5 | 21.8, +40.8 | 27.3, +16.0 |
+| only its shape at 4.7 Hz, a bend across the width, 76 mm | | 5.1, +20.1 | 6.8, +12.3 | 8.5, +4.6 |
 
-**Not found:** which term of the bent sheet's air load ([D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)) takes the lift of turning away. The loads on the bent sheet are a first-order change of the lattice's loads in the sizes of the shapes, and at a turn of 1 radian a first-order change is as large as the load itself. The next experiment would print the bent sheet's load at the release state for turning rates of 0 to 10 rad/s, term by term. It was not run, because the answer changes nothing: the bend is outside the model's range either way.
+- The bend takes away four fifths of every air load, whether the sheet turns or not: 3.4 weights in place of 17.9. The release shape is the balance of this smaller load, which is how the bending model relieves a wing ([D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load)).
+- The bend across the width does it: the long edges hang 76 mm down, and the strips of the lattice beside the middle are turned about their chord by tens of degrees. The lattice keeps its places and only turns the strips ([D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)), which is made for small turns.
+- The lift of turning shrinks with the rest. The stiff sheet at 14 m/s gains 1.21 weights for each rad/s, 0.85 of what turns the path of the paper as fast as the sheet turns. The bent sheet gains 0.21 weights, 0.15 of it. The torque that turns the nose up stays positive. So the nose turns, the path does not follow, the angle of the air grows from 5° to 26° in 0.15 s, and the sheet stalls.
+
+The test `the_dive_of_the_hard_throw_comes_from_the_size_of_the_bend` asserts the three rows of the first table that matter (copy paper, the stiff sheet, paper ten times as stiff) and that the bent sheet carries less than a quarter of the stiff sheet's load, turning or not.
+
+Whether a real sheet bent like this would lose four fifths of its lift is not the question: a real sheet does not take this shape.
 
 ### The throw he liked
 
@@ -232,7 +247,20 @@ Both do the same thing. Throw 28 has 0.5 m more height and lies flatter when it 
 
 - The bending sheet's flight at a hard throw is not a flight of paper computed by the model. It is the stiff sheet's flight with loads from a bend the model cannot describe. That its first 0.3 s look like paper (it rears up and stops within 2 m) is right in kind: [research 18](../research/18-flow-simulation.md) finds that a flat A4 sheet thrown at 10 m/s cannot keep its shape. The slide back along its plane is the stiff sheet again.
 - A blank sheet can never fold up in the model. A plane folds up when a part turns more than 45° against the paper across its fold line for longer than 40 ms ([D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches)). A sheet has no fold line, so it is let go with paper 63° off the flat sheet and flies on. This is a gap of the model that the two throws show.
-- The fix is the bending inside a part ([D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet), not chosen yet). Until then, a rule that is cheap and honest: a flight whose paper stands more than the fold limit off its part ends as "folded up", for a sheet as for a wing. It needs the steepest paper of the mesh against each part's flat piece, which the probe already computes (`largest_slope`). It was not built tonight: it changes what the player sees for every hard throw of a sheet, and whether a sheet that curls should end the flight is the owner's choice.
+- The fix is the bending inside a part ([D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet), not chosen yet). Until then, a rule that is cheap and honest: a flight whose paper stands more than the fold limit off its part ends as "folded up", for a sheet as for a wing. It needs the steepest paper of the mesh against each part's flat piece, which the probe already computes (`largest_slope`). It was not built tonight: it changes what the player sees for every hard throw of a sheet, and whether a sheet that curls should end the flight is the owner's choice. What it would do, from the probe `the_bend_of_the_sheet_by_the_speed_of_the_throw` (thrown 10° up, nose 5° above the path):
+
+| Speed | Bend at the release | Steepest paper at the release | Largest bend | Time beyond 45° |
+|---|---|---|---|---|
+| 3 m/s | 9 mm | 8° | 24 mm | none |
+| 5 m/s | 23 mm | 19° | 27 mm | none |
+| 7.5 m/s | 50 mm | 37° | 55 mm | none |
+| 9 m/s | 75 mm | 49° | 98 mm | 0.42 s |
+| 10 m/s | 90 mm | 55° | 134 mm | 0.45 s |
+| 12 m/s | 111 mm | 60° | 158 mm | 0.61 s |
+| 14 m/s | 126 mm | 63° | 161 mm | 0.59 s |
+| 16 m/s | 137 mm | 65° | 163 mm | 0.58 s |
+
+With that rule every throw of the bending sheet from about 8.5 m/s would end as "folded up" 40 ms after the release. Below that the sheet would fly as it does now.
 
 ## Question 3: why no bend is seen
 
@@ -329,6 +357,8 @@ cargo test -p paper-flight --lib flex::probe::thrown_sheet -- --ignored --nocapt
 SHEET_TERMS=no-lattice-turning cargo test -p paper-flight --lib flex::probe::thrown_sheet -- --ignored --nocapture --test-threads 1
 E4_MOMENT=munk cargo test -p paper-flight --lib flex::probe::thrown_sheet -- --ignored --nocapture --test-threads 1
 ```
+
+Six of the seven tests fail when they are run with `SHEET_TERMS=no-lattice-turning`, as they should: they hold the flights that this term makes. The seventh tests the card and the picture, which do not depend on the air.
 
 `SHEET_TERMS` takes `no-lattice-turning`, `no-turning-force` and `no-guard`, joined by commas (`crates/paper-flight/src/aero/probe.rs`). Like `E4_MOMENT` it exists in builds for tests only and is read once per test process. `no-guard` takes the guard off the strips of a stiff flight and off the force of the turning air; the strips of a bending flight keep theirs. With `no-turning-force` the probe counts every step as a step of the guard on that force, because the switch sets the kept share to zero; the count means nothing in that run.
 

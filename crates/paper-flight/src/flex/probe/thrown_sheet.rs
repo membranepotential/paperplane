@@ -579,7 +579,8 @@ fn the_dive_of_the_stiff_sheet_lasts_longer_than_the_room_is_high() {
 /// Question 2, the cause of the dive: the size of the bend. The bending
 /// model lets the sheet go at 14 m/s bent by more than 100 mm with paper
 /// more than 60° off the flat sheet, far outside the small bends its
-/// straight-line shapes are made for. That sheet rears up: within 0.2 s
+/// straight-line shapes are made for. Bent so, it carries less than a
+/// quarter of the stiff sheet's air load. That sheet rears up: within 0.2 s
 /// the air is beyond the stall angle of 35.5°. The stiff sheet in the same
 /// throw keeps the air within 6° and lands beyond 8 m, and so does paper
 /// ten times as stiff, which bends by less than 20 mm.
@@ -595,6 +596,15 @@ fn the_dive_of_the_hard_throw_comes_from_the_size_of_the_bend() {
     let released = sheet.bend(&bending.moments[0].sizes);
     assert!(released.largest > 0.100 && released.slope > 60.0, "{released:?}");
     assert!(most_off(&bending, 0.2) > 35.5);
+    // What the bend does: in the air of the release the bent sheet carries
+    // less than a quarter of the stiff sheet's load, turning or not. The
+    // lift of turning shrinks with it and no longer turns the path.
+    for rate in [0.0, 5.0] {
+        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), ..flow_at(&params, DIVE.speed, 5.0) };
+        let lift = |sizes: &[f64]| load_at(&sheet.flex, &flow, sizes).force.y;
+        let (bent, flat) = (lift(&bending.moments[0].sizes), lift(&[0.0; MAX_SHAPE_COORDINATES]));
+        assert!(bent > 0.0 && bent < 0.25 * flat, "{bent} N bent, {flat} N flat, turning at {rate} rad/s");
+    }
     assert!(matches!(bending.ending, Some(Ending::Landed(_))), "a sheet has no part that folds up");
 
     let stiff = fly(sheet.flight(DIVE.params(), false, environment, params), 10.0);
@@ -1028,5 +1038,71 @@ fn a_board_let_go_on_edge() {
                 end.attack,
             );
         }
+    }
+}
+
+/// Question 2, inside the cause: what the bend does to the air load. The
+/// sheet stands in the air of the release of throw 26 (14 m/s, 5° from
+/// below), bent by a share of the shape it is let go in, and turns nose up
+/// at 0 to 10 rad/s. The load and the torque about the span as the bending
+/// model computes them (`bent_load`), then the same for one bending shape
+/// at a time.
+#[test]
+#[ignore = "prints an investigation, asserts nothing"]
+fn the_load_of_the_bent_sheet_by_bend_and_turning() {
+    let sheet = Sheet::new();
+    let params = AeroParams::default();
+    let flight = sheet.flight(DIVE.params(), true, Environment::default(), params);
+    let released = flight.shape().expect("a bending flight").sizes().to_vec();
+    let weight = sheet.model.mass() * GRAVITY;
+    let load = |sizes: &[f64], rate: f64| {
+        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), ..flow_at(&params, DIVE.speed, 5.0) };
+        let load = load_at(&sheet.flex, &flow, sizes);
+        (load.force.y / weight, load.torque.z * 1e3)
+    };
+    let rates = [0.0, 2.0, 5.0, 10.0];
+    let row =
+        |sizes: &[f64]| rates.map(|rate| load(sizes, rate)).map(|(f, t)| format!("{f:+6.1} {t:+7.1}")).join(" | ");
+    println!("load in weights and torque in mN·m at {rates:?} rad/s");
+    for share in [0.0, 0.03, 0.1, 0.3, 0.6, 1.0] {
+        let sizes: Vec<f64> = released.iter().map(|size| size * share).collect();
+        let bend = sheet.bend(&sizes);
+        println!(
+            "{share:4.2} of the release shape ({:5.1} mm, {:4.1}°): {}",
+            bend.largest * 1e3,
+            bend.slope,
+            row(&sizes)
+        );
+    }
+    for shape in 0..released.len() {
+        let sizes: Vec<f64> = (0..released.len()).map(|k| if k == shape { released[k] } else { 0.0 }).collect();
+        println!("shape {shape} alone at {:+6.1} mm: {}", released[shape] * 1e3, row(&sizes));
+    }
+}
+
+/// Questions 2 and 3: how far the bending model bends the sheet by the
+/// speed of the throw (nose 5° above the path, 10° up): at the release, at
+/// the most, and for how long the steepest paper stands beyond the fold
+/// limit of 45° that ends the flight of a plane with parts (D49).
+#[test]
+#[ignore = "prints an investigation, asserts nothing"]
+fn the_bend_of_the_sheet_by_the_speed_of_the_throw() {
+    let sheet = Sheet::new();
+    println!("m/s | released bent by mm, steepest paper ° | most mm, ° | s beyond 45° | lands");
+    for speed in [3.0, 4.0, 5.0, 6.0, 7.5, 9.0, 10.0, 12.0, 14.0, 16.0] {
+        let flight = sheet.flight(thrown(speed, 10.0, 1.8), true, Environment::default(), AeroParams::default());
+        let flown = fly(flight, 20.0);
+        let bends: Vec<SheetBend> = flown.moments.iter().step_by(10).map(|moment| sheet.bend(&moment.sizes)).collect();
+        let most = bends.iter().max_by(|a, b| a.largest.total_cmp(&b.largest)).expect("the release");
+        let beyond = bends.iter().filter(|bend| bend.slope > 45.0).count() as f64 * 10.0 * PHYSICS_DT;
+        let (distance, seconds) = flown.landing();
+        println!(
+            "{speed:4.1} | {:6.1} {:5.1} | {:6.1} {:5.1} | {beyond:5.2} | {distance:6.2} m in {seconds:5.2} s, {} stops",
+            bends[0].largest * 1e3,
+            bends[0].slope,
+            most.largest * 1e3,
+            most.slope,
+            flown.stops().len()
+        );
     }
 }
