@@ -999,9 +999,10 @@ fn sheet_of(gsm: f64) -> PlaneGeometry {
 /// Question 1, the measurement that decides: a stiff A4 board held on edge,
 /// long side upright, and let go from rest with its centre 2 m above the
 /// floor, leaning by a small angle. Where the model lands it, for boards
-/// of several weights. A stone falls the 2 m in 0.64 s. Run it with
-/// `SHEET_TERMS=no-lattice-turning` as well: the two tables differ by more
-/// than a film from the side can miss.
+/// of several weights. The flight ends when the lower edge touches the
+/// floor, 1.85 m below where it starts; a stone falls that far in 0.61 s.
+/// Run it with `SHEET_TERMS=no-lattice-turning` as well: the two tables
+/// differ by more than a film from the side can miss.
 #[test]
 #[ignore = "prints an investigation, asserts nothing"]
 fn a_board_let_go_on_edge() {

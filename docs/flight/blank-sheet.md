@@ -210,6 +210,7 @@ The cause is the size of the bend.
 - The stiff sheet in this throw does what it does in question 1: it climbs on its rail to 5.66 m with the air within 5° of its plane and lands at 8.74 m.
 - Paper that bends by 18 mm or less flies like the stiff sheet, within 0.1 m.
 - The copy paper of the program is let go bent by 126 mm, on a sheet whose half length is 148 mm, with paper standing 63° off the flat sheet. The bending shapes are straight-line shapes: each point moves along a fixed direction in proportion to the size of the shape. They describe small bends ([flexible-plane.md, "Terms"](flexible-plane.md#terms): "every small bending of the plane is a sum of modes"), and D49 calls the model far from true beyond 45°. [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) measured them against the mesh solved with exact angles: within 10 % only up to 0.6° of slope, 28 to 130 % too soft beyond, and the shape they give a bent sheet is a dome, which paper cannot take. At 63° their numbers mean only that the load is more than the sheet can carry.
+
 **What the bend does to the air.** The sheet stands in the air of the release (14 m/s, 5° from below), bent by a share of the shape it is let go in, and turns nose up. Load in weights, torque about the span in mN·m, from the probe `the_load_of_the_bent_sheet_by_bend_and_turning`:
 
 | Bend | Steepest paper | Not turning | Turning at 5 rad/s | Turning at 10 rad/s |
@@ -297,13 +298,13 @@ The test `the_bend_of_a_blank_sheet_reaches_neither_the_card_nor_the_picture` as
 
 Not millimetres. The owner's sheet, held flat on a table with 74 mm beyond the edge, hangs 15 mm down under one weight of itself; his paper's bending stiffness is 1.9·10⁻⁴ N·m ([measurements.md](measurements.md#the-papers-bending-stiffness)). The drop of a strip grows with the fourth power of its length and in proportion to the load, as long as it is small:
 
-| Load on the paper | Where | A strip of 74 mm drops | A strip of 148 mm (half the sheet) drops |
+| Load a flat sheet would carry | Where | A strip of 74 mm drops | A strip of 148 mm (half the sheet) drops |
 |---|---|---|---|
 | 1 weight | lying still, held at an edge | 15 mm | 240 mm by the rule, so it hangs straight down |
 | 5 weights | release of throw 23 (7.5 m/s) | 75 mm by the rule: it folds | it folds |
 | 18 to 22 weights | release of throws 26 and 28 | it folds | it folds |
 
-"By the rule" marks numbers beyond the rule's range: a drop as large as the strip is long means that the strip hangs or folds, not that it drops this far. So a real sheet in these three throws does not keep a shape with a bend one could measure. The front of the sheet, where the lift acts, folds up and back within the first tenth of a second. The model's 126 to 161 mm say the same in the only way a straight-line model can: more than the sheet's half length.
+"By the rule" marks numbers beyond the rule's range: a drop as large as the strip is long means that the strip hangs or folds, not that it drops this far. So a real sheet in these three throws does not keep a shape with a bend one could measure. By this estimate the front of the sheet, where the lift acts, folds up and back at once; a film of the throw from the side shows whether it does. The model's 126 to 161 mm say the same in the only way a straight-line model can: more than the sheet's half length. In size the model's paper is not far from his: its sheet bends by 126 mm under the 3.4 weights it still carries, 37 mm for each weight.
 
 ### What a builder must change
 
@@ -326,7 +327,7 @@ Five minutes, one sheet of the folding paper, one stiff card of A4 size, the pho
 5. Do step 3 and 4 five times. Then five times with the lower edge held about 5° out of plumb (the lower edge 25 mm to the side of the upper edge).
 6. Weigh the card. Do steps 3 to 5 with the card.
 
-What the model says, from the probe `a_board_let_go_on_edge`. A stone falls the 2 m in 0.64 s. "Leaning" is how far the sheet is out of plumb; it lands on the side its lower edge points to.
+What the model says, from the probe `a_board_let_go_on_edge`. The time runs until the lower edge touches the floor, 1.85 m below where it starts; a stone falls that far in 0.61 s. "Leaning" is how far the sheet is out of plumb; it lands on the side its lower edge points to.
 
 | Weight | Leaning | The program: time, lands, at the floor | Without the turning part of the attached load |
 |---|---|---|---|
