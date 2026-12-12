@@ -141,6 +141,25 @@ mod tests {
         }
     }
 
+    /// A watched flight that folded up hands out its plane bent by the
+    /// watched shape, which the throw screen draws; the flexible and the
+    /// rigid flight have none.
+    #[test]
+    fn only_a_watched_flight_has_a_watched_plane() {
+        let flex = Arc::new(flex_of(&preset("the_basic"), StiffnessParams::default(), Layers::Loose));
+        let throw = ThrowParams { speed: 25.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
+        let (environment, params) = (Environment::default(), AeroParams::default());
+        let mut watched = Simulation::stiff_watched(Arc::clone(&flex), throw, environment, params).unwrap();
+        while watched.advance().is_none() {}
+        assert!(matches!(watched.ending(), Some(Ending::FoldedUp(_))), "{:?}", watched.ending());
+        let folded = watched.watched_plane().expect("a watched flight");
+        assert_eq!(folded, flex.bent(watched.watched_shape().expect("a watched flight")));
+        assert_ne!(folded, flex.bent(&flex.at_rest()), "bent");
+        let bending = Simulation::flexible(Arc::clone(&flex), throw, environment, params).unwrap();
+        let rigid = Simulation::new(flex.structure().model().clone(), throw, environment, params).unwrap();
+        assert!(bending.watched_plane().is_none() && rigid.watched_plane().is_none());
+    }
+
     /// `simulate_paper` records the flight of `PaperFlight::new` to its end,
     /// with the strains, and the largest turn for bending paper only. A
     /// flight time out of range is refused first, as `simulate` refuses it.

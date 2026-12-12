@@ -264,17 +264,33 @@ impl Flight {
             strains: self.stepper.simulation().strains().to_vec(),
         };
         let release = self.stepper.simulation().release_shape();
-        let bends = match self.stepper {
-            Stepper::Bending(Bending { flex, shapes, turns, .. }) => Some(Bends { flex, shapes, turns }),
-            Stepper::Stiff(_) => None,
+        let folded_up = matches!(end.ending(), Some(Ending::FoldedUp(_)));
+        let shapes = match self.stepper {
+            Stepper::Bending(Bending { flex, shapes, turns, .. }) => Shapes::Bending(Bends { flex, shapes, turns }),
+            Stepper::Stiff(simulation) => {
+                Shapes::Stiff { folded: folded_up.then(|| simulation.watched_plane()).flatten().map(Arc::new) }
+            }
         };
-        Flown::new(self.thrown, trajectory, &self.handling, bends, release)
+        Flown::new(self.thrown, trajectory, &self.handling, shapes, release)
     }
 }
 
 /// The largest of `turns`, radians, as an angle; zero for none.
 pub(super) fn most(turns: &[f64]) -> Angle {
     Angle::from_radians(turns.iter().copied().fold(0.0, f64::max))
+}
+
+/// What a flight keeps of its paper's shape besides its states (D73), to
+/// draw the plane in the replay and at rest.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Shapes {
+    /// Stiff paper flies unbent. A flight that folded up keeps the plane as
+    /// the bending model that watched it had bent it then (D68): it ends in
+    /// that shape. `None` for every other flight of stiff paper.
+    Stiff {
+        folded: Option<Arc<PlaneGeometry>>,
+    },
+    Bending(Bends),
 }
 
 /// What a flight of bending paper keeps besides its states (D73): the

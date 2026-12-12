@@ -8,7 +8,7 @@ use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DVec3};
 use paper_render::Pose;
 
-use super::in_flight::{Bends, interval, most};
+use super::in_flight::{Bends, Shapes, interval, most};
 #[cfg(test)]
 use crate::throw_stage::settings::ReleaseAngles;
 use crate::throw_stage::settings::{Paper, ThrowSettings};
@@ -23,8 +23,8 @@ pub struct Flown {
     pub(super) trajectory: Trajectory,
     /// What `paper-flight` says happened (D20).
     pub(super) report: FlightReport,
-    /// The bending of a flight of bending paper; `None` for stiff paper.
-    pub(super) bends: Option<Bends>,
+    /// The shapes of its paper.
+    pub(super) shapes: Shapes,
     /// See [`Flight::release_shape`](super::Flight::release_shape).
     pub(super) release: Option<ReleaseShape>,
 }
@@ -36,12 +36,12 @@ impl Flown {
         thrown: ThrowSettings,
         trajectory: Trajectory,
         handling: &Handling,
-        bends: Option<Bends>,
+        shapes: Shapes,
         release: Option<ReleaseShape>,
     ) -> Flown {
         let report = FlightReport::new(&trajectory, handling, &AeroParams::default())
             .expect("a flight keeps at least the state at its release");
-        Flown { thrown, trajectory, report, bends, release }
+        Flown { thrown, trajectory, report, shapes, release }
     }
 
     /// A flight from states [`interval`] seconds apart, for tests of what
@@ -50,7 +50,7 @@ impl Flown {
     pub fn from_states(states: Vec<RigidState>, ending: Option<Ending>, handling: &Handling) -> Flown {
         let thrown = ThrowSettings { speed: 0.0, angles: ReleaseAngles::default() };
         let trajectory = Trajectory { sample_interval: interval(), samples: states, ending, strains: Vec::new() };
-        Flown::new(thrown, trajectory, handling, None, None)
+        Flown::new(thrown, trajectory, handling, Shapes::Stiff { folded: None }, None)
     }
 
     /// This flight as one that left the hand in the shape `release`, for
@@ -62,16 +62,16 @@ impl Flown {
 
     /// How the paper of this flight behaved.
     pub fn paper(&self) -> Paper {
-        match self.bends {
-            Some(_) => Paper::Bending,
-            None => Paper::Stiff,
+        match self.shapes {
+            Shapes::Bending(_) => Paper::Bending,
+            Shapes::Stiff { .. } => Paper::Stiff,
         }
     }
 
     /// The largest turn of a part against its fold line over the flight.
     /// `None` for stiff paper.
     pub fn most_bent(&self) -> Option<Angle> {
-        self.bends.as_ref().map(|bends| most(&bends.turns))
+        self.bends().map(|bends| most(&bends.turns))
     }
 
     /// See [`Flight::release_shape`](super::Flight::release_shape).
@@ -82,16 +82,30 @@ impl Flown {
     /// The same up to `time` seconds after release.
     pub fn bent_until(&self, time: f64) -> Option<Angle> {
         let before = self.states().take_while(|(at, _)| *at <= time).count().max(1);
-        self.bends.as_ref().map(|bends| most(&bends.turns[..before.min(bends.turns.len())]))
+        self.bends().map(|bends| most(&bends.turns[..before.min(bends.turns.len())]))
     }
 
     /// The plane as bent `time` seconds after release, in the frame of its
     /// geometry: at the kept state at or before that time, 5 ms apart at
-    /// most. `None` for stiff paper.
+    /// most. `None` for stiff paper, which flies unbent, except at the end
+    /// of a flight that folded it up: from there on the shape it folded up
+    /// in (D68).
     pub fn bent_at(&self, time: f64) -> Option<PlaneGeometry> {
-        let bends = self.bends.as_ref()?;
-        let at = self.states().take_while(|(at, _)| *at <= time).count().max(1) - 1;
-        bends.shapes.get(at.min(bends.shapes.len() - 1)).map(|shape| bends.flex.bent(shape))
+        match &self.shapes {
+            Shapes::Bending(bends) => {
+                let at = self.states().take_while(|(at, _)| *at <= time).count().max(1) - 1;
+                bends.shapes.get(at.min(bends.shapes.len() - 1)).map(|shape| bends.flex.bent(shape))
+            }
+            Shapes::Stiff { folded } => folded.as_deref().filter(|_| time >= self.duration()).cloned(),
+        }
+    }
+
+    /// What a flight of bending paper kept of its bending.
+    fn bends(&self) -> Option<&Bends> {
+        match &self.shapes {
+            Shapes::Bending(bends) => Some(bends),
+            Shapes::Stiff { .. } => None,
+        }
     }
 
     /// This flight with another report on it, for tests of what shows a

@@ -260,7 +260,7 @@ impl Landed {
     }
 
     /// The plane as the flight left it: bent as it was at the end, for
-    /// bending paper.
+    /// bending paper and for stiff paper that folded up.
     pub(super) fn bent(&self) -> Option<PlaneGeometry> {
         self.flown.bent_at(self.flown.duration())
     }

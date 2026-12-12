@@ -81,7 +81,8 @@ impl Session {
         for throw in earlier.iter().rev().take(EARLIER_TRAILS) {
             scene.polyline(throw.points(), EARLIER_TRAIL);
         }
-        // Bending paper shows as it is bent at the moment shown (D73).
+        // Bending paper shows as it is bent at the moment shown (D73), stiff
+        // paper that folded up in the shape it folded up in (D68).
         let bent = match &self.phase {
             Phase::Flying(flying) => flying.flight.bent_now(),
             Phase::Landed(landed) => landed.bent(),

@@ -548,6 +548,7 @@ cargo test -p paper-flight --release --lib flex::checks::the_wings -- --ignored 
 | --- | --- |
 | `Simulation::shape()` | The bending now: a `Shape` with `sizes()` (metres per mode) and `rates()`. `None` for a stiff flight, also for a watched one |
 | `Simulation::watched_shape()` | The shape the paper of a watched flight (`Simulation::stiff_watched`) would bend to now, which decides whether it folds up and which the flight does not feel. `None` for every other flight |
+| `Simulation::watched_plane()` | The plane of a watched flight bent by that shape, as a `PlaneGeometry`: after a fold-up the shape the stiff plane folded up in, which the throw screen draws. `None` for every other flight |
 | `Simulation::advance()` | One step of `PHYSICS_DT`; returns the `Ending` once the flight is over: `Landed` or, for a flexible or watched flight, `FoldedUp`. `step()` returns a `Landing` only and stops silently at a fold-up |
 | `Simulation::ending()` | The `Ending`, `None` while the plane is in the air |
 | `FlexModel::bent(shape)` | The bent `PlaneGeometry` for the display; `part_turns(shape)` the turn of each part against its fold line |
