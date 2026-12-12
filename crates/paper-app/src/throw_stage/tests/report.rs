@@ -15,7 +15,7 @@ use crate::plane::{Origin, Plane};
 use crate::state::App;
 use crate::throw_stage::flight::Flown;
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
-use crate::throw_stage::settings::{Charge, FASTEST, Paper, ReleaseAngles, Strength, ThrowMode, range};
+use crate::throw_stage::settings::{Charge, FASTEST, Paper, ReleaseAngles, SHORT_PRESS, Strength, ThrowMode, range};
 use crate::throw_stage::text;
 use crate::ui::widgets::Unit;
 
@@ -144,7 +144,7 @@ fn a_flown_throw_shows_the_report_of_its_own_flight() {
 #[test]
 fn the_card_states_the_throw_and_the_numbers_of_the_report() {
     let mut player = Player::desktop();
-    let aim = player.in_view(0.8, 0.6);
+    let aim = player.plane_at();
     player.press(aim);
     player.app.advance(0.7);
     player.release(aim);
@@ -196,13 +196,14 @@ fn the_charge_gauge_marks_the_speeds_the_plane_takes() {
         "the test needs a plane with a band on the gauge"
     );
     let gauge_of_the_plane = player.session().gauge();
-    let aim = player.in_view(0.7, 0.6);
+    let aim = player.plane_at();
     player.press(aim);
+    player.app.advance(SHORT_PRESS);
     let (mut below, mut within, mut looping) = (0, 0, 0);
     for _ in 0..80 {
         player.app.advance(0.0);
         let Phase::Aiming(Aiming { hand: Hand::Charging(charging), .. }) = player.phase() else { panic!("charging") };
-        let speed = gauge_of_the_plane.speed(Charge::after(charging.held));
+        let speed = gauge_of_the_plane.speed(charging.charge(Charge::MIDDLE));
         let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
         let band = player.app.control("charge-range").expect("the band of the plane's speeds shows").rect;
         let loops = player.app.control("charge-loops").expect("the mark of the loop shows").rect;
@@ -313,7 +314,7 @@ fn a_plane_without_speeds_says_so_in_words() {
     assert!(player.app.shows_text(&line), "aim and hold: {line}");
     assert!(player.app.shows_text(text::verdict(paper_flight::BalanceVerdict::TailHeavy)));
     assert!(player.app.is_visible("balance-mass") && !player.app.is_visible("balance-glide-lift"));
-    let aim = player.in_view(0.7, 0.6);
+    let aim = player.plane_at();
     player.press(aim);
     player.app.advance(0.4);
     assert!(player.app.is_visible("charge-gauge"), "the gauge is there");
@@ -347,9 +348,9 @@ fn a_throw_that_folds_the_plane_up_says_when_and_cites_the_mark() {
     assert!(player.tells(&text::fold_mark_for(angles.elevation)), "aim and hold says which throw the mark is for");
 
     // On the gauge, below the top.
-    let aim = player.in_view(0.5, 0.5);
+    let aim = player.plane_at();
     player.press(aim);
-    player.app.advance(0.2);
+    player.app.advance(SHORT_PRESS + 0.2);
     let mark = player.app.control("charge-folds").expect("the gauge marks where a throw can fold it").rect;
     let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
     assert!(gauge.contains_rect(mark), "{mark:?} {gauge:?}");
@@ -382,7 +383,7 @@ fn a_throw_that_folds_the_plane_up_says_when_and_cites_the_mark() {
     let mut dart = Player::desktop();
     dart.app.advance(3.0);
     assert_eq!(dart.session().can_fold_from(angles, Paper::Stiff), None);
-    let aim = dart.in_view(0.5, 0.5);
+    let aim = dart.plane_at();
     dart.press(aim);
     dart.app.advance(1.3);
     assert!(dart.app.is_visible("charge-gauge") && !dart.app.is_visible("charge-folds"));

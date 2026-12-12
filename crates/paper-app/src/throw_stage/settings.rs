@@ -171,6 +171,10 @@ pub const GENTLEST: f64 = 3.0;
 pub const SLOWEST_HAND: f64 = *range::SPEED.start();
 /// Seconds a press is held until the gauge is full (D18).
 pub const CHARGE_TIME: f64 = 1.2;
+/// A press on the plane, or of the space key, that is up within this many
+/// seconds throws with the arrow's strength; a longer one charges the
+/// gauge from the gentlest toss, from this moment on (D117).
+pub const SHORT_PRESS: f64 = 0.25;
 
 /// How full the charge gauge is: 0 is the gentlest toss, 1 a hard throw.
 /// Which speed that is, the plane's [`Gauge`] says.
@@ -179,6 +183,8 @@ pub struct Charge(f64);
 
 impl Charge {
     pub const EMPTY: Charge = Charge(0.0);
+    /// Half the gauge: about a firm throw ([`Gauge`]).
+    pub const MIDDLE: Charge = Charge(0.5);
     pub const FULL: Charge = Charge(1.0);
 
     /// After holding for `seconds`. It fills in [`CHARGE_TIME`] and stays full.

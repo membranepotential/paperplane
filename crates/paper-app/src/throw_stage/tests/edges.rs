@@ -99,7 +99,7 @@ fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
     player.app.click("throw-series").expect("the tool row offers it");
     assert!(refused(&player).is_some(), "a series that cannot start says why too");
     player.app.click("throw-exact").expect("the switch is there");
-    player.app.tap_lasting("view", 0.3).expect("the view is there");
+    player.app.tap_lasting("throw-plane", 0.0).expect("the plane takes presses");
     assert!(refused(&player).is_some() && player.state().log.throws().len() == 1, "nothing more was thrown");
 }
 

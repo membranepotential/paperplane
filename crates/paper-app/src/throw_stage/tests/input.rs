@@ -7,7 +7,7 @@ use super::{FRAME, Player};
 use crate::state::Step;
 use crate::throw_stage::flight::Pace;
 use crate::throw_stage::phase::{Aiming, Charging, Hand, Phase, Trigger};
-use crate::throw_stage::settings::{CHARGE_TIME, Charge, ThrowMode, range};
+use crate::throw_stage::settings::{CHARGE_TIME, Charge, SHORT_PRESS, ThrowMode, range};
 use crate::ui::widgets::Unit;
 
 /// The charge in progress.
@@ -41,7 +41,7 @@ fn a_view_turned_during_a_flight_does_not_spoil_the_next_aim() {
     player.app.advance(0.5);
     assert!(player.offers_the_way_back(), "and stays theirs while the result shows");
 
-    player.app.click("view").expect("the view is there");
+    player.app.click("throw-plane").expect("the landed plane takes presses");
     assert!(in_the_hand(&player));
     player.app.advance(FRAME);
     assert_eq!(player.app.camera(), Some(aiming), "the plane in the hand shows as before the flight");
@@ -67,7 +67,7 @@ fn a_view_turned_during_a_flight_does_not_spoil_the_next_aim() {
 fn a_charge_ends_without_a_throw_when_the_pointer_leaves_or_the_window_loses_the_focus() {
     for lost in [Event::PointerGone, Event::WindowFocused(false)] {
         let mut player = Player::desktop();
-        let aim = player.in_view(0.6, 0.5);
+        let aim = player.plane_at();
         player.press(aim);
         player.app.advance(0.5);
         assert!(charging(&player).is_some());
@@ -167,14 +167,15 @@ fn the_aim_set_with_the_keys_stays_through_every_throw() {
 fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
     for frame in [FRAME, 0.04, 0.1] {
         let mut player = Player::desktop();
-        let aim = player.in_view(0.7, 0.6);
+        let aim = player.plane_at();
         player.press(aim);
+        player.app.advance(SHORT_PRESS);
         for _ in 0..5 {
             player.app.pause(frame);
         }
         let held = charging(&player).expect("the button is down").held;
         let gauge = player.session().gauge();
-        let shown = Unit::MetresPerSecond.format(gauge.speed(Charge::after(held)));
+        let shown = Unit::MetresPerSecond.format(gauge.speed(Charge::after(held - SHORT_PRESS)));
         let on_screen = player.app.texts().iter().filter(|text| text.text == shown).count();
         assert_eq!(on_screen, 2, "the gauge and the flight panel show {shown} in the same frame");
 
@@ -186,7 +187,7 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
             .extend([Event::PointerMoved(aim), Player::button(aim, PointerButton::Primary, false)]);
         player.app.pause(frame);
         let thrown = player.flying().flight.thrown();
-        assert_eq!(thrown.speed, gauge.speed(Charge::after(held)), "a frame of {frame} s: thrown as shown");
+        assert_eq!(thrown.speed, gauge.speed(Charge::after(held - SHORT_PRESS)), "a frame of {frame} s: thrown as shown");
     }
 }
 
@@ -195,7 +196,7 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
 #[test]
 fn letting_go_beside_the_hall_calls_the_throw_off() {
     let mut player = Player::desktop();
-    let aim = player.in_view(0.7, 0.6);
+    let aim = player.plane_at();
     player.press(aim);
     player.app.advance(0.3);
     let aimed = player.state().aim;
@@ -220,9 +221,9 @@ fn letting_go_beside_the_hall_calls_the_throw_off() {
 /// error depends on what is thrown.
 #[test]
 fn the_first_throws_of_two_sessions_err_differently_if_they_differ() {
-    let first_throw = |across: f32, held: f64| {
+    let first_throw = |held: f64| {
         let mut player = Player::desktop();
-        let aim = player.in_view(across, 0.5);
+        let aim = player.plane_at();
         player.press(aim);
         player.app.advance(held);
         let aimed = player.state().aim;
@@ -230,9 +231,9 @@ fn the_first_throws_of_two_sessions_err_differently_if_they_differ() {
         let thrown = player.flying().flight.thrown();
         (thrown.angles.elevation.degrees() - aimed.elevation.degrees(), thrown.angles.bank.degrees())
     };
-    let (one, same, other) = (first_throw(0.6, 0.5), first_throw(0.6, 0.5), first_throw(0.4, 0.8));
+    let (one, same, other) = (first_throw(0.5), first_throw(0.5), first_throw(0.8));
     assert_eq!(one, same, "the same throw of the same session is the same flight");
-    assert_ne!(one, other, "another aim and strength errs another way");
+    assert_ne!(one, other, "another strength errs another way");
 }
 
 /// A view the player took over once is not the start of the next one: after
@@ -444,7 +445,7 @@ fn no_way_to_set_the_strength_goes_beyond_the_top_speed() {
     const CONVERGES_UP_TO: f64 = 25.0;
 
     let mut player = Player::desktop();
-    let aim = player.in_view(0.5, 0.5);
+    let aim = player.plane_at();
     player.press(aim);
     player.app.advance(2.0 * CHARGE_TIME);
     player.release(aim);

@@ -1,6 +1,6 @@
-//! What floats over the 3D view while a throw is charged (D18 "Aim and
-//! hold"): the charge gauge beside the pointer, and the field that cancels
-//! the throw. The gauge shows the three marked strengths and the speeds
+//! What floats over the 3D view: the handles of the throw arrow (D118),
+//! and while a throw is charged (D18 "Aim and hold") the charge gauge
+//! beside the pointer and the field that cancels the throw. The gauge shows the three marked strengths and the speeds
 //! this plane takes (D20). All of it is specific to throwing, so it is
 //! built here from the theme's tokens; the kit's `gauge` is a row of a
 //! panel with one mark. The speed slider of the exact fields shows the
@@ -11,6 +11,7 @@ use egui::{
 };
 use paper_flight::SpeedRange;
 
+use super::arrow::{Grip, Targets};
 use super::settings::{Charge, Gauge, Strength};
 use super::text;
 use crate::ui::registry::{self, TestId};
@@ -238,6 +239,54 @@ pub fn cancel_field(ui: &Ui, rect: Rect, armed: bool) {
     registry::record_rect(ui, TestId::new("throw-cancel"), rect);
 }
 
+/// The handles of the plane and its arrow (D117, D118), in `view`: a ring
+/// at the head of the arrow, where it can be taken (`arrow_free`), while the
+/// pointer is `near` it or a press `holds` it, and always on a touch screen,
+/// which has no pointer that comes near; a ring on the shaft while the
+/// pointer is near it. The pointer turns into a hand over what a press
+/// takes. Drawn on the view, under the panels and cards. Test names:
+/// `throw-plane`, `throw-arrow-head`, `throw-arrow-shaft`.
+pub fn handles(ui: &Ui, view: Rect, targets: &Targets, arrow_free: bool, near: Option<Grip>, holds: Option<Grip>, touch: bool) {
+    let painter = ui.painter().with_clip_rect(view);
+    let shown = |grip: Grip| targets.target(grip).filter(|target| view.contains(target.center()));
+    let grips: &[Grip] = if arrow_free { &[Grip::Plane, Grip::Head, Grip::Shaft] } else { &[Grip::Plane] };
+    for &grip in grips {
+        let Some(target) = shown(grip) else { continue };
+        registry::record_rect(ui, TestId::new(handle_name(grip)), target);
+        let ring = match grip {
+            Grip::Plane => false,
+            Grip::Head => touch || near == Some(grip) || holds == Some(grip),
+            Grip::Shaft => near == Some(grip) || holds == Some(grip),
+        };
+        if ring {
+            let fill = if holds == Some(grip) { theme::MARKER } else { Color32::TRANSPARENT };
+            painter.circle(target.center(), HANDLE_RING, fill, Stroke::new(theme::CREASE_WIDTH, theme::INK));
+        }
+    }
+    let cursor = match (holds, near) {
+        (Some(Grip::Head | Grip::Shaft), _) if arrow_free => Some(egui::CursorIcon::Grabbing),
+        (None, Some(Grip::Head | Grip::Shaft)) if arrow_free => Some(egui::CursorIcon::Grab),
+        (None, Some(Grip::Plane)) => Some(egui::CursorIcon::PointingHand),
+        _ => None,
+    };
+    if let Some(cursor) = cursor {
+        ui.ctx().set_cursor_icon(cursor);
+    }
+}
+
+/// The test name of a handle.
+fn handle_name(grip: Grip) -> &'static str {
+    match grip {
+        Grip::Plane => "throw-plane",
+        Grip::Head => "throw-arrow-head",
+        Grip::Shaft => "throw-arrow-shaft",
+    }
+}
+
+/// The radius of the ring that marks a handle of the arrow, in points: a
+/// fingertip's size, smaller than the place a press takes.
+const HANDLE_RING: f32 = 10.0;
+
 #[cfg(test)]
 mod tests {
     use egui::pos2;
@@ -300,10 +349,7 @@ mod tests {
         }
         // In a view too small to stand anywhere else it stands where it would.
         let tiny = Rect::from_center_size(VIEW.center(), Vec2::new(200.0, 200.0));
-        assert_eq!(
-            gauge_rect(tiny.center(), By::Mouse, tiny, Some(tiny)),
-            gauge_rect(tiny.center(), By::Mouse, tiny, None)
-        );
+        assert_eq!(gauge_rect(tiny.center(), By::Mouse, tiny, Some(tiny)), gauge_rect(tiny.center(), By::Mouse, tiny, None));
     }
 
     #[test]

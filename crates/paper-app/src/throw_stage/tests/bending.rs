@@ -215,7 +215,7 @@ fn a_throw_that_left_the_hand_unbent_says_so() {
 #[test]
 fn repeat_after_the_switch_repeats_the_throw_the_other_way() {
     let mut player = Player::desktop();
-    let aim = player.in_view(0.5, 0.5);
+    let aim = player.plane_at();
     player.press(aim);
     player.app.advance(0.3);
     player.release(aim);
@@ -264,7 +264,7 @@ fn a_series_after_the_switch_repeats_its_throws_the_other_way() {
 
 /// A player at a desktop window with the Classic dart in the Throw step,
 /// journaled in full.
-fn journaled() -> (Player, MemoryLog) {
+pub(super) fn journaled() -> (Player, MemoryLog) {
     let (sink, log) = MemorySink::new();
     let journal = Journal::new(sink, About::now(Mode::Full, "test".into(), Wall::UTC));
     let plane = OpeningPlane::Gallery { id: "classic_dart".into() };

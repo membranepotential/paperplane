@@ -419,6 +419,9 @@ fn describe(event: &Event) -> Option<String> {
         Event::SeriesStarted { settings } => format!("series of throws at {:.2} m/s", settings.speed),
         Event::SeriesEnded { throws } => format!("series ended after {throws} throws"),
         Event::ThrowMode { mode } => format!("way of throwing: {mode:?}"),
+        Event::ArrowSet { part, speed, elevation, heading } => {
+            format!("throw arrow set by its {part:?}: {speed:.1} m/s, {elevation:.0}° up, {heading:.0}° across")
+        }
         Event::Named { name } => format!("plane named {name:?}"),
         Event::Shelf { action } => shelf_words(action),
         Event::Answered { dialog, answer } => format!("answered {dialog}: {answer:?}"),

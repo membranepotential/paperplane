@@ -88,13 +88,9 @@ struct Case {
     stage: fn(&mut Player, bool),
 }
 
-/// Where the pointer presses for `control`: its middle, or a free place of
-/// the hall for the view.
+/// Where the pointer presses for `control`: its middle.
 fn target(player: &Player, control: &str) -> Option<Pos2> {
-    match control {
-        "view" => Some(player.in_view(0.85, 0.75)),
-        _ => player.app.control(control).filter(|control| control.enabled).map(|control| control.rect.center()),
-    }
+    player.app.control(control).filter(|control| control.enabled).map(|control| control.rect.center())
 }
 
 /// Flights long enough to be in the air when the tools are on again.
@@ -125,7 +121,7 @@ const CASES: [Case; 12] = [
     },
     Case { control: "throw-repeat", stage: |player, _| player.with_a_result() },
     Case { control: "throw-again", stage: |player, _| player.with_a_result() },
-    Case { control: "view", stage: |player, _| player.with_a_result() },
+    Case { control: "throw-plane", stage: |player, _| player.with_a_result() },
     Case { control: "replay", stage: |player, _| player.with_a_result() },
     Case {
         control: "replay-close",
@@ -205,7 +201,7 @@ fn a_double_click_does_what_one_click_does() {
         ran.dedup();
         let everywhere = ["throw", "throw-skip", "throw-series", "throw-series-stop", "throw-repeat", "throw-again"];
         // The timeline floats over the view in every window (D116).
-        for control in everywhere.into_iter().chain(["view", "replay", "replay-close", "replay-time-play"]) {
+        for control in everywhere.into_iter().chain(["throw-plane", "replay", "replay-close", "replay-time-play"]) {
             assert!(ran.contains(&control), "{window}: {control} was pressed: {ran:?}");
         }
         let wide = window.starts_with("desktop");
@@ -246,7 +242,7 @@ fn the_controls_of_a_phase_are_off_for_a_moment_after_the_screen_changed() {
     let mut player = Player::desktop();
     player.throw_exact();
     player.app.advance(SWAP_GUARD + FRAME);
-    let at = player.in_view(0.3, 0.9);
+    let at = player.plane_at();
     player.press(at);
     player.land();
     player.app.advance(1.0);
@@ -268,12 +264,12 @@ fn the_controls_of_a_phase_are_off_for_a_moment_after_the_screen_changed() {
     assert!(!player.session().animating(), "a result at rest asks for no frame");
     player.session().changed_for = SWAP_GUARD - 1.5 * FRAME;
     assert!(player.session().animating(), "the moment without presses asks for one");
-    let at = player.in_view(0.85, 0.75);
+    let at = player.plane_at();
     player.press(at);
     player.app.advance(4.0 * FRAME);
     player.release(at);
     player.app.advance(2.0 * FRAME);
     assert!(matches!(player.phase(), Phase::Landed(_)), "the result stays: {:?}", player.phase());
-    player.app.click("view").expect("the view is there");
-    assert!(matches!(player.phase(), Phase::Aiming(_)), "a press after it puts the plane back");
+    player.app.click("throw-plane").expect("the plane takes presses");
+    assert!(matches!(player.phase(), Phase::Aiming(_)), "a press on it after it puts the plane back");
 }

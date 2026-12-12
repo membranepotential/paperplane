@@ -1,22 +1,23 @@
 //! The 3D view of a session: the scene (the plane where the phase shows
-//! it, the trail, the arc, the lines of earlier throws, the marks of
+//! it, the trail, the throw arrow, the lines of earlier throws, the marks of
 //! contact) and the camera (staged, following, or the player's own). Reads
 //! the session; changes only the camera's state.
 
 use std::sync::Arc;
 
 use egui::Rect;
-use paper_flight::{Ending, RigidState};
-use paper_geom::{DVec3, Hall};
+use paper_flight::Ending;
+use paper_geom::DVec3;
 use paper_render::{Camera, Pose};
 
 use super::camera::{Follow, Shot, Stage};
 use super::flight::{Pace, Path};
+use super::arrow;
 use super::phase::{Hand, Phase, Series, SeriesDone};
 use super::session::{Look, Session, pending};
 use super::settings::Charge;
 use super::{
-    ARC_STEP, DRAW_BACK, EARLIER_TRAIL, EARLIER_TRAILS, HAND_YAW, SERIES_PITCH, SERIES_ROOM, SLOW_MOTION, TRAIL_POINTS,
+    DRAW_BACK, EARLIER_TRAIL, EARLIER_TRAILS, HAND_YAW, SERIES_PITCH, SERIES_ROOM, SLOW_MOTION, TRAIL_POINTS,
     ThrowState, along, aspect, beside, camera, flight, hand_camera, release_point,
 };
 use crate::plane::FlightReady;
@@ -68,7 +69,9 @@ impl Session {
         }
     }
 
-    pub(super) fn scene(&self, plane: &FlightReady, state: &ThrowState) -> SceneContent {
+    /// The scene of the frame. `eye` is where the camera on screen stands:
+    /// the head of the throw arrow lies flat to it.
+    pub(super) fn scene(&self, plane: &FlightReady, state: &ThrowState, eye: DVec3) -> SceneContent {
         let mut scene = SceneContent::default();
         let model = self.airframe.model();
         // The newest line of the log is the flight a result or a replay
@@ -92,12 +95,16 @@ impl Session {
         };
         let pose = match &self.phase {
             Phase::Aiming(aiming) => {
-                let release = pending(state, &aiming.hand, self.gauge()).params().release();
+                let thrown = pending(state, &aiming.hand, self.gauge());
+                let release = thrown.params().release();
+                // The plane draws back as the charge grows past a short press.
                 let charge = match aiming.hand {
-                    Hand::Charging(charging) => Charge::after(charging.held),
+                    Hand::Charging(charging) => charging.charge(Charge::EMPTY),
                     Hand::Open | Hand::Waiting(_) => Charge::EMPTY,
                 };
-                scene.polyline(&arc(&release, self.environment.gravity, &self.environment.hall), Pen::PENCIL);
+                // The throw arrow (D118) in place of the arc of a ball.
+                let (start, tip) = arrow::ends(&thrown, self.radius);
+                scene.arrow(start, tip, Pen::INK, eye);
                 let mut pose = flight::pose(&release, model);
                 pose.translation -= release.velocity.normalize_or_zero() * DRAW_BACK * charge.fraction();
                 pose
@@ -171,22 +178,6 @@ impl Session {
             (None, _) => hand_camera(self.radius, aspect),
         })
     }
-}
-
-/// The path of a throw released as `release` without air (D18): a
-/// parabola, the path of a heavy ball thrown the same way, down to the
-/// floor or to the walls and the roof of `hall` (request 81: it ended after
-/// 4 m, and the player could not see where it led).
-pub(super) fn arc(release: &RigidState, gravity: f64, hall: &Hall) -> Vec<DVec3> {
-    let inside = |point: DVec3| {
-        let across = point.z / hall.half_width;
-        let roof = hall.wall_height + hall.rise * (1.0 - across * across).max(0.0).sqrt();
-        point.y >= 0.0 && (hall.start..=hall.end).contains(&point.x) && across.abs() <= 1.0 && point.y <= roof
-    };
-    let at = |time: f64| release.position + release.velocity * time - DVec3::Y * (gravity * time * time / 2.0);
-    let points = (0..).map(|step| at(f64::from(step) * ARC_STEP)).take_while(|point| inside(*point));
-    // A ball thrown straight up at the top speed comes down after 5.1 s.
-    points.take(600).collect()
 }
 
 /// Where a flight first touched the hall, as the flight model measured it.

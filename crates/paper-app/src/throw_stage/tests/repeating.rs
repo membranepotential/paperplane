@@ -215,7 +215,7 @@ fn repeat_the_throw_is_on_while_there_is_a_throw_to_repeat() {
     let mut player = Player::desktop();
     let on = |player: &Player| player.app.control("throw-repeat").expect("it is there in every phase").enabled;
     assert!(!on(&player) && player.phase().to_repeat().is_none(), "no throw yet");
-    let at = player.in_view(0.5, 0.5);
+    let at = player.plane_at();
     player.press(at);
     player.app.advance(0.3);
     assert!(!on(&player), "while a throw is charged");

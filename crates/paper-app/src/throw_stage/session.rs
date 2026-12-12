@@ -9,6 +9,7 @@ use paper_flight::{Ending, Environment, PHYSICS_DT};
 use paper_geom::DVec3;
 use paper_render::{Camera, Pose};
 
+use super::arrow::{self, Grip, Hold, Targets};
 use super::camera::{Follow, OwnView, Steered};
 use super::controls::Controls;
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME};
@@ -23,7 +24,9 @@ use super::{
     panels, record, release_point, series_budget,
 };
 use crate::plane::FlightReady;
-use crate::screen::{Pointer, Request, ScreenFrame, ScreenOutput};
+use crate::journal::event::ArrowPart;
+use crate::journal::note::{self, Noted};
+use crate::screen::{Pointer, Projection, Request, ScreenFrame, ScreenOutput};
 use crate::ui::theme::Metrics;
 use crate::ui::widgets;
 use crate::view::Bounds;
@@ -56,6 +59,9 @@ pub(super) struct Session {
     /// A button of the pointer is down that was down, or went down, while
     /// the screen took no press.
     pub(super) held: bool,
+    /// What the press that is down took hold of: the plane or a part of its
+    /// arrow (D117, D118). `None` for a press elsewhere, which turns the view.
+    pub(super) holding: Option<Hold>,
 }
 
 /// Who places the camera.
@@ -119,6 +125,7 @@ impl Session {
             // Nothing stood on the screen before its first frame.
             changed_for: f64::INFINITY,
             held: false,
+            holding: None,
         }
     }
 
@@ -154,8 +161,18 @@ impl Session {
         self.changed_for += frame.dt;
         let before = self.phase.face();
         let on_view = if self.takes_presses() { controls } else { controls.without_presses() };
+        let holding = self.holding;
         self.advance(state, &on_view, frame.dt, &on_screen, metrics);
         self.note_change(before);
+        // The end of a drag of the arrow goes into the session log (D118).
+        if let Some(hold) = holding.filter(|hold| hold.grip != Grip::Plane && self.holding.is_none()) {
+            let set = state.arrow(self.gauge());
+            if set != hold.from {
+                let part = if hold.grip == Grip::Head { ArrowPart::Head } else { ArrowPart::Shaft };
+                let (speed, elevation, heading) = (set.speed, set.elevation.degrees(), set.heading.degrees());
+                note::note(ui.ctx(), Noted::ArrowSet { part, speed, elevation, heading });
+            }
+        }
         let before = self.phase.face();
         let shown = panels::show(ui, frame, self, state, metrics.touch);
         self.card = shown.card;
@@ -165,7 +182,10 @@ impl Session {
         // presses: a release is no click on what the press did not see.
         self.held = controls.down && !self.takes_presses();
 
-        if let Phase::Aiming(Aiming { hand: Hand::Charging(charging), .. }) = &self.phase {
+        // Within a short press nothing charges yet (D117): the gauge waits.
+        if let Phase::Aiming(Aiming { hand: Hand::Charging(charging), .. }) = &self.phase
+            && charging.charges()
+        {
             let hand = frame.view.to_screen(release_point()).unwrap_or(frame.view.rect.center());
             let (at, by) = match (charging.by, metrics.touch) {
                 (Trigger::Pointer, true) => (controls.pointer.unwrap_or(hand), hud::By::Finger),
@@ -178,7 +198,7 @@ impl Session {
             let speeds = self.airframe.handling().throw_speeds();
             let folds = self.can_fold_from(state.mark_angles(), state.paper);
             let place = hud::gauge_rect(at, by, frame.view.rect, keep_free);
-            hud::charge_gauge(ui, place, Charge::after(charging.held), self.gauge(), speeds, folds);
+            hud::charge_gauge(ui, place, charging.charge(state.charge), self.gauge(), speeds, folds);
             if charging.by == Trigger::Pointer {
                 let field = hud::cancel_rect(frame.view.rect, metrics);
                 let calls_off = |at: Pos2| field.contains(at) || !frame.view.rect.contains(at);
@@ -186,7 +206,14 @@ impl Session {
             }
         }
 
-        let scene = self.scene(plane, state);
+        if let Some(targets) = self.targets(state, &frame.view.projection, metrics) {
+            let grip = |at: Pos2| frame.view.response.hovered().then(|| targets.grip_at(at)).flatten();
+            let near = controls.pointer.and_then(grip);
+            let arrow_free = matches!(self.phase, Phase::Aiming(Aiming { hand: Hand::Open, .. }));
+            hud::handles(ui, frame.view.rect, &targets, arrow_free, near, self.holding.map(|hold| hold.grip), metrics.touch);
+        }
+
+        let scene = self.scene(plane, state, on_screen.eye);
         let camera = self.film(frame.dt, frame.view.rect, &on_screen);
         // The screen turns and zooms the player's view itself (`steer`).
         let pointer = Pointer::Screen;
@@ -223,7 +250,24 @@ impl Session {
         metrics: Metrics,
     ) {
         self.settle = (self.settle - dt).max(0.0);
-        self.steer(controls, state.mode, on_screen);
+        let targets = self.targets(state, &controls.projection, metrics);
+        // A press takes hold of what lies under it (D117).
+        if let Some(at) = controls.pressed {
+            let from = state.arrow(self.gauge());
+            self.holding = targets.and_then(|targets| Some(targets.hold(targets.grip_at(at)?, at, from)));
+        }
+        // Shift and a drag sideways scrub the flight shown (D119): the
+        // width of the view is the whole flight. It does not turn the view.
+        let scrubs = controls.shift && self.holding.is_none() && self.phase.shown().is_some();
+        self.steer(controls, on_screen, !scrubs);
+        if let Some((flown, time)) = self.phase.shown().filter(|_| scrubs && controls.steer.primary.x != 0.0) {
+            let moved = f64::from(controls.steer.primary.x / controls.view.width().max(1.0));
+            let to = time + moved * flown.duration();
+            self.obey(Command::Scrub(to), state, on_screen);
+        }
+        if let Some(hold) = self.holding {
+            self.drag_arrow(hold, state, controls);
+        }
         self.phase = match std::mem::take(&mut self.phase) {
             Phase::Aiming(aiming) => {
                 let cancel_field = hud::cancel_rect(controls.view, metrics);
@@ -244,6 +288,52 @@ impl Session {
                 None => Phase::SeriesDone(done),
             },
         };
+        if !controls.held {
+            self.holding = None;
+        }
+    }
+
+    /// Where the plane is on screen in `projection`, and, with the plane in
+    /// the hand, its arrow (D117, D118). `None` where no one plane shows, as
+    /// in a series, or the plane is behind the camera.
+    pub(super) fn targets(&self, state: &ThrowState, projection: &Projection, metrics: Metrics) -> Option<Targets> {
+        if matches!(self.phase, Phase::Series(_) | Phase::SeriesDone(_)) {
+            return None;
+        }
+        let centre = self.subject();
+        let plane = projection.to_screen(centre)?;
+        let edge = projection.to_screen(centre + DVec3::Y * self.radius)?;
+        let reach = metrics.control_height / 2.0;
+        let arrow = match &self.phase {
+            Phase::Aiming(aiming) => {
+                let (start, tip) = arrow::ends(&pending(state, &aiming.hand, self.gauge()), self.radius);
+                projection.to_screen(start).zip(projection.to_screen(tip))
+            }
+            _ => None,
+        };
+        Some(Targets { plane, plane_reach: plane.distance(edge).max(reach), arrow, reach })
+    }
+
+    /// A drag of the arrow's head or shaft (D118): the arrow follows the
+    /// pointer, and so do the values it shows. Only with the plane open in
+    /// the hand, and only once the press moves: a press alone changes
+    /// nothing.
+    fn drag_arrow(&self, hold: Hold, state: &mut ThrowState, controls: &Controls) {
+        let open = matches!(self.phase, Phase::Aiming(Aiming { hand: Hand::Open, .. }));
+        let Some(at) = controls.pointer.filter(|_| open && hold.grip != Grip::Plane && controls.steer.primary != Vec2::ZERO)
+        else {
+            return;
+        };
+        let gauge = self.gauge();
+        let to_screen = |point: DVec3| controls.projection.to_screen(point);
+        let thrown = |set| state.arrow_throw(set);
+        let set = arrow::dragged(hold, at, state.arrow(gauge), &state.arrow_limits(gauge), thrown, to_screen, self.radius);
+        state.set_arrow(set, gauge);
+    }
+
+    /// Whether the press that is down holds the plane.
+    fn on_plane(&self) -> bool {
+        self.holding.is_some_and(|hold| hold.grip == Grip::Plane)
     }
 
     /// Carries out what the player asked for with a control of the panels.
@@ -289,7 +379,7 @@ impl Session {
                     // series: the same twenty throws the other way (D73).
                     // A series flew, so whether the plane bends is known.
                     Phase::SeriesDone(done) if done.paper != self.airframe.flies(state.paper) => (done.set, done.seed),
-                    _ => (self.set_up(state, last), state.throws),
+                    _ => (self.set_up(state), state.throws),
                 };
                 self.begin_series(state, set, seed, last)
             }
@@ -353,19 +443,14 @@ impl Session {
         self.chase = None;
     }
 
-    /// Whether the player may turn the view now. By aim and hold a drag on
-    /// the view aims and charges while the plane is in the hand.
-    pub(super) fn may_turn(&self, mode: ThrowMode) -> bool {
-        !(matches!(self.phase, Phase::Aiming(_)) && mode == ThrowMode::AimAndHold)
-    }
-
     /// Turns, zooms or moves the view as the player does (request 86). The
     /// first change hands the view to the player: they go on from the
     /// picture they see. The right button turns the view in every phase,
-    /// the main button where it does not aim ([`Session::may_turn`]); the
-    /// wheel and two fingers zoom in every phase.
-    pub(super) fn steer(&mut self, controls: &Controls, mode: ThrowMode, on_screen: &Camera) {
-        let primary_turns = self.may_turn(mode);
+    /// the main button where its press holds neither the plane nor the
+    /// arrow (D117) and does not scrub (`primary_turns`, D119); the wheel
+    /// and two fingers zoom in every phase.
+    pub(super) fn steer(&mut self, controls: &Controls, on_screen: &Camera, primary_turns: bool) {
+        let primary_turns = primary_turns && self.holding.is_none();
         let steer = controls.steer;
         if !steer.changes(primary_turns) {
             return;
@@ -458,16 +543,12 @@ impl Session {
     }
 
     /// The throw that is set up in the hand now, which "Throw it 20 times"
-    /// repeats: the exact fields, or the player's aim at the charge of the
-    /// last throw `last`. After an exact throw, or with none, that is the
-    /// charge of the speed in the fields, cut to the gauge.
-    fn set_up(&self, state: &ThrowState, last: Option<SetThrow>) -> SetThrow {
-        match (state.mode, last) {
-            (ThrowMode::Exact, _) => SetThrow::Exact(state.settings()),
-            (ThrowMode::AimAndHold, Some(SetThrow::Aimed { charge, .. })) => SetThrow::Aimed { aim: state.aim, charge },
-            (ThrowMode::AimAndHold, Some(SetThrow::Exact(_)) | None) => {
-                SetThrow::Aimed { aim: state.aim, charge: self.gauge().charge(state.speed) }
-            }
+    /// repeats: the exact fields, or the arrow by aim and hold, its aim and
+    /// its strength (D118).
+    fn set_up(&self, state: &ThrowState) -> SetThrow {
+        match state.mode {
+            ThrowMode::Exact => SetThrow::Exact(state.settings()),
+            ThrowMode::AimAndHold => SetThrow::Aimed { aim: state.aim, charge: state.charge },
         }
     }
 
@@ -509,21 +590,20 @@ impl Session {
                 (false, Waiting::Throw { thrown, origin }) => self.launch(state, thrown, origin, last, on_screen),
                 (false, Waiting::Series { set, seed }) => self.begin_series(state, set, seed, last),
             },
-            (ThrowMode::Exact, _) if controls.space.pressed => self.throw_exact(state, last, on_screen),
+            // A click on the plane throws the numbers, as "Throw" does (D117).
+            (ThrowMode::Exact, _) if controls.space.pressed || controls.clicked && self.on_plane() => {
+                self.throw_exact(state, last, on_screen)
+            }
             (ThrowMode::Exact, _) => Phase::Aiming(Aiming { hand: Hand::Open, ..aiming }),
             (ThrowMode::AimAndHold, Hand::Open) => {
                 if controls.nudge != (0, 0) {
                     state.aim = aim::nudged(state.aim, controls.nudge.0, controls.nudge.1);
                 }
-                // The aim moves from a press on the hall, never from a
-                // pointer that only passes over it on its way to a button.
-                if let Some(at) = controls.pressed {
-                    state.aim = aim::at(at, controls.view);
-                }
-                match (controls.pressed, controls.space.pressed) {
+                // A press on the plane throws with the arrow's angle (D117).
+                match (controls.pressed.filter(|_| self.on_plane()), controls.space.pressed) {
                     // Down and up within one frame, as a tap is on a device
-                    // that draws slowly: the gentlest toss.
-                    (Some(_), _) if controls.released => self.release(state, Charge::EMPTY, last, on_screen),
+                    // that draws slowly: a short press.
+                    (Some(_), _) if controls.released => self.release(state, state.charge, last, on_screen),
                     (Some(_), _) => charging(0.0, Trigger::Pointer),
                     (None, true) => charging(0.0, Trigger::Key),
                     (None, false) => Phase::Aiming(aiming),
@@ -538,17 +618,13 @@ impl Session {
                 }
                 // What the gauge shows is what is thrown: the frame of the
                 // release adds nothing to the charge.
-                let charge = Charge::after(held);
+                let charge = Charging { held, by }.charge(state.charge);
                 // Letting go throws. Anything else that ends the hold calls
                 // the throw off: the pointer leaves the window, the window
                 // loses the focus, the button is up without a release.
                 let let_go = match by {
                     Trigger::Pointer => {
-                        // The pointer aims while it is over the hall.
                         let over_hall = controls.pointer.filter(|at| controls.view.contains(*at));
-                        if let Some(at) = over_hall {
-                            state.aim = aim::at(at, controls.view);
-                        }
                         // Let go on the Cancel field or beside the hall,
                         // over a panel: the throw is called off.
                         let aimed = over_hall.is_some_and(|at| !cancel_field.contains(at));
@@ -575,7 +651,8 @@ impl Session {
     }
 
     pub(super) fn flying(&mut self, mut flying: Flying, state: &mut ThrowState, controls: &Controls, dt: f64) -> Phase {
-        if controls.clicked || controls.space.pressed {
+        // A click on the plane skips to the landing, as Space does (D117).
+        if controls.clicked && self.on_plane() || controls.space.pressed {
             flying.pace = Pace::Fast;
         }
         // A skipped flight jumps a fifth of a second per frame: the camera
@@ -599,9 +676,9 @@ impl Session {
     /// view or with the keys. The rule is the same for a mouse and a
     /// finger, and in both ways to throw:
     ///
-    /// - a drag turns the view (see [`Session::take_over`]);
-    /// - a press that comes up again without moving puts the plane back
-    ///   into the hand, ready to aim or to set;
+    /// - a drag turns the view ([`Session::steer`]);
+    /// - a click on the plane where it lies puts it back into the hand,
+    ///   ready to aim or to set (D117);
     /// - the space key throws: at once with exact values, and by aim and
     ///   hold it starts to charge.
     ///
@@ -626,7 +703,7 @@ impl Session {
                 }
             });
         }
-        controls.clicked.then(|| {
+        (controls.clicked && self.on_plane()).then(|| {
             self.back_to_hand();
             Phase::in_hand(last)
         })
@@ -718,7 +795,7 @@ pub(super) fn pending(state: &ThrowState, hand: &Hand, gauge: Gauge) -> ThrowSet
         (_, Hand::Waiting(Waiting::Throw { thrown, .. })) => *thrown,
         (_, Hand::Waiting(Waiting::Series { set, .. })) => set.intended(gauge),
         (ThrowMode::Exact, _) => state.settings(),
-        (ThrowMode::AimAndHold, Hand::Charging(charging)) => state.aim.with(gauge.speed(Charge::after(charging.held))),
-        (ThrowMode::AimAndHold, Hand::Open) => state.aim.with(gauge.speed(Charge::EMPTY)),
+        (ThrowMode::AimAndHold, Hand::Charging(charging)) => state.aim.with(gauge.speed(charging.charge(state.charge))),
+        (ThrowMode::AimAndHold, Hand::Open) => state.aim.with(gauge.speed(state.charge)),
     }
 }

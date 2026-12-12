@@ -196,6 +196,9 @@ pub enum Event {
     SeriesEnded { throws: usize },
     /// The way of throwing changed.
     ThrowMode { mode: ThrowModeName },
+    /// A drag of the throw arrow ended (D118): the part dragged, and the
+    /// throw the arrow then shows, in metres per second and degrees.
+    ArrowSet { part: ArrowPart, speed: f64, elevation: f64, heading: f64 },
     /// The name in the top bar, with ", changed" while it has unsaved changes.
     Named { name: String },
     /// The player acted on the shelf "My planes" or on plane files.
@@ -510,6 +513,16 @@ pub enum ThrowHow {
     Exact,
     /// One throw of a series.
     Series,
+}
+
+/// The part of the throw arrow a drag held (D118).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrowPart {
+    /// The head: the strength.
+    Head,
+    /// The shaft: the angle and the direction.
+    Shaft,
 }
 
 /// The way of throwing the player chose.

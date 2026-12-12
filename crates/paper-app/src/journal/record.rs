@@ -78,6 +78,7 @@ impl Recorder {
             Noted::ShapeRefused { control, reason } => Event::ShapeRefused { control, reason },
             Noted::Shelf(action) => Event::Shelf { action },
             Noted::Answered { dialog, answer } => Event::Answered { dialog: dialog.to_owned(), answer },
+            Noted::ArrowSet { part, speed, elevation, heading } => Event::ArrowSet { part, speed, elevation, heading },
         };
         self.journal.emit(event);
     }
