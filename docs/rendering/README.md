@@ -48,10 +48,10 @@ The mood is cozy but technical: a quiet workshop and a large timber hall, few el
 | Light | One soft key light from above and to the side, like a skylight. Shadows with clean soft edges: the plane's shadow has the plane's shape, tight where the plane is near the surface and softer under a plane in flight. Faces of the paper that look down get a cool, bright fill, so the paper stays white seen from below. Light passes weakly through single layers. |
 | Fold screen | A wooden workbench in the same hall, with a cutting mat and its grid as the work surface. The sheet lies on it. Fold lines and landmarks are drawn as pencil lines. |
 | Hall | A long timber hall, 120 m from the back wall 9 m behind the throw line to the far wall, 30 m wide, walls 4 m high under a roof that is half an ellipse up to 15 m, so that a record flight fits. The flight uses the same hall (`HALL` in `paper-geom`, [D93](../flight/README.md#d93-one-hall-for-the-flight-and-the-picture)). Curved wooden beams carry the roof. Skylights along the ridge let in diffuse sunlight. A thin haze: the far wall, 110 m away, keeps about 70 % of its contrast ($e^{-0.003 \cdot 110} = 0.72$). Parquet floor with inlaid distance marks every metre. Warm wood tones, no clutter. |
-| Flight aids | A thin ribbon behind the plane. On request: arrows for lift, drag and weight, and markers for the centre of mass and centre of pressure. |
+| Flight aids | A thin line behind the plane: the trail of the flight. Not built: arrows for weight, lift and drag on request, designed in [D115](../interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does), which draws the arrows of lift and drag at the point where the air's force acts in place of a marker of the centre of pressure. |
 | Interface | Few panels, paper-coloured, one accent colour. Numbers in a monospaced font. Usable by touch on a phone screen. |
 
-The flight aids are the "blueprint" idea from the earlier options, kept as a switch. They make the physics visible, which serves the goal of learning from the project.
+The flight aids are the "blueprint" idea from the earlier options; the arrows are to come as a switch ([D115](../interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does), not built). They make the physics visible, which serves the goal of learning from the project.
 
 ## D15: Forward renderer within WebGL2 limits
 

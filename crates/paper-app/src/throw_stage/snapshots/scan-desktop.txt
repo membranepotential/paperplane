@@ -32,7 +32,7 @@ text "Throw" at 124.8 160.0 size 13 Proportional colour #edf1e7ff
 text "Speed" at 20.0 216.0 size 13 Proportional colour #5e6a6bff
 text "6.0" at 205.9 216.0 size 13 Proportional colour #1f2a2eff
 text " m/s" at 226.8 216.0 size 13 Proportional colour #1f2a2eff
-text "Yellow: it glides when thrown at 5.4 to 12.4 m/s. Above 28.2 m/s it rears up or loops." at 20.0 311.4 size 13 Proportional colour #5e6a6bff
+text "Yellow: it glides when thrown at 5.4 to 12.4 m/s. Up to 25.0 m/s it does not loop." at 20.0 311.4 size 13 Proportional colour #5e6a6bff
 text "Looking for the speed it can fold up at." at 20.0 367.4 size 13 Proportional colour #5e6a6bff
 text "Angle" at 20.0 399.4 size 13 Proportional colour #5e6a6bff
 text "10" at 221.6 399.4 size 13 Proportional colour #1f2a2eff

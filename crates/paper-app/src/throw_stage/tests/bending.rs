@@ -409,6 +409,42 @@ fn the_cost_of_drawing_a_bent_plane() {
     }
 }
 
+/// A stiff plane that the air folds up (D68) is drawn in the shape its
+/// watched bending model folded up in: when the flight ends, at rest, and
+/// at the end of the replay. Before that it flies stiff and is drawn
+/// unbent. The Basic thrown at 25 m/s folds up with stiff paper.
+#[test]
+fn a_stiff_plane_that_folds_up_is_drawn_folded_up() {
+    let core = Core::new(App::with_plane(Plane::new(Origin::Preset(Preset::TheBasic))));
+    let mut player = Player::at(Headless::with_core(core, 1280.0, 800.0));
+    player.state().speed = 25.0;
+    let unbent = player.session().airframe.geometry().clone();
+    let drawn = |player: &Player| {
+        let scene = player.app.scene().and_then(|scene| scene.paper.as_ref()).expect("the plane is drawn");
+        paper_fold::PlaneGeometry::clone(&scene.geometry)
+    };
+    player.throw_exact();
+    assert_eq!(player.flying().flight.paper(), Paper::Stiff);
+    assert_eq!(drawn(&player), *unbent, "in the air stiff paper is drawn unbent");
+    player.land();
+    let flown = player.landed().flown.clone();
+    assert!(matches!(flown.ending(), Some(Ending::FoldedUp(_))), "it folds up: {:?}", flown.ending());
+    let folded = drawn(&player);
+    assert_ne!(folded, *unbent, "the plane ends folded up, not whole");
+    assert_eq!(Some(&folded), flown.bent_at(flown.duration()).as_ref(), "in the shape it folded up in");
+    player.settle();
+    assert_eq!(drawn(&player), folded, "and lies so");
+
+    player.app.click("replay").expect("the card offers it");
+    for (part, shape) in [(0.0, &*unbent), (0.99, &*unbent), (1.0, &folded)] {
+        let Phase::Replay(replay) = &mut player.session().phase else { panic!("the replay runs") };
+        replay.playing = false;
+        replay.time = part * replay.landed.flown.duration();
+        player.app.advance(FRAME);
+        assert!(drawn(&player) == *shape, "in the replay, {part} of the way");
+    }
+}
+
 /// "Bent up to" stands in the flight panel for every flight of bending
 /// paper (D92): in the air, on the result, and at every moment of the
 /// replay, its start too. So the list of events under it stays where it

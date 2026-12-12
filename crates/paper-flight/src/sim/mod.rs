@@ -242,8 +242,9 @@ impl Simulation {
     /// rigid body. A part that turns beyond [`FOLD_LIMIT`] for
     /// [`FOLD_TIME`] ends the flight (D49). So "folded up" means the same
     /// with and without bending; only the bending's effect on the flight
-    /// differs. [`Simulation::shape`] is `None`: the plane is drawn stiff.
-    /// Fails like `Simulation::new`.
+    /// differs. [`Simulation::shape`] is `None`: the plane flies stiff;
+    /// [`Simulation::watched_plane`] gives the shape it folds up in. Fails
+    /// like `Simulation::new`.
     ///
     /// [`FOLD_LIMIT`]: crate::flex::FOLD_LIMIT
     pub fn stiff_watched(
@@ -282,6 +283,14 @@ impl Simulation {
     /// the flight itself does not feel. `None` for every other flight.
     pub fn watched_shape(&self) -> Option<&Shape> {
         self.coupled(Coupling::Watched)
+    }
+
+    /// The plane of a watched flight bent as [`Simulation::watched_shape`]
+    /// has it now, in the frame of its geometry: after a fold-up, the shape
+    /// the stiff plane folded up in. `None` for every other flight.
+    pub fn watched_plane(&self) -> Option<paper_fold::PlaneGeometry> {
+        let bending = self.flex.as_ref().filter(|bending| bending.air == Coupling::Watched)?;
+        Some(bending.flexing.model().bent(bending.flexing.shape()))
     }
 
     fn coupled(&self, air: Coupling) -> Option<&Shape> {

@@ -138,6 +138,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D111](interface/README.md#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing) | Below the smallest size one message replaces the screens, and changes nothing | [interface/](interface/README.md) |
 | [D112](interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments) | One tool "Align" makes every other fold line from two alignments | [interface/](interface/README.md) |
 | [D113](interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which) | The squash fold is a move of the list, and a tip that opens at several folds asks which | [interface/](interface/README.md) |
+| [D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does) | Not built: arrows for weight, lift and drag show why the plane flies as it does | [interface/](interface/README.md) |
 
 ## Topics
 
@@ -147,7 +148,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71, D108 to D110 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93, D103, D104 (in part), D105 (test code), D106 and D107 (design) | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76, D82, D83, D94, D102 | `paper-render`, `paper-app` |
-| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86 to D92, D111 to D113 | `paper-app` |
+| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86 to D92, D111 to D113, D115 | `paper-app` |
 
 ## Research
 

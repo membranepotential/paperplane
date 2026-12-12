@@ -9,7 +9,11 @@ use paper_flight::{Balance, BalanceVerdict, Glide, Handling, Trim};
 use paper_geom::Angle;
 
 use super::{FRAME, Player};
+use crate::core::Core;
 use crate::golden;
+use crate::headless::Headless;
+use crate::plane::{Origin, Plane};
+use crate::state::App;
 use crate::throw_stage::flight::Readiness;
 use crate::throw_stage::phase::{Landed, Phase, Replay, SeriesDone, SeriesThrow, SetThrow, ThrowOrigin};
 use crate::throw_stage::settings::{Paper, ThrowMode};
@@ -193,6 +197,25 @@ fn a_bent_plane_in_flight_on_a_desktop() {
     player.app.advance(0.9);
     assert!(player.flying().flight.most_bent().is_some_and(|bent| bent.degrees() > 5.0), "it bends");
     golden::check(FOLDER, "bent-in-flight-desktop", &mut player.app);
+}
+
+/// The Basic thrown at 25 m/s with stiff paper folds up (D68): it ends,
+/// and lies, in the shape it folded up in (D73), not whole.
+#[test]
+fn a_stiff_plane_that_folded_up_on_a_desktop() {
+    let basic = Plane::new(Origin::Preset(paper_fold::Preset::TheBasic));
+    let core = Core::new(App::with_plane(basic));
+    let mut player = pinned(Player::at(Headless::with_core(core, 1280.0, 800.0)));
+    player.state().mode = ThrowMode::Exact;
+    player.state().speed = 25.0;
+    player.app.advance(FRAME);
+    player.app.click("throw").expect("the exact values have their button");
+    player.land();
+    let ending = player.landed().flown.ending();
+    assert!(matches!(ending, Some(paper_flight::Ending::FoldedUp(_))), "{ending:?}");
+    // The camera goes to the plane, and the plane comes to rest.
+    player.app.advance(2.5);
+    golden::check(FOLDER, "folded-up-desktop", &mut player.app);
 }
 
 #[test]
