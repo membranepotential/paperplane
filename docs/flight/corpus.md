@@ -44,6 +44,8 @@ The list comes from the survey of 2026-12-11 (report `c1-corpus-survey.md`, sect
 
 The 14 planes of this corpus are **held out**. Some expectations compare a held-out plane with a preset. The preset then is the yardstick only; the entry is about the held-out plane.
 
+**Since 2026-12-12 their numbers are in view.** The flights of 2026-12-12 put every number of all 14 planes on this page, the book planes at every rise of the trim rule, and in the raw output of that round (`.claude/reports/corpus-flights/`, not in git). They are still held out, because nothing was chosen with them in view. A constant of the model, a trim rule or a band chosen from that date on with these numbers in view makes the planes it was chosen on seen ([rule 5](#the-rule-for-the-test)). That holds in particular for a fix of weaknesses 125 to 127 ([WEAKNESSES.md](../WEAKNESSES.md)).
+
 ## The planes
 
 ### From books
