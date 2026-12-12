@@ -227,12 +227,12 @@ pub fn height_axis(metres: f64) -> String {
     format!("height, to {} m", shown_number(metres, 0))
 }
 
-// The tool row.
+// The tools.
 pub const REPLAY: &str = "Slow-motion replay";
 /// The same button on the short card of a small view.
 pub const REPLAY_SHORT: &str = "Replay";
-/// The words of the tool row's buttons: in full, or short where the row of
-/// a phone has no room for them ([`TOOLS`], [`TOOLS_SHORT`]).
+/// The words of the tools: in full, or short where the view of a phone
+/// has no room for them ([`TOOLS`], [`TOOLS_SHORT`]).
 #[derive(Debug, Clone, Copy)]
 pub struct ToolWords {
     pub series: &'static str,
@@ -257,8 +257,8 @@ pub const TOOLS: ToolWords = ToolWords {
     show_card: "Show the result",
 };
 
-/// The tool row of a phone held upright: "Throw", three tools and the way
-/// back to the camera's view fit its width only with these.
+/// The tools where the full words take more lines: in a side panel, and on
+/// the view of a phone.
 pub const TOOLS_SHORT: ToolWords = ToolWords {
     series: "20 throws",
     stop_series: "Stop",

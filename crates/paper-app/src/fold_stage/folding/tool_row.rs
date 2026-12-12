@@ -4,6 +4,7 @@
 //! waits. And the lists their buttons open, under them.
 
 use egui::{Rect, Ui};
+use paper_fold::LandmarkKind;
 
 use crate::fold_stage::align::Aligning;
 use crate::fold_stage::move_list;
@@ -32,6 +33,8 @@ pub(in crate::fold_stage) struct Row {
     /// Why the off button pressed last is off, while it is.
     pub(super) told: Option<String>,
     pub(super) free: Rect,
+    /// The place of the note under the top row, where the hint stands.
+    pub(super) note: Option<Rect>,
 }
 
 /// What a button of the rows does when pressed.
@@ -304,9 +307,12 @@ pub(super) fn form(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState)
     if tools::fit_in_one_line(ui, frame.view.rect, &tools) { Form::Full } else { Form::Compact }
 }
 
-/// Every text the note of the Fold step says, for the height it keeps.
-fn notes() -> Vec<&'static str> {
-    FoldTool::ALL.into_iter().flat_map(|tool| Kind::ALL.map(|kind| text::tool_action(tool, kind))).collect()
+/// Every text the note of the Fold step says, for the height it keeps,
+/// and `carried`, the help line of a held point, which stands in the
+/// note's place while the point is held (D116, D121).
+fn notes(carried: &str) -> Vec<&str> {
+    let actions = FoldTool::ALL.into_iter().flat_map(|tool| Kind::ALL.map(|kind| text::tool_action(tool, kind)));
+    actions.chain([carried]).collect()
 }
 
 /// The rows of the Fold step, and the lists their buttons open.
@@ -329,7 +335,11 @@ pub(super) fn tool_row(
     let line = waiting.map(|(line, _)| line);
     let top = top_row(state, form, line, open);
     let below = line_row(state, waiting, offered, open);
-    let notes = notes();
+    // The longest help line of a held point: a corner that would land on
+    // a crease, through a crossing of creases, with "Crease" chosen.
+    let button = text::commit(Kind::Crease, true);
+    let carried = text::carry_lands(true, true, Some(LandmarkKind::CreaseCrossing), Kind::Crease, button);
+    let notes = notes(&carried);
     let rows = Rows {
         top: top.iter().map(|(tool, _)| tool.clone()).collect(),
         note: text::tool_action(state.tool, state.kind),
@@ -386,7 +396,8 @@ pub(super) fn tool_row(
         list_of(ui, state, menu, opener, lists, moves, offered, keys)
     });
     let (chosen, hovered, detail) = from_list.unwrap_or((None, None, None));
-    Row { command: command.or(chosen), hovered, detail, told: drawn.told, free: drawn.places.free }
+    let note = Some(drawn.places.note);
+    Row { command: command.or(chosen), hovered, detail, told: drawn.told, free: drawn.places.free, note }
 }
 
 /// The open list `menu` under its button at `opener`, inside `lists`: what

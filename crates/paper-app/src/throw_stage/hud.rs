@@ -38,16 +38,27 @@ const ABOVE_FINGER: f32 = 56.0;
 /// Size of the field that cancels a throw.
 const CANCEL_WIDTH: f32 = 96.0;
 
-/// Where the charge gauge stands for a pointer or finger at `at`: to the
+/// What charges a throw, as far as the gauge's place goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    /// The space key: the gauge stands at the hand.
+    Key,
+    /// The mouse button: the gauge stands beside the pointer.
+    Mouse,
+    /// A finger: the gauge stands above it.
+    Finger,
+}
+
+/// Where the charge gauge stands for a throw charged `by` at `at`: to the
 /// right of a mouse pointer, above a finger, which would hide it (D18), and
-/// always inside `view`.
+/// always inside `view`. It never covers the pointer or the finger.
 ///
 /// `avoid` is the plane in the hand with the start of its arc. If the gauge
 /// would cover some of it, it stands on another side of the pointer, or
 /// beside the plane. Where every place covers some of it, as in the view of
 /// a phone on its side, it takes the place that covers least and leaves the
 /// middle of the plane free.
-pub fn gauge_rect(at: Pos2, touch: bool, view: Rect, avoid: Option<Rect>) -> Rect {
+pub fn gauge_rect(at: Pos2, by: By, view: Rect, avoid: Option<Rect>) -> Rect {
     let rail = if view.height() < LOW_VIEW { SHORT_RAIL } else { RAIL_HEIGHT };
     let size = Vec2::new(CARD_WIDTH, rail + theme::TEXT_BODY + 3.0 * theme::SPACE_2);
     let right = Rect::from_min_size(at + Vec2::new(BESIDE_POINTER, -size.y / 2.0), size);
@@ -56,7 +67,7 @@ pub fn gauge_rect(at: Pos2, touch: bool, view: Rect, avoid: Option<Rect>) -> Rec
     let below = Rect::from_center_size(at + Vec2::new(0.0, ABOVE_FINGER + size.y / 2.0), size);
     // A finger hides what is to its right, for most people, and the hand
     // hides what is below it.
-    let by_pointer: &[Rect] = if touch { &[above, left, right] } else { &[right, left, above, below] };
+    let by_pointer: &[Rect] = if by == By::Finger { &[above, left, right] } else { &[right, left, above, below] };
     let by_plane = avoid.into_iter().flat_map(|avoid| {
         let (middle, top) = (avoid.center().x, at.y - size.y / 2.0);
         [
@@ -73,8 +84,9 @@ pub fn gauge_rect(at: Pos2, touch: bool, view: Rect, avoid: Option<Rect>) -> Rec
         wanted.translate(shift)
     };
     let places: Vec<Rect> = by_pointer.iter().copied().chain(by_plane).map(inside).collect();
-    // A finger must not hide the gauge, wherever it stands.
-    let usable = || places.iter().copied().filter(|place| !(touch && place.expand(theme::SPACE_2).contains(at)));
+    // Neither a finger nor the pointer hides the gauge, wherever it stands.
+    let pointer = by != By::Key;
+    let usable = || places.iter().copied().filter(|place| !(pointer && place.expand(theme::SPACE_2).contains(at)));
     let covered = |place: &Rect| avoid.map_or(0.0, |avoid| place.intersect(avoid).area().max(0.0));
     let over_the_plane = |place: &Rect| avoid.is_some_and(|avoid| place.contains(avoid.center()));
     let least = |places: &mut dyn Iterator<Item = Rect>| places.min_by(|a, b| covered(a).total_cmp(&covered(b)));
@@ -234,16 +246,20 @@ mod tests {
 
     const VIEW: Rect = Rect { min: pos2(280.0, 56.0), max: pos2(1000.0, 700.0) };
 
+    fn by(touch: bool) -> By {
+        if touch { By::Finger } else { By::Mouse }
+    }
+
     #[test]
     fn the_gauge_stands_beside_a_mouse_above_a_finger_and_inside_the_view() {
         let at = VIEW.center();
-        let beside = gauge_rect(at, false, VIEW, None);
+        let beside = gauge_rect(at, By::Mouse, VIEW, None);
         assert!(beside.left() > at.x && beside.y_range().contains(at.y), "{beside:?}");
-        let above = gauge_rect(at, true, VIEW, None);
+        let above = gauge_rect(at, By::Finger, VIEW, None);
         assert!(above.bottom() < at.y - 40.0 && above.x_range().contains(at.x), "a finger does not hide it: {above:?}");
         for corner in [VIEW.left_top(), VIEW.right_top(), VIEW.left_bottom(), VIEW.right_bottom()] {
             for touch in [false, true] {
-                let rect = gauge_rect(corner, touch, VIEW, None);
+                let rect = gauge_rect(corner, by(touch), VIEW, None);
                 assert!(VIEW.contains_rect(rect), "at {corner:?}, touch {touch}: {rect:?}");
                 assert!(!touch || !rect.contains(corner), "the finger at {corner:?} is not on it: {rect:?}");
             }
@@ -255,8 +271,8 @@ mod tests {
     #[test]
     fn a_low_view_gets_a_shorter_gauge() {
         let low = Rect::from_min_max(pos2(258.0, 68.0), pos2(586.0, 298.0));
-        let tall = gauge_rect(VIEW.center(), true, VIEW, None);
-        let short = gauge_rect(low.center(), true, low, None);
+        let tall = gauge_rect(VIEW.center(), By::Finger, VIEW, None);
+        let short = gauge_rect(low.center(), By::Finger, low, None);
         assert!(low.contains_rect(short), "{short:?}");
         assert!(short.height() < tall.height() - 40.0 && short.height() < 0.5 * low.height(), "{short:?}");
         assert!(short.height() > SHORT_RAIL, "the rail and the speed above it fit");
@@ -269,7 +285,7 @@ mod tests {
         let plane = Rect::from_center_size(VIEW.center(), Vec2::new(160.0, 110.0));
         for touch in [false, true] {
             for at in [plane.left_center() - Vec2::X * 20.0, plane.center(), plane.center_top(), plane.right_bottom()] {
-                let rect = gauge_rect(at, touch, VIEW, Some(plane));
+                let rect = gauge_rect(at, by(touch), VIEW, Some(plane));
                 assert!(!rect.intersects(plane), "pointer at {at:?}, touch {touch}: {rect:?}");
                 assert!(VIEW.contains_rect(rect));
             }
@@ -278,13 +294,16 @@ mod tests {
         let wide = Rect::from_center_size(VIEW.center(), Vec2::new(520.0, 500.0));
         for touch in [false, true] {
             let at = wide.center() - Vec2::X * 40.0;
-            let rect = gauge_rect(at, touch, VIEW, Some(wide));
+            let rect = gauge_rect(at, by(touch), VIEW, Some(wide));
             assert!(!rect.contains(wide.center()), "touch {touch}: {rect:?}");
-            assert!(touch || rect != gauge_rect(at, touch, VIEW, None), "it moved off the middle of the plane");
+            assert!(touch || rect != gauge_rect(at, by(touch), VIEW, None), "it moved off the middle of the plane");
         }
         // In a view too small to stand anywhere else it stands where it would.
         let tiny = Rect::from_center_size(VIEW.center(), Vec2::new(200.0, 200.0));
-        assert_eq!(gauge_rect(tiny.center(), false, tiny, Some(tiny)), gauge_rect(tiny.center(), false, tiny, None));
+        assert_eq!(
+            gauge_rect(tiny.center(), By::Mouse, tiny, Some(tiny)),
+            gauge_rect(tiny.center(), By::Mouse, tiny, None)
+        );
     }
 
     #[test]

@@ -21,7 +21,7 @@
 //!
 //! A frame runs in this order: read the pointer and the keys on the 3D view
 //! ([`Controls`](controls::Controls)); advance the stage with them and with
-//! the frame's time ([`Session::advance`]); draw the panels, the tool row
+//! the frame's time ([`Session::advance`]); draw the panels, the tools
 //! and the cards from the new stage, which return at most one [`Command`];
 //! carry that out ([`Session::obey`]); then build the scene and the camera.
 //! The panels therefore show the same moment as the view and the charge
@@ -41,7 +41,7 @@
 //! | `record` | The flight record drawing and what the screen keeps of a plane. |
 //! | `balance` | The balance drawing. |
 //! | `hud` | The charge gauge with the speeds the plane takes, and the cancel field over the view. |
-//! | `panels` | The throw panel, the flight panel, the tool row, the cards. |
+//! | `panels` | The throw panel, the flight panel, the tools, the timeline, the hint, the cards. |
 //! | `text` | Every word the screen shows, and the words for the classes, events and tips of the flight report. |
 //!
 //! The stage is one enum, [`Phase`](phase::Phase): a plane in the hand, in
@@ -346,7 +346,7 @@ fn aspect(view: Rect) -> f64 {
 /// The screen for a plane that cannot fly: it says why, and offers the way
 /// back to the Fold step.
 fn grounded(ui: &mut Ui, frame: &ScreenFrame<'_, ThrowTab>, plane: &FlightReady, error: &ModelError) -> ScreenOutput {
-    let command = panels::grounded(ui, &frame.areas, text::cannot_fly(error));
+    let command = panels::grounded(ui, &frame.areas, frame.view.rect, text::cannot_fly(error));
     let spot = release_point();
     let scene = SceneContent {
         paper: Some(Placed { geometry: Arc::clone(plane.geometry()), pose: Pose::at(spot) }),

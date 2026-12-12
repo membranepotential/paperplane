@@ -91,7 +91,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 |---|---|
 | `ui` | The egui `Ui` of the whole window. The screen draws in its areas with `ui::widgets`. |
 | `frame.areas.panels` | `PanelAreas::Sides { left, right }` in the wide layout: draw both with `widgets::panel`. `PanelAreas::Sheet { tab, body }` in the narrow one: draw the content of `tab` into `body` with `widgets::panel_body`; `body` is `None` while the sheet is closed. The shell draws the sheet, its grip and its tabs. |
-| `frame.areas.tool_row`, `.hint` | The tool row (`widgets::tool_row`, or `widgets::time_slider` for a replay) and the hint line (`widgets::hint_line`). The shell has drawn their background. The hint has one line, and two on an upright phone; `hint_line` wraps the text into the lines its place has and cuts the rest with an ellipsis; `widgets::hint_fits` says, by the same rule, whether a text shows whole. |
+| No bar at the bottom | The shell draws none (D116). A screen puts its tools and its hint over the view or into its panels: free buttons (`widgets::free_button`), a free note for the hint (`widgets::free_note`, which wraps the text into the lines its place has and cuts the rest with an ellipsis; `widgets::free_note_fits` says, by the same rule, whether a text shows whole), and a strip across the bottom of the view (`widgets::bottom_strip`) for a timeline. |
 | `frame.areas.top_bar` | The screen's place in the top bar, wide enough for `TOP_BAR_BUTTONS` buttons: fill it with `widgets::row` and `widgets::icon_button`. Undo and redo of the fold screen go here. |
 | `frame.view.response` | Pointer input on the free part of the 3D view: hover, clicks, drags. |
 | `frame.view.rect` | The free part of the view in points. |
@@ -134,7 +134,7 @@ What D18 asks for, and the part of the contract that carries it:
 | Trail, throw arc, force arrows | `scene.lines`: `polyline` and `arrow`. |
 | Live values | `widgets::live_readout`, `widgets::gauge`, and `widgets::scale_gauge` for a value on a scale with a good range and named marks. |
 | A number the player sets | `widgets::labelled_slider`, or `widgets::number_slider` when the player must also be able to type the exact number. |
-| Replay | `widgets::time_slider` in the tool row. Its answer holds the slider's rectangle (`TimeSlider::slider`), and `widgets::slider_handle_inset` says how far the handle's centre stays from its ends, for marks drawn on the slider. |
+| Replay | `widgets::time_slider` in a `widgets::bottom_strip`. Its answer holds the slider's rectangle (`TimeSlider::slider`), and `widgets::slider_handle_inset` says how far the handle's centre stays from its ends, for marks drawn on the slider. |
 | Result of a flight | `widgets::overlay` with `widgets::result_card` and buttons. |
 | Balance drawing, flight record | `widgets::graph_paper` gives a `Canvas`; draw with the pens, `widgets::paint_mark` and `Canvas::label`. |
 | Plane gallery | `widgets::plane_card` or `plane_card_with` and `widgets::picture`, with `frame.pictures`. |
@@ -286,8 +286,8 @@ A screen keeps its tests and its snapshot references in its own folder, such as 
 
 | Workstream | Owns | Fills |
 |---|---|---|
-| D, fold screen | `src/fold_stage/` | Both side panels or three tabs, the free tool rows over the view, the hint line, two top-bar buttons, the 3D view of the Fold and Shape steps. Changes the plane. Exports `paint_crease_pattern` to the crate, which the gallery draws its crease pattern with. The shell calls `FoldState::plane_replaced` and `FoldState::start_at_the_sheet`, and names the first tab "Shape" in the Shape step with the screen's own text. |
-| E, throw screen | `src/throw_stage/` | Both side panels or two tabs, the tool row, the hint line, the 3D view of the Throw step, the result card. Reads the plane. |
+| D, fold screen | `src/fold_stage/` | Both side panels or three tabs, the free tool rows over the view with the hint under them, two top-bar buttons, the 3D view of the Fold and Shape steps. Changes the plane. Exports `paint_crease_pattern` to the crate, which the gallery draws its crease pattern with. The shell calls `FoldState::plane_replaced` and `FoldState::start_at_the_sheet`, and names the first tab "Shape" in the Shape step with the screen's own text. |
+| E, throw screen | `src/throw_stage/` | Both side panels or two tabs, the tools at the foot of the throw panel or over the view, the hint, the timeline strip, the 3D view of the Throw step, the result card. Reads the plane. |
 | V, plane gallery | `src/gallery/` | Everything below the top bar of the start screen. Chooses the plane. |
 | Shell | Everything else in this crate, and `web-tests/` | |
 
@@ -368,7 +368,7 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 | `fold_stage/settle.rs` | An edit of the steps, and what of the shape stays after it. |
 | `fold_stage/sight.rs` | What is derived from the packet in the view, kept until it changes. |
 | `fold_stage/bench.rs` | Where the flat packet lies in the world. |
-| `fold_stage/hint.rs` | What the hint line says when the plane is broken (D40). |
+| `fold_stage/hint.rs` | What the hint line says when the plane is broken (D40). `tools::hint` draws it in the place of the note under the top row (D116). |
 | `fold_stage/folding.rs`, `folding/` | The Fold step's frame and drawing; `folding/` holds the input, the drawing into the view, the wording, the journal notes, the free rows and the measure and reason cards, and what "Align" (`aligning.rs`, D112) and the choice of a spine (`spines.rs`, D113) do in the frame. |
 | `fold_stage/tools.rs` | The free rows of both steps: their places in the view as pure functions of its size (`flow`, `places`), the camera that frames the paper below them (`framed_between`), the icons, the keys of the tools, and `draw`. The buttons are `widgets::free_button` (`ui/widgets/free.rs`). |
 | `fold_stage/pattern_view.rs` | The crease pattern large over the view, with zoom and pan. |
@@ -431,7 +431,7 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 
 `ThrowStage::told` reports the phase as `ToldPhase`, with the flight on the card, to the journal, the browser's test interface and the random player.
 
-**One frame** (`Session::show`): read the input once (`Controls::read`); advance the phase with it and the frame's time (`Session::advance`); draw the panels, the tool row and the cards, which return at most one `Command`; carry it out (`Session::obey`); draw the charge gauge while charging; build the scene and the camera. Then, from the second frame of a visit on, the airframe works out its stiffness and starts its bending model beside the frames, and takes the model in the first frame after 1.0 s of frames, waiting for its thread only if that still runs. In frames without a flight it scans for the mark "can fold up" of the angles that are set ([D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)), one test throw started or 100 physics steps a frame, with the line "Looking for the speed it can fold up at." meanwhile, in a place that keeps its height so that nothing moves when it goes ([D80](../../docs/interface/README.md#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)); a throw of the player's that folds up lowers the mark of its angles. A flight runs at most a fixed number of physics steps per frame, so a slow device shows it in slow motion.
+**One frame** (`Session::show`): read the input once (`Controls::read`); advance the phase with it and the frame's time (`Session::advance`); draw the panels, the tools, the timeline and the cards, which return at most one `Command`; carry it out (`Session::obey`); draw the charge gauge while charging; build the scene and the camera. Then, from the second frame of a visit on, the airframe works out its stiffness and starts its bending model beside the frames, and takes the model in the first frame after 1.0 s of frames, waiting for its thread only if that still runs. In frames without a flight it scans for the mark "can fold up" of the angles that are set ([D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)), one test throw started or 100 physics steps a frame, with the line "Looking for the speed it can fold up at." meanwhile, in a place that keeps its height so that nothing moves when it goes ([D80](../../docs/interface/README.md#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)); a throw of the player's that folds up lowers the mark of its angles. A flight runs at most a fixed number of physics steps per frame, so a slow device shows it in slow motion.
 
 | File | What it holds |
 |---|---|
@@ -695,15 +695,16 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `bend-add`, `bend-commit` | "Bend a corner" in the Shape step's top row, and "Bend" in the line's row while a bend line is drawn. |
 | `fold-measure`, `measure-<n>`, `measure-<n>-number` | The card with the distances of a fold line along an edge: the card, the slider of its first (`0`) and second (`1`) point, and the field for the exact number. A view less than twice as high as the card shows the fields alone. |
 | `fold-refusal` | The card on the view that says why a fold line is refused. |
+| `fold-hint` | The place of the hint line of the Fold and the Shape step: the note's place under the top row, or one or two lines at the bottom of the view where the note gave way or a list covers it (D116). |
 | `tool-<name>`, `direction-valley`, `direction-mountain`, `direction-crease` | The fold tools and kinds in the top row (`fold_stage/tools.rs`). |
 | `hinge-<step>` | The slider that opens the fold of a step (counted from 0). |
-| `throw-panel`, `flight-panel`, `throw-sheet`, `throw-tools` | The throw screen's two panels, its sheet body on a phone, and its tool row. |
+| `throw-panel`, `flight-panel`, `throw-sheet`, `throw-hint`, `throw-timeline` | The throw screen's two panels, its sheet body on a phone, the place of its hint at the top of the view, and the strip of the timeline at the bottom of the view (D116). |
 | `throw-exact`, `throw-bends` | The switches "Set the throw by numbers" and "Paper bends" (D73). |
 | `throw-speed`, `throw-angle`, `throw-direction`, `throw-tilt`, `throw-bank`, `throw` | The exact values (see `<name>-number` above) and the button that throws them. |
 | `charge-gauge`, `charge-fill`, `charge-range`, `charge-loops`, `charge-folds`, `throw-cancel` | While a throw by aim and hold charges: the gauge beside the pointer, its filled part, the band of speeds the plane glides at, its marks "rears up" and "can fold up" where the gauge reaches them (its top is 25 m/s), and the field that calls the throw off. |
-| `throw-skip`, `throw-series`, `throw-series-stop`, `throw-repeat`, `card-show`, `camera-follow` | The tool row, with every tool in its place in every phase and off while it has nothing to do (D92): skip to the end of a flight, "Throw it 20 times", stop the series (these three share one place), "Repeat the throw", "Show the result" (where the card can be taken away), and the way back from the player's own view ("Follow the plane", "Reset the view", D91). Where the row is too narrow, the last two stand on the view. |
+| `throw-skip`, `throw-series`, `throw-series-stop`, `throw-repeat`, `card-show`, `camera-follow` | The tools, with every tool in its place in every phase and off while it has nothing to do (D92): skip to the end of a flight, "Throw it 20 times", stop the series (these three share one place), "Repeat the throw", "Show the result" (where the card can be taken away), and the way back from the player's own view ("Follow the plane", "Reset the view", D91). At the foot of the throw panel, or on the view where the panels are one sheet (D116). |
 | `throw-result`, `throw-again`, `replay`, `change-plane`, `card-hide` | The result card of a flight or a series, and its buttons. |
-| `throw-replay`, `replay-time`, `replay-event-<n>`, `replay-slow`, `replay-close` | The replay's card; the timeline with the events of the flight on it, counted from 1, which on a desktop stands in the tool row's right half once a flight landed and on a phone in the replay; slow motion; close. On a phone the replay's card also has `camera-follow`. |
+| `throw-replay`, `replay-time`, `replay-event-<n>`, `replay-slow`, `replay-close` | The replay's card; the timeline with the events of the flight on it, counted from 1, in the strip at the bottom of the view once a flight landed; slow motion; close. |
 | `flight-record`, `flight-event-<n>`, `balance`, `balance-mass` | The flight panel's record of throws and its list of events, counted from 1; the balance drawing and the centre of mass on it. |
 
 ### Browser test interface

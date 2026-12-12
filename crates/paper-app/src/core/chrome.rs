@@ -223,8 +223,10 @@ pub(super) fn sheet_chrome<T: Tab>(
     if let Some(clicked) = widgets::tabs_with(ui, sheet.tabs, tab, label) {
         chosen = Some(SheetChoice { tab: clicked, open: !(open && clicked == tab) });
     }
-    if sheet.body.is_some() {
-        registry::record_rect(ui, TestId::new("sheet-body"), sheet.rect);
+    // The paper down to the end of its body: below it lies only the home
+    // bar's inset, now that no bar stands there (D116).
+    if let Some(body) = sheet.body {
+        registry::record_rect(ui, TestId::new("sheet-body"), sheet.rect.with_max_y(body.bottom()));
     }
     chosen
 }

@@ -32,19 +32,16 @@ impl Player {
         let view = self.view();
         let all = || self.app.texts().iter().map(|text| text.text.clone()).collect::<Vec<_>>();
         let shown: Vec<_> = self.app.texts().iter().filter(|text| text.text.starts_with(reason)).collect();
-        // On a phone the card shows only where the hint line is too short
-        // for the reason; the hint line has the bottom bar to itself (D88).
-        // So the reason shows beside its place, or in the hint line.
-        let beside = shown.iter().any(|text| view.contains(text.pos));
-        let in_hint = self.hint_line().iter().any(|text| text.starts_with(reason));
+        // On a phone the card shows only where the hint is too short for
+        // the reason; the hint stands in the note's place (D116). So the
+        // reason shows beside its place, or in the hint.
+        let hint = self.hint_place();
+        let beside = shown.iter().any(|text| view.contains(text.pos) && !hint.contains(text.pos));
+        let in_hint = shown.iter().any(|text| hint.contains(text.pos));
         assert!(beside || self.device == Device::Finger && in_hint, "the reason shows beside its place: {:?}", all());
         assert!(!shown.is_empty(), "the reason shows: {:?}", all());
         if self.device == Device::Mouse {
-            assert!(
-                shown.iter().any(|text| !view.contains(text.pos)),
-                "the reason shows in the hint line: {:?}",
-                all()
-            );
+            assert!(in_hint, "the reason shows in the hint: {:?}", all());
         }
         assert!(!self.can_press("fold-commit"), "a refused line has no button that folds it");
         let before = self.program().clone();

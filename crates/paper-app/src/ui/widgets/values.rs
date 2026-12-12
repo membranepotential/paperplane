@@ -396,7 +396,7 @@ pub fn slider_handle_inset(ui: &Ui, slider: Rect) -> f32 {
 }
 
 /// The replay bar (D18 "Replay"): play or pause, a slider over the time of a
-/// flight, and "2.4 s of 5.1 s". It fills `rect`, usually the tool row. In
+/// flight, and "2.4 s of 5.1 s". It fills `rect`, usually a `bottom_strip`. In
 /// a row narrower than `theme::TIME_ROW_NARROW`, such as a phone's, the
 /// readout is the moment alone, "2.4 s", and the slider has the room: its
 /// right end is the end of the flight.

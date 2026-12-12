@@ -381,9 +381,12 @@ fn controls_stay_out_of_the_notch_and_the_home_bar() {
     for (name, rect) in controls {
         assert!(safe.contains_rect(rect), "{name} at {rect:?} leaves the safe area {safe:?}");
     }
-    // The tool row stands on the home bar's inset, not a second inset above it.
-    let tools = app.core().layout().expect("a frame ran").tool_row;
-    assert!(tools.bottom() > PHONE[1] - 34.0 - 12.0 && tools.bottom() <= PHONE[1] - 34.0, "{tools:?}");
+    // The open sheet's body ends on the home bar's inset, not a second
+    // inset above it, and its paper reaches the window's edge: no bar
+    // stands under it (D116).
+    let Panels::Sheet(sheet) = app.core().layout().expect("a frame ran").panels else { panic!("a phone") };
+    assert_eq!(sheet.rect.bottom(), PHONE[1]);
+    assert_eq!(sheet.body.map(|body| body.bottom()), Some(PHONE[1] - 34.0), "{sheet:?}");
 }
 
 /// A drag in points turns the camera by the same angle whatever the pixel
@@ -770,8 +773,6 @@ enum Scrolls {
     Nothing,
     /// The page of the gallery, up and down.
     Page,
-    /// The tool row, sideways: it has more tools than the window is wide.
-    ToolRow,
 }
 
 /// What is wrong with the controls of the last frame for a finger: a
@@ -788,7 +789,6 @@ fn faults(app: &Headless, scrolls: Scrolls) -> Vec<String> {
     for (id, control) in app.core().controls().iter() {
         let (rect, whole) = (control.rect, control.whole);
         let in_body = body.is_some_and(|body| body.expand(1.0).contains_rect(rect));
-        let in_tool_row = layout.tool_row.expand(1.0).contains_rect(rect);
         if !layout.screen.contains_rect(rect) {
             faults.push(format!("{id} reaches out of the window: {rect:?}"));
         }
@@ -801,9 +801,8 @@ fn faults(app: &Headless, scrolls: Scrolls) -> Vec<String> {
         // Half a point is the rounding of a layout to whole pixels.
         let cut_sideways = rect.left() > whole.left() + 0.5 || rect.right() < whole.right() - 0.5;
         let cut_upright = rect.top() > whole.top() + 0.5 || rect.bottom() < whole.bottom() - 0.5;
-        let may_be_cut_sideways = in_tool_row && scrolls == Scrolls::ToolRow;
         let may_be_cut_upright = in_body || scrolls == Scrolls::Page;
-        if (cut_sideways && !may_be_cut_sideways) || (cut_upright && !may_be_cut_upright) {
+        if cut_sideways || (cut_upright && !may_be_cut_upright) {
             faults.push(format!("{id} is cut: {rect:?} of {whole:?}"));
         }
     }
@@ -900,10 +899,10 @@ fn a_phone_on_its_side_shows_the_fold_and_shape_steps_whole() {
     let mut found = Vec::new();
     for [width, height] in SIDEWAYS {
         let mut app = Headless::new(width, height).touch(true);
-        check_with_the_sheet(&mut app, "Fold", Scrolls::ToolRow, &mut found);
+        check_with_the_sheet(&mut app, "Fold", Scrolls::Nothing, &mut found);
         app.tap("step-shape").expect("the steps are in the top bar");
         app.advance(0.5);
-        check_with_the_sheet(&mut app, "Shape", Scrolls::ToolRow, &mut found);
+        check_with_the_sheet(&mut app, "Shape", Scrolls::Nothing, &mut found);
     }
     assert!(found.is_empty(), "{} faults:\n{}", found.len(), found.join("\n"));
 }
@@ -1445,11 +1444,11 @@ fn a_first_time_player_goes_through_the_program() {
         wait_for(&mut app, "throw-again");
         station(&mut app, "twenty throws", Scrolls::Nothing);
         act(&mut app, "change-plane");
-        station(&mut app, "after change the plane", Scrolls::ToolRow);
+        station(&mut app, "after change the plane", Scrolls::Nothing);
 
         // Another plane.
         act(&mut app, "app-menu");
-        station(&mut app, "menu", Scrolls::ToolRow);
+        station(&mut app, "menu", Scrolls::Nothing);
         act(&mut app, "menu-gallery");
         station(&mut app, "gallery again", Scrolls::Page);
         // Another plane, whichever of these has its card on this screen.
@@ -1461,9 +1460,9 @@ fn a_first_time_player_goes_through_the_program() {
         }
         station(&mut app, "page of another plane", Scrolls::Page);
         act(&mut app, "gallery-fold");
-        station(&mut app, "fold from the start", Scrolls::ToolRow);
+        station(&mut app, "fold from the start", Scrolls::Nothing);
         act(&mut app, "step-shape");
-        station(&mut app, "shape", Scrolls::ToolRow);
+        station(&mut app, "shape", Scrolls::Nothing);
         act(&mut app, "step-throw");
         station(&mut app, "throw again", Scrolls::Nothing);
         if app.core().layout().is_some_and(|layout| layout.form == Form::Narrow) {

@@ -10,16 +10,61 @@ use super::base::paint_focus;
 use crate::ui::registry::{self, TestId};
 use crate::ui::theme;
 
-/// A panel of graph paper at `rect` with a soft shadow onto the scene. Its
-/// content scrolls when it does not fit. Pointer input on the panel never
-/// reaches the 3D view behind it.
-pub fn panel<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
+/// A strip of paper that floats over the bottom of the 3D view `view`, such
+/// as the timeline of a flight (D116): as wide as the view less a margin of
+/// `SPACE_4`, with `height` points of content. Returns where its content
+/// goes. Pointer input on the strip never reaches the view. It asks the
+/// shell for a view high enough for it ([`need_view_height`]), as a card
+/// does.
+pub fn bottom_strip(ui: &mut Ui, name: &'static str, view: Rect, height: f32) -> Rect {
+    let room = view.shrink(theme::SPACE_4);
+    let outer = height + 2.0 * theme::SPACE_2;
+    let rect = Rect::from_min_max(egui::Pos2::new(room.left(), room.bottom() - outer), room.max);
     let painter = ui.painter();
     painter.add(theme::PANEL_SHADOW.as_shape(rect, CornerRadius::same(theme::CORNER)));
     painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::PAPER);
     registry::record_surface(ui.ctx(), rect);
     ui.interact(rect, Id::unique(name).with("background"), paper_sense());
+    need_view_height(ui.ctx(), outer + 2.0 * theme::SPACE_4);
+    rect.shrink2(egui::Vec2::new(theme::SPACE_3, theme::SPACE_2))
+}
+
+/// A panel of graph paper at `rect` with a soft shadow onto the scene. Its
+/// content scrolls when it does not fit. Pointer input on the panel never
+/// reaches the 3D view behind it.
+pub fn panel<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    panel_paper(ui, name, rect);
     panel_body(ui, name, rect.shrink(theme::SPACE_3), contents)
+}
+
+/// A [`panel`] with a foot `foot_height` points high that does not scroll,
+/// such as the tools of the throw screen (D116): they keep their place
+/// whatever the panel shows above them.
+pub fn panel_with_foot<R, F>(
+    ui: &mut Ui,
+    name: &'static str,
+    rect: Rect,
+    foot_height: f32,
+    contents: impl FnOnce(&mut Ui) -> R,
+    foot: impl FnOnce(&mut Ui) -> F,
+) -> (R, F) {
+    panel_paper(ui, name, rect);
+    let inner = rect.shrink(theme::SPACE_3);
+    let body = inner.with_max_y((inner.bottom() - foot_height - theme::SPACE_3).max(inner.top()));
+    let from_body = panel_body(ui, name, body, contents);
+    let place = inner.with_min_y(inner.bottom() - foot_height);
+    let mut child = ui.new_child(UiBuilder::new().id_salt((name, "foot")).max_rect(place));
+    child.set_clip_rect(place.intersect(ui.clip_rect()));
+    (from_body, foot(&mut child))
+}
+
+/// The paper of a panel at `rect`, with its shadow, which takes the pointer.
+fn panel_paper(ui: &Ui, name: &'static str, rect: Rect) {
+    let painter = ui.painter();
+    painter.add(theme::PANEL_SHADOW.as_shape(rect, CornerRadius::same(theme::CORNER)));
+    painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::PAPER);
+    registry::record_surface(ui.ctx(), rect);
+    ui.interact(rect, Id::unique(name).with("background"), paper_sense());
 }
 
 /// Content inside a surface someone else drew, such as the body of the
@@ -42,22 +87,6 @@ pub fn panel_body<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl
             ui.set_width(rect.width());
             ui.set_clip_rect(ui.clip_rect().intersect(Rect::everything_left_of(rect.right())));
             contents(ui)
-        })
-        .inner
-}
-
-/// The tool row: controls side by side, scrolling sideways when the window
-/// is too narrow for all of them.
-pub fn tool_row<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
-    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(rect));
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    egui::ScrollArea::horizontal()
-        .id_salt(name)
-        .auto_shrink([false, false])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .show(&mut child, |ui| {
-            ui.set_height(rect.height());
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), contents).inner
         })
         .inner
 }

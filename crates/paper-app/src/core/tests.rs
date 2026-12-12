@@ -56,9 +56,7 @@ fn safe_area_insets_are_applied_once() {
         let window = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(390.0, 844.0));
         assert_eq!(notched.screen, window, "the layout covers the whole window at {scale}");
         assert_eq!(notched.top_bar.top(), 0.0, "the bar's paper reaches under the notch");
-        assert_eq!(notched.bottom_bar.bottom(), 844.0);
         assert_eq!(notched.steps.top() - plain.steps.top(), NOTCH.top);
-        assert_eq!(plain.tool_row.bottom() - notched.tool_row.bottom(), NOTCH.bottom);
         assert_eq!(notched.view.top() - plain.view.top(), NOTCH.top);
         assert_eq!(plain.view.bottom() - notched.view.bottom(), NOTCH.bottom);
     }

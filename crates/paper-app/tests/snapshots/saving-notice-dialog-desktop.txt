@@ -1,5 +1,5 @@
 window 1280x800 pixels
-control view at 280.0 96.0 720.0x632.0
+control view at 280.0 96.0 720.0x704.0
 control step-fold at 496.0 8.0 96.0x32.0
 control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0
@@ -24,8 +24,9 @@ control tool-advanced at 558.5 104.0 79.0x45.0
 control direction-valley at 649.5 104.0 48.0x45.0
 control direction-mountain at 701.5 104.0 66.0x45.0
 control direction-crease at 771.5 104.0 51.0x45.0
-control fold-move at 834.5 104.0 88.0x45.0 disabled
+control fold-move at 834.5 104.0 88.0x45.0
 control fold-mirror at 934.5 104.0 49.0x45.0
+control fold-hint at 288.0 153.0 704.0x39.6
 control saving-notice-dismiss at 1198.5 56.0 69.5x32.0
 control saving-notice at 0.0 48.0 1280.0x48.0
 text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
@@ -73,6 +74,9 @@ text "Balance" at 1012.0 511.0 size 16 B612 Bold colour #1f2a2eff
 text "The plane from the side, nose to the left. The mark is its centre of mass, the tick where the lift acts in the glide." at 1012.0 630.0 size 13 Proportional colour #5e6a6bff
 text "Behind the nose" at 1012.0 694.0 size 13 Proportional colour #5e6a6bff
 text "163 mm" at 1260.0 694.0 size 13 Proportional colour #1f2a2eff
+text "The air holds it level: it glides" at 1012.0 726.0 size 13 B612 Bold colour #1f2a2eff
+text "Settles at" at 1012.0 758.0 size 13 Proportional colour #5e6a6bff
+text "5°" at 1260.0 758.0 size 13 Proportional colour #1f2a2eff
 text "1" at 375.3 106.0 size 11 Proportional colour #edf1e7ff
 text "Point to point" at 304.9 132.0 size 11 Proportional colour #edf1e7ff
 text "2" at 465.3 106.0 size 11 Proportional colour #1f2a2eff
@@ -86,10 +90,9 @@ text "M" at 753.6 106.0 size 11 Proportional colour #1f2a2eff
 text "Mountain" at 709.6 132.0 size 11 Proportional colour #1f2a2eff
 text "C" at 811.9 106.0 size 11 Proportional colour #1f2a2eff
 text "Crease" at 779.8 132.0 size 11 Proportional colour #1f2a2eff
-text "T" at 911.9 106.0 size 11 Proportional colour #5e6a6bff
-text "Other folds" at 842.5 132.0 size 11 Proportional colour #5e6a6bff
+text "T" at 911.9 106.0 size 11 Proportional colour #1f2a2eff
+text "Other folds" at 842.5 132.0 size 11 Proportional colour #1f2a2eff
 text "Mirror" at 942.5 132.0 size 11 Proportional colour #edf1e7ff
-text "Pick a point, then where it should land: the paper folds so that the first lands on the second." at 640.0 157.0 size 13 Proportional colour #1f2a2eff
-text "Drag a point onto another. Or click one, then the other." at 12.0 756.0 size 13 Proportional colour #1f2a2eff
+text "Pick a point, then where it lands, or drag it onto an edge or a crease: the paper folds to lay it there." at 640.0 157.0 size 13 Proportional colour #1f2a2eff
 text "Wrote “Sunday dart.paperplane” to the folder /home/ada/Planes." at 12.0 64.0 size 13 Proportional colour #5e6a6bff
 text "Dismiss" at 1210.5 64.0 size 13 Proportional colour #1f2a2eff

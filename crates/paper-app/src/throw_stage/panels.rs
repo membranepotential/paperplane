@@ -28,8 +28,8 @@ use super::{SERIES_THROWS, ThrowState, ThrowTab, balance, text};
 use crate::screen::{Areas, PanelAreas, ScreenFrame};
 use crate::state::Step;
 use crate::ui::registry::{self, TestId};
-use crate::ui::theme;
 use crate::ui::widgets::{self, Names, Scale, Tone, Unit};
+use crate::ui::{layout, theme};
 
 /// What the player asked for with a control of the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -84,10 +84,14 @@ const NARROW_BELOW: f32 = 2.0 * theme::CARD_WIDTH;
 /// again" on the short card.
 const BUTTON_IN_ROW: f32 = 104.0;
 /// The marks of the events on the replay's time slider reach from this far
-/// above the middle of the tool row to this far above it: over the rail.
+/// above the middle of the timeline to this far above it: over the rail.
 const EVENT_TICK: (f32, f32) = (10.0, 3.0);
 
-/// Draws everything around the 3D view for one frame.
+/// Draws everything around the 3D view for one frame. No bar stands at
+/// the bottom (D116): the tools stand under the throw panel, or over the view
+/// where the panels are one sheet that may be closed; the timeline of a
+/// landed flight is a strip at the bottom of the view, with the cards above
+/// it; the hint is a free note at the top of the view.
 pub fn show(
     ui: &mut Ui,
     frame: &ScreenFrame<'_, ThrowTab>,
@@ -97,10 +101,21 @@ pub fn show(
 ) -> Shown {
     let presses = Presses { live: session.takes_presses() };
     let view = frame.view.rect;
+    // What stands at the bottom of the view keeps out of the reach of the
+    // grip of a phone's sheet.
+    let bottom = view.with_max_y(view.bottom() - layout::grip_reach(widgets::metrics(ui), frame));
+    let cards = cards_room(ui, bottom);
     let (from_panels, narrow) = match frame.areas.panels {
         PanelAreas::Sides { left, right } => {
+            // The tools stand at the foot of the throw panel, which does not
+            // scroll: in the same place whatever the panel shows (D116).
+            let room = left.width() - 2.0 * theme::SPACE_3;
+            let words = tool_words(ui, false, short_card(cards), room);
+            let foot = tools_height(ui, words, false, short_card(cards), room);
             let throw = |ui: &mut Ui| throw_panel(ui, session, state, presses, touch, false);
-            let throw = widgets::panel(ui, "throw-panel", left, throw);
+            let tools = |ui: &mut Ui| tools(ui, presses, session, words, false, cards);
+            let (throw, tools) = widgets::panel_with_foot(ui, "throw-panel", left, foot, throw, tools);
+            let throw = throw.or(tools);
             let flight = widgets::panel(ui, "flight-panel", right, |ui| flight_panel(ui, session, state, false));
             (throw.or(flight), false)
         }
@@ -113,51 +128,98 @@ pub fn show(
         }
         PanelAreas::Sheet { body: None, .. } => (None, true),
     };
-    let from_tools = tool_row(ui, frame.areas.tool_row, view, session, state, presses, narrow);
+    // The sheet may be closed: there the tools stand over the view.
+    let (from_tools, below_tools) = if narrow {
+        let with_throw = state.mode == ThrowMode::Exact;
+        let words = tool_words(ui, with_throw, short_card(cards), view.width() - 2.0 * theme::SPACE_2);
+        let (command, rect) = over_the_view(ui, view, |ui| tools(ui, presses, session, words, with_throw, cards));
+        (command, rect.bottom())
+    } else {
+        (None, view.top())
+    };
+    let from_timeline = timeline(ui, bottom, session, presses);
+    // The cards stand below the tools on the view, too.
+    let hint_place = hint_place(ui, view.with_min_y(below_tools), narrow);
+    let cards = cards.with_min_y(cards.top().max(below_tools + theme::SPACE_2));
     let (from_card, card) = match &session.phase {
         Phase::Landed(Landed { card: Card::Hidden, .. }) => (None, None),
         Phase::Landed(landed) => {
             let marked = session.mark_of(landed.origin.set(), landed.flown.paper());
-            result_card(ui, view, landed, session, presses, marked)
+            result_card(ui, cards, landed, session, presses, marked)
         }
-        Phase::SeriesDone(done) => series_card(ui, view, done, session, presses),
-        // In the narrow layout the timeline has the tool row, so the card
-        // has the way back to the screen's camera.
-        Phase::Replay(replay) => replay_card(ui, view, replay, presses, narrow.then_some(session)),
+        Phase::SeriesDone(done) => series_card(ui, cards, done, session, presses),
+        Phase::Replay(replay) => replay_card(ui, cards, replay, presses),
         Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) => (None, None),
     };
+    // The card and the timeline under it show whole (D37).
+    if let Some(card) = card {
+        widgets::need_view_height(ui.ctx(), view.bottom() - card.top() + theme::SPACE_4);
+    }
     let (hint, tone) = hint(&session.phase, state.mode, touch, narrow);
-    widgets::hint_line(ui, frame.areas.hint, &hint, tone);
-    Shown { command: from_panels.or(from_tools).or(from_card), card }
+    // A card that reaches up to the hint, in a view too low for both,
+    // takes its place: the hint gives way.
+    if card.is_none_or(|card| !card.intersects(hint_place)) {
+        hint_note(ui, hint_place, &hint, tone);
+    }
+    Shown { command: from_panels.or(from_tools).or(from_timeline).or(from_card), card }
+}
+
+/// The place of the hint (D116): a free note at the top of `room`, the view below the
+/// tools that stand on it. Two lines where the panels are one sheet: a
+/// line of a phone is short.
+fn hint_place(ui: &Ui, room: Rect, narrow: bool) -> Rect {
+    let band = room.shrink(theme::SPACE_2);
+    Rect::from_min_size(band.min, Vec2::new(band.width(), widgets::free_note_height(ui, 1 + usize::from(narrow))))
+}
+
+/// The hint at its place.
+fn hint_note(ui: &Ui, place: Rect, hint: &str, tone: Tone) {
+    widgets::free_note(ui, place, hint, tone);
+    registry::record_rect(ui, TestId::new("throw-hint"), place);
+}
+
+/// The part of `view` the cards stand in, `view` without the reach of the
+/// grip of a phone's sheet: above the place of the timeline,
+/// whether the timeline shows or not, so that a card is the short one in
+/// the same windows in every phase ([`short_card`]).
+fn cards_room(ui: &Ui, view: Rect) -> Rect {
+    let strip = widgets::metrics(ui).control_height + 2.0 * theme::SPACE_2;
+    view.with_max_y(view.bottom() - strip - theme::SPACE_4)
 }
 
 /// The screen around the view for a plane that cannot fly: `sentence` says
 /// why, and one button leads back to the Fold step.
-pub fn grounded(ui: &mut Ui, areas: &Areas<ThrowTab>, sentence: &str) -> Option<Command> {
+pub fn grounded(ui: &mut Ui, areas: &Areas<ThrowTab>, view: Rect, sentence: &str) -> Option<Command> {
+    let change = |ui: &mut Ui| {
+        let id = TestId::new("change-plane");
+        widgets::tool_button(ui, id, text::CHANGE_PLANE, false, true).clicked()
+    };
     let says_why = |ui: &mut Ui| {
         widgets::panel_title(ui, text::THROW);
         widgets::verdict(ui, sentence, Tone::Problem);
+        change(ui)
     };
-    match areas.panels {
+    let changes = match areas.panels {
         PanelAreas::Sides { left, right } => {
-            widgets::panel(ui, "throw-panel", left, says_why);
             widgets::panel(ui, "flight-panel", right, |ui| widgets::panel_title(ui, text::FLIGHT));
+            widgets::panel(ui, "throw-panel", left, says_why)
         }
-        PanelAreas::Sheet { body: Some(body), .. } => widgets::panel_body(ui, "throw-sheet", body, says_why),
-        PanelAreas::Sheet { body: None, .. } => {}
-    }
-    widgets::hint_line(ui, areas.hint, sentence, Tone::Problem);
-    // In the tool row, so it is there on a phone with the sheet closed too.
-    widgets::tool_row(ui, "throw-tools", areas.tool_row, |ui| {
-        let id = TestId::new("change-plane");
-        let change = widgets::tool_button(ui, id, text::CHANGE_PLANE, false, true).clicked();
-        change.then_some(Command::ChangePlane(Step::Fold))
-    })
+        // On the view, so it is there on a phone with the sheet closed too.
+        PanelAreas::Sheet { body, .. } => {
+            if let Some(body) = body {
+                widgets::panel_body(ui, "throw-sheet", body, |ui| widgets::verdict(ui, sentence, Tone::Problem));
+            }
+            let (changes, rect) = over_the_view(ui, view, change);
+            hint_note(ui, hint_place(ui, view.with_min_y(rect.bottom()), true), sentence, Tone::Problem);
+            changes
+        }
+    };
+    changes.then_some(Command::ChangePlane(Step::Fold))
 }
 
 /// The rule for a press after the screen became another (D92), in one
 /// place. Every control whose action depends on the phase is drawn through
-/// it: "Throw", the tools of the tool row, the cards' buttons and the
+/// it: "Throw", the tools, the cards' buttons and the
 /// timeline. While the screen takes no press ([`Session::takes_presses`])
 /// they are drawn off and take none.
 #[derive(Debug, Clone, Copy)]
@@ -166,7 +228,7 @@ struct Presses {
 }
 
 impl Presses {
-    /// A button of the tool row, or one like it on a card. Each under its
+    /// A tool, or a button like it on a card. Each under its
     /// own name: the tools of two phases stand at the same place, and a
     /// press on one must not end as a click on the other.
     fn tool(self, ui: &mut Ui, name: &'static str, label: &str, selected: bool, enabled: bool) -> bool {
@@ -191,7 +253,7 @@ impl Presses {
 /// every layout. While a plane flies it can: it then skips to the end of
 /// that flight, as the space key does ([`super::Session::obey`]), so no
 /// flight is dropped before it lands in the record. During a series and a
-/// replay it cannot: they own the tool row, and a replay owns Space.
+/// replay it cannot: they own the tools, and a replay owns Space.
 fn can_throw(phase: &Phase) -> bool {
     match phase {
         Phase::Aiming(_) | Phase::Flying(_) | Phase::Landed(_) | Phase::SeriesDone(_) => true,
@@ -201,13 +263,13 @@ fn can_throw(phase: &Phase) -> bool {
 
 /// The throw panel: the switch "Paper bends" (D73), the switch between the
 /// two ways to throw, how to aim or the exact fields, the speeds the plane
-/// takes, and its balance.
+/// takes, and its balance. The tools stand under it (D116).
 ///
 /// With the exact fields, "Throw" stands above them, where it shows without
 /// scrolling in every window (D18: the main action of a state is always in
-/// sight). In the `narrow` layout it stands in the tool row instead, where
-/// it also shows with the sheet closed, and the tab of the sheet names the
-/// panel, so it has no title of its own.
+/// sight). In the `narrow` layout it stands with the tools over the view
+/// instead, where they also show with the sheet closed, and the tab of the
+/// sheet names the panel, so it has no title of its own.
 ///
 /// The balance drawing stands after the speed and the angle and before the
 /// direction, the tilt and the bank: a window 800 points high shows it
@@ -245,6 +307,8 @@ fn throw_panel(
             widgets::panel_title(ui, text::THROW);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| bends_switch(ui, &mut bends));
         });
+    }
+    if !narrow {
         widgets::toggle(ui, TestId::new("throw-exact"), text::EXACT, &mut exact);
     }
     state.mode = if exact { ThrowMode::Exact } else { ThrowMode::AimAndHold };
@@ -505,154 +569,161 @@ fn lines<'a>(session: &'a Session, log: &'a Log) -> Record<'a> {
     }
 }
 
-/// The tool row (D90): the actions that must be in reach with the sheet
-/// closed, at the left, and in the wide layout the timeline of the flight
-/// at the right ([`row_parts`]). On a phone the row has no room for both:
-/// the replay has the whole row for its timeline, as before.
-///
-/// Every tool has its place in every phase (D92): "Throw" on a phone, then
-/// one place for "Throw it 20 times", "Skip to the end" and "Stop", as wide
-/// as the widest of them, then "Repeat the throw", then the tools of the
-/// view ([`view_tools`]). Where the row is too narrow for all of them, the
-/// tools of the view stand on the view, at its upper left corner: the
-/// shell's tool row has one line.
-fn tool_row(
-    ui: &mut Ui,
-    rect: Rect,
-    view: Rect,
-    session: &Session,
-    state: &ThrowState,
-    presses: Presses,
-    narrow: bool,
-) -> Option<Command> {
-    let (tools, timeline) = row_parts(rect, narrow);
-    let phase = &session.phase;
-    if let (Phase::Replay(replay), None) = (phase, timeline) {
-        return presses.within(ui, |ui| time_bar(ui, rect, (&replay.landed.flown, replay.time), replay.playing));
-    }
-    let words = if narrow { text::TOOLS_SHORT } else { text::TOOLS };
-    let height = widgets::metrics(ui).control_height;
-    // As narrow as its word: the row of a phone needs the room.
-    let throw = (narrow && state.mode == ThrowMode::Exact).then(|| tools_width(ui, &[text::THROW]));
-    let first = tools_width(ui, &[words.series, words.skip, words.stop_series]);
-    let repeat = tools_width(ui, &[words.repeat]);
-    let hides = short_card(view);
-    let gap = ui.spacing().item_spacing.x;
-    let places = throw.into_iter().chain([first, repeat]).chain(view_tool_widths(ui, hides, &words));
-    let needed = places.map(|width| width + gap).sum::<f32>() - gap;
-    let room = tools.width() - needed;
-    let from_tools = widgets::tool_row(ui, "throw-tools", tools, |ui| {
-        let throw = throw.is_some_and(|width| {
-            let size = Vec2::new(width, height);
-            ui.allocate_ui(size, |ui| presses.primary(ui, "throw", text::THROW, can_throw(phase))).inner
-        });
-        let size = Vec2::new(first, height);
-        let from_phase = ui
-            .allocate_ui(size, |ui| {
-                ui.set_min_size(size);
-                match phase {
-                    Phase::Flying(flying) => {
-                        let skips = flying.pace == Pace::Fast;
-                        presses.tool(ui, "throw-skip", words.skip, skips, true).then_some(Command::Skip)
-                    }
-                    Phase::Series(_) => {
-                        let stop = presses.tool(ui, "throw-series-stop", words.stop_series, false, true);
-                        stop.then_some(Command::StopSeries)
-                    }
-                    Phase::Aiming(_) | Phase::Landed(_) | Phase::Replay(_) | Phase::SeriesDone(_) => {
-                        presses.tool(ui, "throw-series", words.series, false, true).then_some(Command::Series)
-                    }
-                }
-            })
-            .inner;
-        // There in every phase, so nothing moves when it turns on (D90).
-        let repeat = presses.tool(ui, "throw-repeat", words.repeat, false, phase.to_repeat().is_some());
-        let from_view = if room >= 0.0 { view_tools(ui, presses, session, hides, &words) } else { None };
-        // The count of a series, where the row has the room: a narrow one
-        // would cut it, and the flight panel has it too.
-        if let Phase::Series(Series { done, .. }) = phase {
-            let count = text::progress(done.len(), SERIES_THROWS);
-            if room >= gap + tools_width(ui, &[&count]) {
-                widgets::note(ui, &count);
-            }
-        }
-        throw.then_some(Command::Throw).or(from_phase).or(repeat.then_some(Command::Repeat)).or(from_view)
-    });
-    let from_view =
-        if room < 0.0 { over_the_view(ui, view, |ui| view_tools(ui, presses, session, hides, &words)) } else { None };
-    // The timeline's half of the row stays free without a finished flight:
-    // nothing else stands there, so nothing moves when it comes.
-    let from_timeline = timeline.and_then(|rect| {
-        presses.within(ui, |ui| match phase {
-            Phase::Landed(landed) => time_bar(ui, rect, (&landed.flown, landed.flown.duration()), false),
-            Phase::Replay(replay) => time_bar(ui, rect, (&replay.landed.flown, replay.time), replay.playing),
-            Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) | Phase::SeriesDone(_) => None,
-        })
-    });
-    from_tools.or(from_view).or(from_timeline)
+/// The places of the tools (D116), in their order: "Throw" in a phone's
+/// place with the exact fields, one place for "Throw it 20 times", "Skip to
+/// the end" and "Stop", "Repeat the throw", "Show the result" where the
+/// result's card can be taken away, and the way back to the screen's camera.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Throw,
+    Phase,
+    Repeat,
+    ShowCard,
+    Camera,
 }
 
-/// Tools that float over the view at its upper left corner, side by side
-/// and without paper behind them: the tools of the view where the tool row
-/// has no room for them. They take the pointer from the view behind them.
-/// The cards stand at the bottom of the view.
-fn over_the_view<R>(ui: &mut Ui, view: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
+/// The places of the tools with their widths, each as wide as the widest
+/// of its labels, in lines as wide as `room`: the same lines in every
+/// phase, so no tool moves when the phase changes (D92).
+fn tool_lines(ui: &Ui, words: &ToolWords, with_throw: bool, hides: bool, room: f32) -> Vec<Vec<(Place, f32)>> {
+    let places = [
+        with_throw.then(|| (Place::Throw, tools_width(ui, &[text::THROW]))),
+        Some((Place::Phase, tools_width(ui, &[words.series, words.skip, words.stop_series]))),
+        Some((Place::Repeat, tools_width(ui, &[words.repeat]))),
+        hides.then(|| (Place::ShowCard, tools_width(ui, &[words.show_card]))),
+        Some((Place::Camera, tools_width(ui, &[words.follow, words.reset_view]))),
+    ];
+    let gap = ui.spacing().item_spacing.x;
+    let mut lines: Vec<Vec<(Place, f32)>> = Vec::new();
+    for place in places.into_iter().flatten() {
+        match lines.last_mut() {
+            Some(line) if line.iter().map(|(_, width)| width + gap).sum::<f32>() + place.1 <= room => line.push(place),
+            _ => lines.push(vec![place]),
+        }
+    }
+    lines
+}
+
+/// The words of the tools in `room` points of width: in full where they
+/// take no more lines than the short ones.
+fn tool_words(ui: &Ui, with_throw: bool, hides: bool, room: f32) -> &'static ToolWords {
+    let lines = |words| tool_lines(ui, words, with_throw, hides, room).len();
+    if lines(&text::TOOLS) <= lines(&text::TOOLS_SHORT) { &text::TOOLS } else { &text::TOOLS_SHORT }
+}
+
+/// How high the tools stand in `room` points of width.
+fn tools_height(ui: &Ui, words: &ToolWords, with_throw: bool, hides: bool, room: f32) -> f32 {
+    let lines = tool_lines(ui, words, with_throw, hides, room).len() as f32;
+    lines * widgets::metrics(ui).control_height + (lines - 1.0).max(0.0) * ui.spacing().item_spacing.y
+}
+
+/// The tools of the screen (D116), at the foot of the throw panel or over
+/// the view, in the lines of [`tool_lines`]. Every tool has its place in
+/// every phase and is off while it has nothing to do (D92). `cards` is the
+/// room of the cards over the view, which says whether the result's card
+/// can be taken away.
+fn tools(
+    ui: &mut Ui,
+    presses: Presses,
+    session: &Session,
+    words: &ToolWords,
+    with_throw: bool,
+    cards: Rect,
+) -> Option<Command> {
+    let height = widgets::metrics(ui).control_height;
+    let hides = short_card(cards);
+    let mut command = None;
+    for line in tool_lines(ui, words, with_throw, hides, ui.available_width()) {
+        ui.horizontal(|ui| {
+            for (place, width) in line {
+                let size = Vec2::new(width, height);
+                let pressed = ui
+                    .allocate_ui(size, |ui| {
+                        ui.set_min_size(size);
+                        tool(ui, presses, session, words, place)
+                    })
+                    .inner;
+                command = command.or(pressed);
+            }
+        });
+    }
+    command
+}
+
+/// The tool at `place` (see [`Place`]).
+fn tool(ui: &mut Ui, presses: Presses, session: &Session, words: &ToolWords, place: Place) -> Option<Command> {
+    let phase = &session.phase;
+    match place {
+        Place::Throw => presses.primary(ui, "throw", text::THROW, can_throw(phase)).then_some(Command::Throw),
+        Place::Phase => match phase {
+            Phase::Flying(flying) => {
+                let skips = flying.pace == Pace::Fast;
+                presses.tool(ui, "throw-skip", words.skip, skips, true).then_some(Command::Skip)
+            }
+            Phase::Series(_) => {
+                presses.tool(ui, "throw-series-stop", words.stop_series, false, true).then_some(Command::StopSeries)
+            }
+            Phase::Aiming(_) | Phase::Landed(_) | Phase::Replay(_) | Phase::SeriesDone(_) => {
+                presses.tool(ui, "throw-series", words.series, false, true).then_some(Command::Series)
+            }
+        },
+        // There in every phase, so nothing moves when it turns on (D90).
+        Place::Repeat => presses
+            .tool(ui, "throw-repeat", words.repeat, false, phase.to_repeat().is_some())
+            .then_some(Command::Repeat),
+        Place::ShowCard => {
+            let hidden = matches!(phase, Phase::Landed(Landed { card: Card::Hidden, .. }));
+            presses.tool(ui, "card-show", words.show_card, false, hidden).then_some(Command::ShowCard)
+        }
+        Place::Camera => camera_back(ui, presses, session, words).then_some(Command::Follow),
+    }
+}
+
+/// The timeline of the last landed flight (D90, D116): a strip at the
+/// bottom of the view, in the result as in the replay. Before the first
+/// landing, in flight and during a series there is none.
+fn timeline(ui: &mut Ui, view: Rect, session: &Session, presses: Presses) -> Option<Command> {
+    let shown = match &session.phase {
+        Phase::Landed(landed) => (&landed.flown, landed.flown.duration(), false),
+        Phase::Replay(replay) => (&replay.landed.flown, replay.time, replay.playing),
+        Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) | Phase::SeriesDone(_) => return None,
+    };
+    let (flown, time, playing) = shown;
+    let rect = widgets::bottom_strip(ui, "throw-timeline", view, widgets::metrics(ui).control_height);
+    registry::record_rect(ui, TestId::new("throw-timeline"), rect);
+    presses.within(ui, |ui| time_bar(ui, rect, (flown, time), playing))
+}
+
+/// Tools that float over the view at its upper left corner, without paper
+/// behind them, flowing into lines as wide as the view: the tools of the
+/// screen where the panels are one sheet that may be closed. They take the
+/// pointer from the view behind them. Returns where they stand, too.
+fn over_the_view<R>(ui: &mut Ui, view: Rect, contents: impl FnOnce(&mut Ui) -> R) -> (R, Rect) {
     let anchor = Align2::LEFT_TOP;
-    egui::Area::new(egui::Id::unique("throw-view-tools"))
+    let room = view.shrink(theme::SPACE_2);
+    let shown = egui::Area::new(egui::Id::unique("throw-view-tools"))
         .order(egui::Order::Middle)
         .sense(egui::Sense::CLICK | egui::Sense::DRAG)
         .fade_in(false)
         .pivot(anchor)
-        .fixed_pos(anchor.pos_in_rect(&view.shrink(theme::SPACE_2)))
+        .fixed_pos(anchor.pos_in_rect(&room))
         .constrain_to(view)
-        .show(ui.ctx(), |ui| ui.horizontal(contents).inner)
-        .inner
-}
-
-/// The tools of the view (D91, D92): "Show the result", in a window whose
-/// result card can be taken away (`hides`), and the way back to the
-/// screen's camera. Each has its place in every phase and is off while it
-/// has nothing to do, so no tool moves when one of them turns on.
-fn view_tools(ui: &mut Ui, presses: Presses, session: &Session, hides: bool, words: &ToolWords) -> Option<Command> {
-    let show_card = hides && {
-        let hidden = matches!(session.phase, Phase::Landed(Landed { card: Card::Hidden, .. }));
-        presses.tool(ui, "card-show", words.show_card, false, hidden)
-    };
-    let back = camera_back(ui, presses, session, words);
-    show_card.then_some(Command::ShowCard).or(back.then_some(Command::Follow))
-}
-
-/// The widths of the places of [`view_tools`], in their order.
-fn view_tool_widths(ui: &Ui, hides: bool, words: &ToolWords) -> impl Iterator<Item = f32> {
-    let show_card = hides.then(|| tools_width(ui, &[words.show_card]));
-    show_card.into_iter().chain([tools_width(ui, &[words.follow, words.reset_view])])
+        .show(ui.ctx(), |ui| {
+            ui.set_max_width(room.width());
+            contents(ui)
+        });
+    (shown.inner, shown.response.rect)
 }
 
 /// The way back to the screen's camera (D91): on while the view is the
 /// player's own. It is named by what the screen's camera does in the phase:
 /// "Follow the plane" where it follows one ([`Phase::follows_a_plane`]),
 /// "Reset the view" where it stands still. Its place is as wide as the
-/// wider of the two.
+/// wider of the two ([`tool_lines`]).
 fn camera_back(ui: &mut Ui, presses: Presses, session: &Session, words: &ToolWords) -> bool {
-    let size = Vec2::new(tools_width(ui, &[words.follow, words.reset_view]), widgets::metrics(ui).control_height);
     let label = if session.phase.follows_a_plane() { words.follow } else { words.reset_view };
     let own_view = matches!(session.look, Look::Own { .. });
-    ui.allocate_ui(size, |ui| {
-        ui.set_min_size(size);
-        presses.tool(ui, "camera-follow", label, false, own_view)
-    })
-    .inner
-}
-
-/// The tools' part of the tool row and, in the wide layout, the timeline's:
-/// the right half of the row, so that it stands at the same place whatever
-/// the phase.
-pub(super) fn row_parts(row: Rect, narrow: bool) -> (Rect, Option<Rect>) {
-    if narrow {
-        return (row, None);
-    }
-    let middle = row.center().x;
-    (row.with_max_x(middle - theme::SPACE_4), Some(row.with_min_x(middle)))
+    presses.tool(ui, "camera-follow", label, false, own_view)
 }
 
 /// The width of a tool button wide enough for each of `labels`: the
@@ -939,18 +1010,10 @@ fn card_tip(paper: Paper, report: &FlightReport) -> Option<Tip> {
     }
 }
 
-/// What a replay offers besides its time slider in the tool row. It stands
-/// at the bottom of the view like the result card it came from; the top of
-/// the view belongs to the shell's notices. With `camera`, the session, it
-/// has the way back to the screen's camera too ([`camera_back`]): where the
-/// timeline takes the whole tool row.
-fn replay_card(
-    ui: &mut Ui,
-    view: Rect,
-    replay: &Replay,
-    presses: Presses,
-    camera: Option<&Session>,
-) -> (Option<Command>, Option<Rect>) {
+/// What a replay offers besides its timeline: the switch "Slow motion"
+/// and "Back to the result". It stands above the timeline like the result
+/// card it came from; the top of the view belongs to the hint.
+fn replay_card(ui: &mut Ui, view: Rect, replay: &Replay, presses: Presses) -> (Option<Command>, Option<Rect>) {
     card(ui, "throw-replay", view, |ui| {
         ui.horizontal_wrapped(|ui| {
             let mut slow = replay.slow;
@@ -958,20 +1021,18 @@ fn replay_card(
                 widgets::toggle(ui, TestId::new("replay-slow"), text::SLOW_MOTION, &mut slow).changed()
             });
             let close = presses.tool(ui, "replay-close", text::CLOSE_REPLAY, false, true);
-            let follow = camera.is_some_and(|session| camera_back(ui, presses, session, &text::TOOLS));
-            match (close, toggled, follow) {
-                (true, _, _) => Some(Command::CloseReplay),
-                (false, true, _) => Some(Command::ToggleSlow),
-                (false, false, true) => Some(Command::Follow),
-                (false, false, false) => None,
+            match (close, toggled) {
+                (true, _) => Some(Command::CloseReplay),
+                (false, true) => Some(Command::ToggleSlow),
+                (false, false) => None,
             }
         })
         .inner
     })
 }
 
-/// The hint line: what the player can do now, what the replay just showed,
-/// or why a throw did not start. With the `sheet` of the narrow layout the
+/// The hint: what the player can do now, what the replay just showed, or
+/// why a throw did not start. With the `sheet` of the narrow layout the
 /// exact values are in a tab, not at the left.
 fn hint(phase: &Phase, mode: ThrowMode, touch: bool, sheet: bool) -> (Cow<'static, str>, Tone) {
     let by_pointer = |mouse: &'static str, finger: &'static str| Cow::Borrowed(if touch { finger } else { mouse });

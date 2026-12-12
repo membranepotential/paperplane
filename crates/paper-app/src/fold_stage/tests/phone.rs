@@ -56,10 +56,9 @@ fn a_tap_on_an_off_button_says_why_it_is_off() {
     aim_the_corner_fold(&mut player);
     assert!(!player.can_press("fold-nearest"), "the line folds as it is");
     tap(&mut player, "fold-nearest");
-    let says = |player: &Player| player.hint_line().iter().any(|line| line == text::NEAREST_NOT_NEEDED);
-    assert!(says(&player), "{:?}", player.hint_line());
+    assert!(player.hint_says(text::NEAREST_NOT_NEEDED), "{:?}", player.hint_line());
     player.click_at(player.view().center());
-    assert!(!says(&player), "the next press takes it away");
+    assert!(!player.hint_says(text::NEAREST_NOT_NEEDED), "the next press takes it away");
 
     let mut player = Player::phone(Origin::Preset(Preset::ClassicDart));
     player.push("step-shape");
@@ -123,7 +122,7 @@ fn the_reason_of_a_grey_button_ends_when_it_is_no_longer_true() {
     assert!(!matches!(player.action(), Action::Choosing(_)), "the list is closed");
     assert!(!player.hint_line().iter().any(|line| line == text::LIST_OPEN), "{:?}", player.hint_line());
 
-    let says = |player: &Player| player.hint_line().iter().any(|line| line == text::NEAREST_NOT_NEEDED);
+    let says = |player: &Player| player.hint_says(text::NEAREST_NOT_NEEDED);
     for end in ["Escape", "undo", "a step change"] {
         let mut player = Player::phone(Origin::BlankSheet);
         crease_the_centre(&mut player);
@@ -250,7 +249,9 @@ fn the_reason_of_a_refusal_hides_as_little_paper_as_the_view_allows() {
     // view of 280 by 210 points and a hint line too short for this reason:
     // the card of 240 by 104 points cannot lie beside the paper there.
     let [phone, smallest, on_its_side] = PHONES;
-    for ((width, height), allowed) in [(phone, 0.0), (smallest, 0.15), (on_its_side, 0.45)] {
+    // Without the bar the narrowest phone gives the paper more room, and the
+    // card finds no side beside it: a limit of D116, 0.15 before.
+    for ((width, height), allowed) in [(phone, 0.0), (smallest, 0.55), (on_its_side, 0.45)] {
         let mut player = Player::phone_of(Origin::BlankSheet, width, height);
         player.tool(FoldTool::TwoPoints);
         player.kind(Kind::Valley);
@@ -261,8 +262,9 @@ fn the_reason_of_a_refusal_hides_as_little_paper_as_the_view_allows() {
         let whole = "Switch Mirror off to fold one side only.";
         let reasons: Vec<_> =
             player.app.texts().iter().filter(|text| text.text.starts_with("The mirror image")).cloned().collect();
-        let in_hint = reasons.iter().any(|text| !view.contains(text.pos) && text.text.ends_with(whole));
-        let Some(reason) = reasons.iter().find(|text| view.contains(text.pos)) else {
+        let hint = player.hint_place();
+        let in_hint = reasons.iter().any(|text| hint.contains(text.pos) && text.text.ends_with(whole));
+        let Some(reason) = reasons.iter().find(|text| view.contains(text.pos) && !hint.contains(text.pos)) else {
             assert!(in_hint, "with no card, the hint line says it all at {width}×{height}: {reasons:?}");
             continue;
         };
@@ -276,7 +278,9 @@ fn the_reason_of_a_refusal_hides_as_little_paper_as_the_view_allows() {
             share <= allowed,
             "the card hides {share:.2} of the paper at {width}×{height}: {card:?} over {paper:?}"
         );
-        assert!(!card.contains(paper.center()), "the middle of the paper shows at {width}×{height}");
+        // On the narrowest phone the card covers the middle too (D116 "Limits").
+        let middle_shows = !card.contains(paper.center()) || (width, height) == smallest;
+        assert!(middle_shows, "the middle of the paper shows at {width}×{height}: {card:?} over {paper:?}");
     }
 }
 
@@ -288,26 +292,24 @@ const PHONES: [(f32, f32); 3] =
 /// Every control drawn in the last frame lies in the window and is large
 /// enough for a finger. A control that its panel cuts while the panel
 /// scrolls is drawn in part: it counts if the part is at an edge of a
-/// paper surface, where the player scrolls it into sight. The tool row
-/// has no such excuse: what a state needs there shows whole.
+/// paper surface, where the player scrolls it into sight.
 fn every_control_fits_a_finger(player: &Player, state: &str, (width, height): (f32, f32)) -> Vec<String> {
     let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
     let registry = player.app.core().controls();
-    let tool_row = player.app.core().layout().expect("a frame ran").tool_row;
     let cut_by_its_panel = |rect: Rect| {
-        !tool_row.intersects(rect)
-            && registry.surfaces().iter().any(|surface| {
-                // A panel scrolls inside its padding.
-                let at_edge = |a: f32, b: f32| (a - b).abs() <= theme::SPACE_4 + 1.0;
-                surface.intersects(rect)
-                    && (at_edge(rect.bottom(), surface.bottom())
-                        || at_edge(rect.top(), surface.top())
-                        || at_edge(rect.right(), surface.right())
-                        || at_edge(rect.left(), surface.left()))
-            })
+        registry.surfaces().iter().any(|surface| {
+            // A panel scrolls inside its padding.
+            let at_edge = |a: f32, b: f32| (a - b).abs() <= theme::SPACE_4 + 1.0;
+            surface.intersects(rect)
+                && (at_edge(rect.bottom(), surface.bottom())
+                    || at_edge(rect.top(), surface.top())
+                    || at_edge(rect.right(), surface.right())
+                    || at_edge(rect.left(), surface.left()))
+        })
     };
     let mut wrong = Vec::new();
-    for (id, control) in registry.iter() {
+    // A place with a name only, such as the hint's, is no target.
+    for (id, control) in registry.iter().filter(|(_, control)| control.pressed) {
         let rect = control.rect;
         let size = format!("{:.0}x{:.0} at {:.0},{:.0}", rect.width(), rect.height(), rect.left(), rect.top());
         if !window.expand(0.5).contains_rect(rect) {

@@ -192,7 +192,7 @@ fn failure_unsaid(app: &Headless) -> Option<String> {
     if app.texts().iter().any(|shown| says(&shown.text)) {
         return None;
     }
-    let hint_line = app.core().layout().map(|layout| layout.hint);
+    let hint_line = app.control("fold-hint").map(|hint| hint.whole);
     let hint: Vec<&str> = app
         .texts()
         .iter()
@@ -271,7 +271,7 @@ fn negative_zero(text: &str) -> bool {
 /// Where controls may be cut: the areas that scroll. In the gallery, the
 /// one screen without a 3D view, the whole content scrolls.
 fn scrolling_areas(app: &Headless, layout: &Layout) -> Vec<Rect> {
-    let mut areas = vec![layout.tool_row];
+    let mut areas = Vec::new();
     match layout.panels {
         Panels::Sides { left, right } => areas.extend([left, right]),
         Panels::Sheet(sheet) => areas.extend(sheet.body),

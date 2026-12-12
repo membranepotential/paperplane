@@ -116,10 +116,6 @@ impl Player {
         let (from, to) = (self.at(from.0, from.1), self.at(to.0, to.1));
         self.drag(from, to);
     }
-
-    fn hint_says(&self, words: &str) -> bool {
-        self.hint_line().iter().any(|shown| shown.contains(words))
-    }
 }
 
 /// O4: a corner clicked, then a crease clicked. One line waits at once,
@@ -607,7 +603,7 @@ fn a_line_chosen_again_without_its_mirror_image_says_why() {
         choose_again(&mut player);
         let said = "Its mirror image is not made with it: the paper is not symmetric here. The next step keeps its \
                     own line; if it no longer fits, choose it again by itself.";
-        assert!(player.hint_line().join(" ").contains(said), "{:?}: {:?}", player.device, player.hint_line());
+        assert!(player.hint_says(said), "{:?}: {:?}", player.device, player.hint_line());
         player.key(Key::Enter);
         assert_eq!(player.program().steps[2], kept, "{:?}: the next step keeps its line", player.device);
     }

@@ -2,18 +2,16 @@
 //! window, so it is tested without drawing anything.
 //!
 //! - Wide (720 points and more wide, 540 and more high): top bar, a panel on
-//!   each side, the 3D view between them, the tool row and hint line at the
-//!   bottom.
+//!   each side, the 3D view between them down to the window's bottom.
 //! - Narrow, upright (a phone held upright): the 3D view fills the window,
-//!   the tool row sits at the bottom with the hint line above it, and the
-//!   side panels become one sheet pulled up from the bottom.
+//!   and the side panels become one sheet pulled up from the bottom.
 //! - Narrow, on its side (a phone held sideways, of any width): the same
 //!   sheet hangs from the top bar at the right edge and opens downward, so
 //!   the 3D view keeps the full height beside it. Closed, it is its row of
 //!   tabs, and the picture shows where its body would be.
 //!
-//! The hint line keeps its own row in every layout: beside the tools it
-//! would cut off the last tool in a phone held sideways.
+//! There is no bar at the bottom (D116): each screen puts its tools and its
+//! hint over the view or into its panels.
 //!
 //! A card that floats over the view, such as the result of a flight, is
 //! never cut. While one shows, the sheet pulled up from the bottom opens
@@ -34,7 +32,9 @@
 use egui::epaint::MarginF32;
 use egui::{Pos2, Rect, Vec2};
 
+use crate::screen::{PanelAreas, ScreenFrame};
 use crate::ui::theme::{self, Metrics};
+use crate::ui::widgets::Tab;
 
 /// Whether a window has room for a panel on each side of the view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +63,7 @@ pub enum Panels {
 /// Which way the sheet of the narrow layout opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pull {
-    /// It stands on the bottom bar and is pulled up.
+    /// It stands on the bottom of the window and is pulled up.
     Up,
     /// It hangs from the top bar and is pulled down.
     Down,
@@ -79,7 +79,7 @@ pub struct Sheet {
     /// Where the pointer pulls the sheet. With a mouse it is the strip. For
     /// a finger it is as high as a control (D18: 44 points): it reaches out
     /// of the sheet, over the edge the sheet is pulled by, and never into
-    /// the tabs, the body or the tool row.
+    /// the tabs or the body.
     pub grip_target: Rect,
     pub tabs: Rect,
     /// The content of the open tab. `None` while the sheet is closed.
@@ -110,13 +110,20 @@ pub struct Layout {
     /// gallery fills.
     pub content: Rect,
     /// The free part of the screen the camera frames its object in: no
-    /// panel, bar or safe-area inset covers it.
+    /// panel, bar or safe-area inset covers it. Without a sheet below it, it
+    /// reaches the bottom of the safe area (D116).
     pub view: Rect,
     pub panels: Panels,
-    /// The strip at the bottom that holds tool row and hint line.
-    pub bottom_bar: Rect,
-    pub tool_row: Rect,
-    pub hint: Rect,
+}
+
+/// How far the grip of an upright phone's sheet reaches up into the view
+/// of `frame` for a finger: what a screen puts at the bottom of the view
+/// keeps out of it, so a tap on its near edge does not pull the sheet. The
+/// sheet of a window on its side hangs beside the view.
+pub fn grip_reach<T: Tab>(metrics: Metrics, frame: &ScreenFrame<'_, T>) -> f32 {
+    let screen = frame.view.projection.screen;
+    let sheet_below = matches!(frame.areas.panels, PanelAreas::Sheet { .. }) && screen.width() <= screen.height();
+    if sheet_below && metrics.touch { (metrics.control_height - theme::SHEET_GRIP_STRIP).max(0.0) } else { 0.0 }
 }
 
 impl Layout {
@@ -162,25 +169,9 @@ impl Layout {
         let top = notice_bar.bottom();
         let content = Rect::from_min_max(Pos2::new(inner.left(), top), inner.max);
 
-        // Two lines of hint where a line is short and the window is high:
-        // on an upright phone. On its side a phone has long lines and
-        // little height.
         let on_its_side = screen.width() > screen.height();
-        let hint_height =
-            if form == Form::Narrow && !on_its_side { theme::HINT_HEIGHT_NARROW } else { theme::HINT_HEIGHT };
-        let bottom_height = bar + hint_height;
-        let bottom_bar = Rect::from_min_max(Pos2::new(screen.min.x, inner.bottom() - bottom_height), screen.max);
-        let bottom_content = Rect::from_min_max(
-            Pos2::new(inner.left() + theme::SPACE_3, bottom_bar.top()),
-            Pos2::new(inner.right() - theme::SPACE_3, inner.bottom()),
-        );
-        let hint_bottom = bottom_content.top() + hint_height + theme::SPACE_1;
-        let tool_row = Rect::from_min_max(Pos2::new(bottom_content.left(), hint_bottom), bottom_content.max)
-            .shrink2(Vec2::new(0.0, theme::SPACE_1));
-        let hint = Rect::from_min_max(
-            Pos2::new(bottom_content.left(), bottom_content.top() + theme::SPACE_1),
-            Pos2::new(bottom_content.right(), hint_bottom),
-        );
+        // No bar at the bottom (D116): what stands lowest ends here.
+        let bottom = inner.bottom();
 
         let slot_width = match slot_buttons {
             0 => 0.0,
@@ -225,27 +216,30 @@ impl Layout {
             Form::Wide => {
                 let free = inner.width() - theme::VIEW_MIN_WIDTH;
                 let width = (free / 2.0).clamp(theme::SIDE_PANEL_MIN_WIDTH, theme::SIDE_PANEL_WIDTH);
-                let bottom = bottom_bar.top() - gap;
                 let left = Rect::from_min_max(
                     Pos2::new(inner.left() + gap, top + gap),
-                    Pos2::new(inner.left() + gap + width, bottom),
+                    Pos2::new(inner.left() + gap + width, bottom - gap),
                 );
                 let right = Rect::from_min_max(
                     Pos2::new(inner.right() - gap - width, top + gap),
-                    Pos2::new(inner.right() - gap, bottom),
+                    Pos2::new(inner.right() - gap, bottom - gap),
                 );
-                let view = Rect::from_min_max(Pos2::new(left.right(), top), Pos2::new(right.left(), bottom_bar.top()));
+                let view = Rect::from_min_max(Pos2::new(left.right(), top), Pos2::new(right.left(), bottom));
                 (Panels::Sides { left, right }, view)
             }
             Form::Narrow => {
                 let closed = theme::SHEET_GRIP_STRIP + metrics.control_height;
-                let room = (bottom_bar.top() - top).max(closed);
-                // A sheet on its side leaves the view as it is; one pulled
-                // up leaves room for the cards above it, and at least a
-                // control's height of view, also under a notice of several
-                // lines: room for the grip's target and a look at the plane.
+                let room = (bottom - top).max(closed);
+                // How far a finger's target reaches beyond the grip strip.
+                let reach =
+                    if metrics.touch { (metrics.control_height - theme::SHEET_GRIP_STRIP).max(0.0) } else { 0.0 };
+                // A sheet on its side leaves the view as it is, and room
+                // below it for the reach of its grip; one pulled up leaves
+                // room for the cards above it, and at least a control's
+                // height of view, also under a notice of several lines: room
+                // for the grip's target and a look at the plane.
                 let open = if on_its_side {
-                    room
+                    room - reach
                 } else {
                     let view = card_height.max(metrics.control_height);
                     (screen.height() * theme::SHEET_OPEN_FRACTION).min(room).min(room - view)
@@ -259,13 +253,12 @@ impl Layout {
                     let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, height));
                     // The view never changes with the sheet, so the picture
                     // does not jump when the sheet opens.
-                    let view = Rect::from_min_max(Pos2::new(inner.left(), top), Pos2::new(left, bottom_bar.top()));
+                    let view = Rect::from_min_max(Pos2::new(inner.left(), top), Pos2::new(left, bottom));
                     (rect, view, Pull::Down)
                 } else {
-                    let rect = Rect::from_min_max(
-                        Pos2::new(screen.min.x, bottom_bar.top() - height),
-                        Pos2::new(screen.max.x, bottom_bar.top()),
-                    );
+                    // Its paper reaches the window's edge; its content
+                    // keeps inside the safe area.
+                    let rect = Rect::from_min_max(Pos2::new(screen.min.x, bottom - height), screen.max);
                     let view = Rect::from_min_max(Pos2::new(inner.left(), top), Pos2::new(inner.right(), rect.top()));
                     (rect, view, Pull::Up)
                 };
@@ -281,17 +274,16 @@ impl Layout {
                     Pos2::new(*content_x.start(), grip_top),
                     Pos2::new(*content_x.end(), grip_top + theme::SHEET_GRIP_STRIP),
                 );
-                let reach = if metrics.touch { (metrics.control_height - grip.height()).max(0.0) } else { 0.0 };
                 let grip_target = match pull {
                     Pull::Up => grip.with_min_y((grip.top() - reach).max(top)),
-                    Pull::Down => grip.with_max_y((grip.bottom() + reach).min(tool_row.top())),
+                    Pull::Down => grip.with_max_y((grip.bottom() + reach).min(bottom)),
                 };
                 let tabs = Rect::from_min_max(
                     Pos2::new(*content_x.start(), tabs_top),
                     Pos2::new(*content_x.end(), tabs_top + metrics.control_height),
                 );
                 let (body_top, body_bottom) = match pull {
-                    Pull::Up => (tabs.bottom() + theme::SPACE_1, rect.bottom()),
+                    Pull::Up => (tabs.bottom() + theme::SPACE_1, bottom),
                     Pull::Down => (tabs.bottom() + theme::SPACE_1, grip.top()),
                 };
                 let body = (sheet_open > 0.0 && body_bottom - body_top > theme::SPACE_2).then(|| {
@@ -304,23 +296,7 @@ impl Layout {
             }
         };
 
-        Layout {
-            form,
-            metrics,
-            screen,
-            top_bar,
-            steps,
-            menu,
-            slot,
-            notice_bar,
-            notice,
-            content,
-            view,
-            panels,
-            bottom_bar,
-            tool_row,
-            hint,
-        }
+        Layout { form, metrics, screen, top_bar, steps, menu, slot, notice_bar, notice, content, view, panels }
     }
 
     /// How wide the text and button of a notice may be in a window of
@@ -345,7 +321,7 @@ mod tests {
         sheet
     }
 
-    /// On the smallest upright phone the open sheet leaves a view 51 points
+    /// On the smallest upright phone the open sheet leaves a view 151 points
     /// high. With a card of 172 points the sheet opens only so far that the
     /// view keeps them; a card taller than the room leaves the sheet
     /// closed. A sheet on its side leaves the view as it is.
@@ -353,7 +329,7 @@ mod tests {
     fn a_sheet_pulled_up_leaves_the_view_as_high_as_its_cards() {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(320.0, 480.0));
         let with_card = |card: f32| Layout::new(screen, MarginF32::ZERO, Metrics::new(true), 1.0, 0, 0.0, card);
-        assert!(with_card(0.0).view.height() < 60.0, "{:?}", with_card(0.0).view);
+        assert!(with_card(0.0).view.height() < 160.0, "{:?}", with_card(0.0).view);
         let card = with_card(172.0);
         assert!((card.view.height() - 172.0).abs() < 0.01, "{:?}", card.view);
         assert!(sheet(&card).body.is_some(), "the sheet stays open");
@@ -381,7 +357,25 @@ mod tests {
             assert!(!left.intersects(layout.view) || left.right() <= layout.view.left(), "{width}x{height}");
             assert!(right.left() >= layout.view.right(), "{width}x{height}");
             assert!(layout.view.width() > 0.0 && layout.view.height() > 0.0, "{width}x{height}");
-            assert!(layout.top_bar.bottom() <= layout.view.top() && layout.view.bottom() <= layout.bottom_bar.top());
+            assert!(layout.top_bar.bottom() <= layout.view.top());
+        }
+    }
+
+    /// The owner did not want the bar at the bottom (D116): the view takes
+    /// its place, down to the window's bottom, in the wide layout and beside
+    /// a sheet on its side. A sheet pulled up stands on the window's bottom.
+    #[test]
+    fn no_bar_stands_at_the_bottom_and_the_view_reaches_the_windows_bottom() {
+        for (width, height, touch) in [(1280.0, 800.0, false), (720.0, 540.0, false), (844.0, 390.0, true)] {
+            let layout = layout(width, height, touch, 0.0);
+            assert_eq!(layout.view.bottom(), height, "{width}x{height}: {:?}", layout.view);
+        }
+        let Panels::Sides { left, .. } = layout(1280.0, 800.0, false, 0.0).panels else { panic!("wide") };
+        assert_eq!(left.bottom(), 800.0 - theme::SPACE_2, "the panels reach down as far");
+        for sheet_open in [0.0, 1.0] {
+            let phone = layout(390.0, 844.0, true, sheet_open);
+            assert_eq!(sheet(&phone).rect.bottom(), 844.0);
+            assert_eq!(phone.view.bottom(), sheet(&phone).rect.top(), "the view reaches the sheet");
         }
     }
 
@@ -394,7 +388,7 @@ mod tests {
         assert!(closed_sheet.body.is_none());
         let body = open_sheet.body.expect("an open sheet shows its body");
         assert!(body.height() > 300.0);
-        assert_eq!(open_sheet.rect.bottom(), closed_sheet.rect.bottom(), "the sheet stands on the bottom bar");
+        assert_eq!(open_sheet.rect.bottom(), closed_sheet.rect.bottom(), "the sheet stands on the window's bottom");
         assert!(open.view.height() < closed.view.height());
         assert!(open_sheet.rect.top() >= open.top_bar.bottom());
     }
@@ -402,7 +396,7 @@ mod tests {
     #[test]
     fn touch_layouts_give_controls_44_points() {
         let layout = layout(390.0, 844.0, true, 0.0);
-        assert!(layout.steps.height() >= 44.0 && layout.menu.height() >= 44.0 && layout.tool_row.height() >= 44.0);
+        assert!(layout.steps.height() >= 44.0 && layout.menu.height() >= 44.0);
     }
 
     #[test]
@@ -413,18 +407,10 @@ mod tests {
         assert_eq!(layout.screen, screen, "the layout speaks of the whole window");
         assert_eq!(layout.top_bar.top(), 0.0);
         assert!(layout.steps.top() >= 47.0);
-        assert_eq!(layout.bottom_bar.bottom(), 844.0);
-        assert!(layout.tool_row.bottom() <= 844.0 - 34.0);
+        let sheet = sheet(&layout);
+        assert_eq!(sheet.rect.bottom(), 844.0, "the sheet's paper reaches under the home bar");
+        assert!(sheet.tabs.bottom() <= 844.0 - 34.0);
         assert!(layout.content.top() >= layout.top_bar.bottom() && layout.content.bottom() <= 844.0 - 34.0);
-    }
-
-    #[test]
-    fn the_hint_has_its_own_row_and_two_lines_on_an_upright_phone() {
-        let sideways = layout(844.0, 390.0, true, 0.0);
-        assert!(sideways.hint.bottom() <= sideways.tool_row.top(), "the hint has its own row");
-        let phone = layout(390.0, 844.0, true, 0.0);
-        assert!(phone.hint.height() >= 2.0 * theme::TEXT_BODY + theme::SPACE_2, "two lines of hint on a phone");
-        assert!(phone.hint.bottom() <= phone.tool_row.top());
     }
 
     /// A phone held sideways has no room for two panels, whatever its
@@ -445,7 +431,7 @@ mod tests {
             assert!(body.height() >= 80.0 && body.width() >= 180.0, "{width}: {body:?}");
             assert!(closed_sheet.body.is_none());
             assert_eq!(closed_sheet.rect.top(), closed.top_bar.bottom(), "the sheet hangs from the top bar");
-            assert!(open_sheet.rect.bottom() <= open.bottom_bar.top());
+            assert!(open_sheet.rect.bottom() <= open.screen.bottom());
         }
     }
 
@@ -459,7 +445,7 @@ mod tests {
                 let target = sheet.grip_target;
                 assert!(target.height() >= 44.0, "{width}x{height} at {sheet_open}: {target:?}");
                 assert!(target.contains_rect(sheet.grip), "the target holds the strip");
-                let others = [Some(sheet.tabs), sheet.body, Some(layout.tool_row), Some(layout.top_bar)];
+                let others = [Some(sheet.tabs), sheet.body, Some(layout.top_bar)];
                 for other in others.into_iter().flatten() {
                     assert!(!target.intersects(other.shrink(0.5)), "{width}x{height} at {sheet_open}: {other:?}");
                 }
@@ -490,7 +476,7 @@ mod tests {
             assert_eq!((bar.top(), bar.left(), bar.right()), (with.top_bar.bottom(), 0.0, width));
             assert!(bar.contains_rect(with.notice) && with.notice.height() == 60.0, "{width}: {:?}", with.notice);
             assert_eq!(with.notice.width(), Layout::notice_width(screen, MarginF32::ZERO));
-            let mut places = vec![with.content, with.view, with.bottom_bar];
+            let mut places = vec![with.content, with.view];
             match with.panels {
                 Panels::Sides { left, right } => places.extend([left, right]),
                 Panels::Sheet(sheet) => places.extend([sheet.rect, sheet.grip_target]),

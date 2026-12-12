@@ -19,6 +19,7 @@ use crate::screen::{
 use crate::state::Step;
 use crate::ui::pen::Pen;
 use crate::ui::registry::TestId;
+use crate::ui::theme;
 use crate::ui::widgets::{self, Answer, GaugeShape, Icon, PlaneCard, Scale, Tab, Tone, Unit};
 use crate::view::{self, Bounds, Orbit};
 use paper_geom::Angle;
@@ -183,15 +184,17 @@ impl Probe {
                 self.undone += 1;
             }
         });
-        let replay = widgets::time_slider(ui, "probe-replay", frame.areas.tool_row, self.playing, &mut self.time, 5.1);
+        let height = widgets::metrics(ui).control_height;
+        let timeline = widgets::bottom_strip(ui, "probe-timeline", frame.view.rect, height);
+        let replay = widgets::time_slider(ui, "probe-replay", timeline, self.playing, &mut self.time, 5.1);
         if replay.toggled {
             self.playing = !self.playing;
         }
-        widgets::hint_line(ui, frame.areas.hint, "The probe's hint.", Tone::Guide);
 
         let mut request = None;
         if self.floating {
-            let view = frame.view.rect;
+            // Above the timeline, as the throw screen's cards stand (D116).
+            let view = frame.view.rect.with_max_y(timeline.top() - 2.0 * theme::SPACE_4);
             widgets::overlay(ui, "probe-result", view, Align2::CENTER_BOTTOM, |ui| {
                 let values = [("Distance", "12.4 m"), ("Time aloft", "3.1 s")];
                 widgets::result_card(ui, &values, "A long, steady glide.", Some("Try a flatter throw."));

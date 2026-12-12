@@ -204,11 +204,11 @@ fn a_double_click_does_what_one_click_does() {
         }
         ran.dedup();
         let everywhere = ["throw", "throw-skip", "throw-series", "throw-series-stop", "throw-repeat", "throw-again"];
-        for control in everywhere.into_iter().chain(["view", "replay", "replay-close"]) {
+        // The timeline floats over the view in every window (D116).
+        for control in everywhere.into_iter().chain(["view", "replay", "replay-close", "replay-time-play"]) {
             assert!(ran.contains(&control), "{window}: {control} was pressed: {ran:?}");
         }
         let wide = window.starts_with("desktop");
-        assert_eq!(ran.contains(&"replay-time-play"), wide, "{window}: the timeline beside the tools: {ran:?}");
         let short_card = !wide && window != "phone 390×844";
         assert_eq!(ran.contains(&"card-hide"), short_card, "{window}: {ran:?}");
         assert_eq!(ran.contains(&"card-show"), short_card, "{window}: {ran:?}");

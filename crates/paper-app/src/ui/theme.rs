@@ -112,11 +112,6 @@ pub const TITLE_WIDTH: f32 = 112.0;
 /// and the screen's own buttons like to have, so that a plane's name of
 /// about 20 characters shows whole. Below it the steps move to the left.
 pub const NAME_ROOM: f32 = 300.0;
-/// Height of the hint line.
-pub const HINT_HEIGHT: f32 = 24.0;
-/// Its height on an upright phone: room for two lines, because the window
-/// is too narrow there for most hints in one.
-pub const HINT_HEIGHT_NARROW: f32 = 40.0;
 /// The open sheet of the phone layout covers this fraction of the window.
 pub const SHEET_OPEN_FRACTION: f32 = 0.56;
 /// The grab bar on top of the sheet.
@@ -382,7 +377,7 @@ mod tests {
 
     #[test]
     fn spacing_sits_on_a_four_point_grid() {
-        let sizes = [SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_6, HINT_HEIGHT, GRID_CELL, SIDE_PANEL_WIDTH];
+        let sizes = [SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_6, GRID_CELL, SIDE_PANEL_WIDTH];
         let metrics = [Metrics::new(false), Metrics::new(true)];
         let all = sizes.into_iter().chain(metrics.iter().flat_map(|m| [m.control_height, m.button_padding]));
         for size in all {

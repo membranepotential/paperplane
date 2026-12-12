@@ -101,25 +101,24 @@ pub(super) fn doing(
     Some(said)
 }
 
-/// What the hint line says at rest, on a plane that folds: what the last
-/// edit took from the shape, where the walk through the steps stands, or
-/// what to do next.
-pub(super) fn at_rest(state: &FoldState, plane: &Plane, aimed: Option<Grip>, shown: usize, touch: bool) -> Said {
+/// What the hint says at rest, on a plane that folds, where it says more
+/// than the note of the tool: what the last edit took from the shape, where
+/// the walk through the steps stands, that the paper is turned over, or the
+/// measure of the point under the pointer. `None` where the note of the
+/// tool says what to do next (D116).
+pub(super) fn at_rest(state: &FoldState, plane: &Plane, aimed: Option<Grip>, shown: usize) -> Option<Said> {
     let total = plane.program().steps.len();
     let entries = &state.insight.entries;
     let last = shown.checked_sub(1).and_then(|step| entry_of(entries, step));
     let one_side = last.is_some_and(|at| entries[at].steps.end != shown);
-    match state.dropped {
+    let said = match state.dropped {
         // What the last edit took from the shape, until the next.
-        Some(dropped) => (text::dropped(dropped), Tone::Guide),
-        None if shown < total => (text::progress(last.map_or(0, |at| at + 1), entries.len(), one_side), Tone::Guide),
-        None if state.side == ViewFrom::Below => (text::TURNED_OVER.to_owned(), Tone::Guide),
-        None if total == 0 => (text::first_fold(state.tool, touch), Tone::Guide),
-        None => match measured(aimed) {
-            Some(measured) => (measured, Tone::Guide),
-            None => (text::tool_hint(state.tool, touch), Tone::Guide),
-        },
-    }
+        Some(dropped) => text::dropped(dropped),
+        None if shown < total => text::progress(last.map_or(0, |at| at + 1), entries.len(), one_side),
+        None if state.side == ViewFrom::Below => text::TURNED_OVER.to_owned(),
+        None => measured(aimed)?,
+    };
+    Some((said, Tone::Guide))
 }
 
 /// Why the plane does not fold, in the words of the step list: a file that

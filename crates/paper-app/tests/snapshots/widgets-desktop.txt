@@ -1,5 +1,5 @@
 window 1280x800 pixels
-control view at 280.0 48.0 720.0x680.0
+control view at 280.0 48.0 720.0x752.0
 control step-fold at 496.0 8.0 96.0x32.0
 control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0
@@ -13,10 +13,10 @@ control probe-speed-mark-2 at 208.9 581.0 1.0x16.0
 control probe-speed at 20.0 573.0 248.0x32.0
 control probe-card at 1012.0 365.8 224.0x251.0
 control probe-undo at 1236.0 8.0 32.0x32.0
-control probe-replay-play at 12.0 762.0 32.0x32.0
-control probe-replay at 52.0 762.0 1096.0x32.0
-control probe-again at 480.0 628.0 320.0x32.0
-control probe-gallery at 480.0 668.0 320.0x32.0
+control probe-replay-play at 308.0 744.0 32.0x32.0
+control probe-replay at 348.0 744.0 504.0x32.0
+control probe-again at 480.0 612.0 320.0x32.0
+control probe-gallery at 480.0 652.0 320.0x32.0
 control probe-flap-0 at 308.0 89.0 220.0x32.0
 control probe-flap-1 at 308.0 121.0 220.0x32.0
 text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
@@ -61,20 +61,19 @@ text "12.4 m" at 1020.0 570.8 size 13 B612 Bold colour #1f2a2eff
 text "Best distance" at 1020.0 586.8 size 11 Proportional colour #5e6a6bff
 text "3.1 s" at 1124.0 570.8 size 13 B612 Bold colour #1f2a2eff
 text "Time aloft" at 1124.0 586.8 size 11 Proportional colour #5e6a6bff
-text "2.4 s of 5.1 s" at 1149.7 770.0 size 13 Monospace colour #1f2a2eff
-text "The probe's hint." at 12.0 736.0 size 13 Proportional colour #1f2a2eff
-text "12.4 m" at 480.0 525.0 size 28 B612 Bold colour #1f2a2eff
-text "Distance" at 480.0 559.0 size 11 Proportional colour #5e6a6bff
-text "3.1 s" at 602.0 525.0 size 28 B612 Bold colour #1f2a2eff
-text "Time aloft" at 602.0 559.0 size 11 Proportional colour #5e6a6bff
-text "A long, steady glide." at 480.0 580.0 size 13 Proportional colour #1f2a2eff
-text "Try a flatter throw." at 480.0 604.0 size 13 Proportional colour #5e6a6bff
-text "Throw again" at 602.0 636.0 size 13 Proportional colour #edf1e7ff
-text "Other planes" at 600.2 676.0 size 13 Proportional colour #1f2a2eff
-text "Height" at 876.0 296.0 size 13 Proportional colour #5e6a6bff
-text "1.4 m" at 972.0 296.0 size 13 Monospace colour #1f2a2eff
-text "release" at 896.0 376.8 size 11 Proportional colour #5e6a6bff
-text "floor" at 896.0 474.8 size 11 Proportional colour #5e6a6bff
+text "2.4 s of 5.1 s" at 853.7 752.0 size 13 Monospace colour #1f2a2eff
+text "12.4 m" at 480.0 509.0 size 28 B612 Bold colour #1f2a2eff
+text "Distance" at 480.0 543.0 size 11 Proportional colour #5e6a6bff
+text "3.1 s" at 602.0 509.0 size 28 B612 Bold colour #1f2a2eff
+text "Time aloft" at 602.0 543.0 size 11 Proportional colour #5e6a6bff
+text "A long, steady glide." at 480.0 564.0 size 13 Proportional colour #1f2a2eff
+text "Try a flatter throw." at 480.0 588.0 size 13 Proportional colour #5e6a6bff
+text "Throw again" at 602.0 620.0 size 13 Proportional colour #edf1e7ff
+text "Other planes" at 600.2 660.0 size 13 Proportional colour #1f2a2eff
+text "Height" at 876.0 288.0 size 13 Proportional colour #5e6a6bff
+text "1.4 m" at 972.0 288.0 size 13 Monospace colour #1f2a2eff
+text "release" at 896.0 368.8 size 11 Proportional colour #5e6a6bff
+text "floor" at 896.0 466.8 size 11 Proportional colour #5e6a6bff
 text "Which flap" at 308.0 76.0 size 11 Proportional colour #5e6a6bff
 text "Top flap" at 340.0 97.0 size 13 Proportional colour #1f2a2eff
 text "Both flaps" at 340.0 129.0 size 13 Proportional colour #1f2a2eff

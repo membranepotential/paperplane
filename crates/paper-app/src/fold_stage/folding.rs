@@ -42,7 +42,6 @@ use super::align::{Aligning, Hand};
 use super::bench::{self, Bench};
 use super::carry::{self, Carry, Landings, Lands};
 use super::gesture::{Gesture, Grip, Reach};
-use super::hint;
 use super::panels::{Measured, Walk};
 use super::pattern_view::{self, PatternView};
 use super::pick::Ticks;
@@ -303,7 +302,7 @@ fn draw(
     let row = match state.pattern {
         PatternView::Large { .. } => {
             let command = pattern_view::show(ui, frame.view.rect, state, plane);
-            Row { command, hovered: None, detail: None, told: None, free: egui::Rect::NOTHING }
+            Row { command, hovered: None, detail: None, told: None, free: egui::Rect::NOTHING, note: None }
         }
         PatternView::InPanel => {
             tool_row(ui, frame, state, waiting.zip(proposal.as_ref()), &offered, &offered_moves, shown, keys)
@@ -368,9 +367,6 @@ fn draw(
         Some(Err(refusal)) => Some(reason(state, refusal, how, &offered_moves, lone)),
         _ => None,
     };
-    // The tools stand over the view (D88): the hint line has the bottom
-    // bar to itself.
-    let hint_place = hint_place(frame);
     // The list of moves with one line per entry puts the second line of
     // one here (D113).
     let doing = row
@@ -399,18 +395,22 @@ fn draw(
     // While its line is chosen again, the step's problem is what the player
     // is mending: the hint line says how, not the problem again.
     let mending = matches!(under_way, Some(Aligning::Choosing(choice)) if choice.again.is_some());
-    let line = hint::line(
+    // An open list covers the note under the top row: the hint, which then
+    // says the second line of an entry, stands at the bottom (D113, D116).
+    let note = row.note.filter(|_| !matches!(state.action, Action::Choosing(_)));
+    let in_hint = tools::hint(
+        ui,
+        frame.view.rect,
+        note,
         fold_problem(state, plane).filter(|_| !mending),
         doing,
-        || at_rest(state, plane, aimed, shown, metrics.touch),
-        |text| widgets::hint_fits(ui, hint_place, text),
+        || at_rest(state, plane, aimed, shown),
+        text::tool_action(state.tool, state.kind),
     );
-    widgets::hint_line(ui, hint_place, &line.text, line.tone);
     if let Some(Err(refusal)) = &proposal {
-        // The hint line says the reason. A card near its place says it too,
-        // on a phone only where the hint line is too short for it or the
-        // plane's own problem takes it.
-        let in_hint = line.doing_whole;
+        // The hint says the reason. A card near its place says it too, on
+        // a phone only where the hint is too short for it or the plane's
+        // own problem takes it.
         if !(large || narrow && in_hint) {
             reason_card(ui, frame.view, row.free, &table, reason.as_deref().unwrap_or_default(), refusal);
         }
@@ -476,8 +476,12 @@ fn draw(
     scene.paper = paper;
     let rows_height = if large { 0.0 } else { row.free.top() - frame.view.rect.top() };
     let orbit = Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM };
-    let camera =
-        CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)));
+    let camera = CameraRequest::Orbit(tools::framed_between(
+        orbit,
+        frame.view.rect,
+        rows_height,
+        crate::ui::layout::grip_reach(widgets::metrics(ui), frame),
+    ));
     (ScreenOutput { scene, camera, pointer, animating: false, request: None }, command)
 }
 
@@ -506,12 +510,6 @@ fn snaps_of(carrying: Option<&(Carry, Lands, Landings)>) -> Vec<DVec2> {
         Lands::Slid(_) => None,
     };
     landings.all.iter().map(|landing| landing.at).chain([lands.at()]).chain(through).collect()
-}
-
-/// Where the hint line stands: the whole bottom bar, the tool row's part
-/// of it too, which the free rows over the view leave empty (D88).
-pub fn hint_place(frame: &ScreenFrame<'_, FoldTab>) -> egui::Rect {
-    frame.areas.hint.union(frame.areas.tool_row)
 }
 
 /// Slow at both ends, as a hand folds.
