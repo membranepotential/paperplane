@@ -505,3 +505,55 @@ fn a_phone_turned_with_a_finger_down_folds_nothing() {
         nothing_held(&mut player, &format!("the touch taken away: {taken_away}"));
     }
 }
+
+/// The smallest sizes of D111 at which the list "What the line does" still
+/// scrolls, with the number of its names that show whole there. Under the
+/// two rows of tools, the view is lower than the title and five entries of
+/// one line each, which a finger needs 44 points high and a mouse 32: the
+/// rest is reached by the scroll, whose bar shows.
+const MOVES_SCROLL: [(Device, [f32; 2], usize); 8] = [
+    (Device::Finger, [828.0, 388.0], 2),
+    (Device::Finger, [788.0, 448.0], 3),
+    (Device::Finger, [596.0, 500.0], 4),
+    (Device::Finger, [468.0, 572.0], 4),
+    (Device::Mouse, [828.0, 300.0], 2),
+    (Device::Mouse, [788.0, 348.0], 3),
+    (Device::Mouse, [596.0, 388.0], 4),
+    (Device::Mouse, [476.0, 436.0], 4),
+];
+
+/// The list "What the line does" at every smallest size of D111, for a
+/// finger and for a mouse. Where its five names fit under its title, all
+/// five show whole without a scroll; where they do not ([`MOVES_SCROLL`]),
+/// as many as the height allows, and the rest scroll. Where the view is
+/// too low for the entries with their second lines, each is one line, and
+/// the hint line under the view says the second line of the move the line
+/// makes. No smallest size grows for it.
+#[test]
+fn the_moves_show_whole_where_they_fit() {
+    let note = crate::fold_stage::text::move_note(Move::Fold, Kind::Valley);
+    let mut wrong = Vec::new();
+    for (smallest, device) in [(FOR_A_FINGER, Device::Finger), (FOR_A_MOUSE, Device::Mouse)] {
+        for &size in smallest.sizes {
+            let mut player = boomerang_hinge(surveying(Origin::BlankSheet, size, device));
+            player.push("fold-move");
+            player.app.advance(0.0);
+            let whole_names = (0..Move::ALL.len()).filter(|at| whole(&player, &format!("move-choice-{at}"))).count();
+            let scrolls = !player.app.core().controls().scrolls().is_empty();
+            let expected = MOVES_SCROLL.iter().find(|(its, at, _)| *its == device && Vec2::from(*at) == size);
+            let (should_scroll, should_show) =
+                expected.map_or((false, Move::ALL.len()), |&(_, _, shown)| (true, shown));
+            if (scrolls, whole_names) != (should_scroll, should_show) {
+                wrong.push(format!("{device:?} {size:?}: {whole_names} names whole, scrolls {scrolls}"));
+            }
+            let view = player.view();
+            let in_list = player.app.texts().iter().any(|text| text.text == note && view.contains(text.pos));
+            let in_hint = player.app.texts().iter().any(|text| text.text == note && text.pos.y > view.bottom());
+            if in_list == in_hint {
+                wrong
+                    .push(format!("{device:?} {size:?}: the second line in the list {in_list}, in the hint {in_hint}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

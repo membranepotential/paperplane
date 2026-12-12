@@ -7,6 +7,7 @@ use crate::fold_stage::gesture::{Gesture, Grip};
 use crate::fold_stage::hint::Said;
 use crate::fold_stage::pick::{Anchor, Picks};
 use crate::fold_stage::propose::{self, Draft, Kind, Move, Offered, Pick, Proposal, Refusal, Why};
+use crate::fold_stage::reopen;
 use crate::fold_stage::steps::entry_of;
 use crate::fold_stage::{FoldState, text};
 use crate::plane::{Plane, Source, Start};
@@ -132,7 +133,7 @@ pub fn fold_problem(state: &FoldState, plane: &Plane) -> Option<String> {
             let entries = &state.insight.entries;
             let at = entry_of(entries, *step);
             let next = at.map_or(*step + 1, |at| entries[at].steps.end);
-            let opener = super::super::reopen::opener(plane, *step, next);
+            let opener = reopen::opener(plane, *step, next);
             Some(text::cannot_fold(at.map_or(*step, |at| at) + 1, error, opener))
         }
         Some(_) => shell_text::plane_problem(plane, |step| state.row_of_step(step)),
