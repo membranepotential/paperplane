@@ -330,11 +330,11 @@ fn draw(
     // The tools stand over the view (D88): the hint line has the bottom
     // bar to itself.
     let hint_place = hint_place(frame);
-    // The list of moves with one line per entry puts the second line of
-    // one here (D113).
-    let doing = row
-        .detail
-        .map(|detail| (detail.to_owned(), widgets::Tone::Guide))
+    // Why an off button that was pressed is off (row 115); the list of
+    // moves with one line per entry puts the second line of one here (D113).
+    let doing = tools::told(ui)
+        .or(row.detail.map(str::to_owned))
+        .map(|said| (said, widgets::Tone::Guide))
         .or_else(|| match under_way {
             Some(aligning) => aligning::doing(aligning, proposal.as_ref(), metrics.touch),
             None => None,

@@ -333,6 +333,11 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
     };
     let mut pressed = None;
     let mut opener = None;
+    // What an off button said when it was pressed goes with the next press.
+    if ui.input(|input| input.pointer.any_pressed()) {
+        ui.ctx().data_mut(|data| data.remove::<String>(told_id()));
+    }
+    let clicked_at = ui.input(|input| input.pointer.interact_pos().filter(|_| input.pointer.primary_clicked()));
     let mut draw_row = |ui: &mut Ui, row: &[Tool<'a>], placed: &[Rect], pressed_at: fn(usize) -> Pressed| {
         for (index, (tool, rect)) in row.iter().zip(placed).enumerate() {
             if !view.contains_rect(*rect) {
@@ -341,6 +346,9 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
             let tool = beside_the_list(tool);
             if button(ui, &tool, *rect) {
                 pressed = Some(pressed_at(index));
+            }
+            if tool.look == FreeLook::Off && clicked_at.is_some_and(|at| rect.contains(at)) {
+                ui.ctx().data_mut(|data| data.insert_temp(told_id(), tool.tip.to_owned()));
             }
             if rows.open == Some(tool.id.as_str()) && tool.look != FreeLook::Off {
                 opener = Some(*rect);
@@ -355,6 +363,17 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
         draw_row(ui, &rows.line, &line_placed, Pressed::Line);
     }
     Drawn { pressed, top: top_placed, line: line_placed, places, opener }
+}
+
+/// Why the off button the player pressed last is off: its tip, for the
+/// hint line, until the next press (weakness row 115). A finger does not
+/// rest on a button, so on a touch screen its tip never shows.
+pub fn told(ui: &Ui) -> Option<String> {
+    ui.ctx().data(|data| data.get_temp(told_id()))
+}
+
+fn told_id() -> egui::Id {
+    egui::Id::new("fold-off-button-told")
 }
 
 /// What the player did in a list that a button of the rows opened, in one

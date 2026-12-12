@@ -544,6 +544,7 @@ fn shaped(
         .or_else(|| shell_text::plane_problem(plane, |step| state.row_of_step(step)));
     let refused =
         state.refused.as_ref().map(|refusal| (text::shape_refusal(&refusal.error, row_of(state)), Tone::Problem));
+    let refused = tools::told(ui).map(|said| (said, Tone::Guide)).or(refused);
     let rest = || {
         let next = if state.insight.openings.is_empty() { text::NOTHING_OPENS } else { text::SHAPE_HINT };
         (next.to_owned(), Tone::Guide)
@@ -690,7 +691,8 @@ fn bending(
     if let (true, true, false, Some(Ok(offer))) = (commit, waits, list_open, &proposal) {
         command = Some(Command::Bend(offer.bends.clone()));
     }
-    let doing = match (&proposal, gesture) {
+    let told = tools::told(ui).map(|said| (said, Tone::Guide));
+    let doing = told.or(match (&proposal, gesture) {
         (Some(Err(refusal)), _) => {
             let lone = state.insight.lone_fold().map(row_of(state));
             Some((text::bend_refusal(&refusal.why, row_of(state), lone), Tone::Problem))
@@ -699,7 +701,7 @@ fn bending(
         (None, _) if beside => Some((text::bend_beside(metrics.touch), Tone::Problem)),
         (None, Gesture::Chosen(_) | Gesture::Dragging { .. }) => Some((text::BEND_SECOND.to_owned(), Tone::Guide)),
         (None, _) => None,
-    };
+    });
     let hint_place = folding::hint_place(frame);
     let line = hint::line(
         folding::fold_problem(state, plane),

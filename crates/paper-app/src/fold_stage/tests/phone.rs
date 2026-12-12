@@ -9,7 +9,7 @@ use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre, fold_th
 use super::{Device, Player, frame_shift, same_panels};
 use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::propose::{Draft, Pick};
-use crate::fold_stage::{Action, FoldTool, Kind};
+use crate::fold_stage::{Action, FoldTool, Kind, text};
 use crate::plane::Origin;
 use crate::ui::room::FOR_A_FINGER;
 use crate::ui::theme;
@@ -43,6 +43,29 @@ fn a_finger_folds_and_shapes_the_classic_dart_on_a_phone() {
     player.push("undo");
     player.push("undo");
     assert!(player.program().shape.bends.is_empty());
+}
+
+/// Weakness row 115: a finger does not rest on a button, so the tip of an
+/// off button never shows on a phone. A tap on one says its reason in the
+/// hint line instead, in the Fold and the Shape step, until the next press.
+#[test]
+fn a_tap_on_an_off_button_says_why_it_is_off() {
+    let mut player = Player::phone(Origin::Preset(Preset::ClassicDart));
+    assert!(!player.can_press("fold-move"), "\"Other folds\" waits for a line (D89)");
+    let off = |player: &Player, name: &str| player.app.control(name).expect("the button shows").rect.center();
+    player.click_at(off(&player, "fold-move"));
+    assert!(player.hint_line().iter().any(|line| line == text::MOVES_NEED_A_LINE), "{:?}", player.hint_line());
+    player.click_at(player.view().center());
+    assert!(!player.hint_line().iter().any(|line| line == text::MOVES_NEED_A_LINE), "the next press takes it away");
+
+    player.push("step-shape");
+    player.push("bend-add");
+    player.app.advance(0.5);
+    player.click_at(player.at(0.04, 0.0));
+    player.click_at(player.at(0.0, 0.015));
+    assert!(!player.can_press("fold-flaps"), "one choice of flaps: {:?}", player.hint_line());
+    player.click_at(off(&player, "fold-flaps"));
+    assert!(player.hint_line().iter().any(|line| line == text::ONE_FLAP), "{:?}", player.hint_line());
 }
 
 /// What a finger presses is at least 44 points high and wide.
