@@ -153,7 +153,7 @@ fn fold_top_row(player: &Player) -> &'static [&'static str] {
             "tool-point-to-point",
             "tool-edge-to-edge",
             "tool-two-points",
-            "tool-free",
+            "tool-advanced",
             "direction-valley",
             "direction-mountain",
             "direction-crease",

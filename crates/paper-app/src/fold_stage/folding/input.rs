@@ -15,7 +15,7 @@ pub struct Keys {
     pub walk: Option<Way>,
     pub cancel: bool,
     pub commit: bool,
-    /// A tool's key, 1 to 4 (row 96).
+    /// A tool's key, 1 to 5 (row 96, D112).
     pub tool: Option<FoldTool>,
     /// A kind's key: V, M or C.
     pub kind: Option<Kind>,
@@ -102,6 +102,7 @@ pub fn read_pointer(ui: &Ui, view: &ViewInput) -> PointerInput {
             held: pointer.interact_pos().filter(|_| one_pointer && on_view && pointer.primary_down()),
             released: pointer.primary_released(),
             cancelled: lost || !one_pointer,
+            clicked: pointer.interact_pos().filter(|_| one_pointer && clicked),
         }
     })
 }

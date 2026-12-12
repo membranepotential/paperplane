@@ -18,6 +18,7 @@ use crate::plane::{Origin, Plane};
 use crate::screen::WORK_SPOT;
 use crate::state::{App, FoldView, Stage};
 
+mod aligning;
 mod broken;
 mod dialogs;
 mod editing;
@@ -33,6 +34,7 @@ mod room;
 mod second_review;
 mod shaping;
 mod snapshots;
+mod squash;
 mod third_review;
 
 /// Events for the next frame of the runner. The runner has no action for a
@@ -261,12 +263,17 @@ impl Player {
     }
 
     /// Chooses a tool of the Fold step: in the tool row of a wide window,
-    /// in the list the row opens on a phone.
+    /// the advanced ones from the list of "Advanced" (D112); in the list
+    /// the row opens on a phone.
     fn tool(&mut self, tool: FoldTool) {
         if self.app.control("tool-menu").is_some() {
             self.push("tool-menu");
             let at = FoldTool::ALL.iter().position(|&this| this == tool).expect("every tool is listed");
             self.push(&format!("tool-choice-{at}"));
+        } else if tool.is_advanced() {
+            self.push("tool-advanced");
+            let at = FoldTool::ADVANCED.iter().position(|&this| this == tool).expect("every advanced tool is listed");
+            self.push(&format!("advanced-choice-{at}"));
         } else {
             let name = tool.test_id();
             self.push(name.as_str());

@@ -192,7 +192,8 @@ fn no_file_of_a_session_holds_the_home_folder_or_the_user_name_and_it_still_repl
     }
     let read = read::folder(&session).expect("reads");
     let (mut check, journal) = Check::new(read.last_load(), &read.last_load_gaps());
-    let mut replay = paper_app::journal::replay::Replay::recorded(read.feeds.clone(), journal).expect("replays");
+    let mut replay =
+        paper_app::journal::replay::Replay::recorded(read.feeds.clone(), journal, check.format()).expect("replays");
     while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
         check.after(&replay, &played);
         if let paper_app::journal::replay::Played::Frame { output, .. } = &mut played {

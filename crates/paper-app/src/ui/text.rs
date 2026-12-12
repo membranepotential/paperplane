@@ -6,7 +6,7 @@
 //! as constants and small functions (D18 "Words"), and reads shared text
 //! from here.
 
-use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError, WhyNoSpine};
+use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError, Unaligned, WhyNoSpine};
 
 use crate::graphics::Graphics;
 use crate::plane::{Changes, Origin, Source, Start};
@@ -311,9 +311,23 @@ pub fn fold_error(error: &FoldError) -> &'static str {
         FoldError::TooManyFacets { .. } => "The paper has too many folds for one more.",
         FoldError::PassesThrough { .. } => "The paper would pass through the marked fold. Choose another line.",
         FoldError::NoSpine { why, .. } => no_spine(*why),
-        // Lines from two alignments (D108) come from files only; the fold
-        // screen does not offer them yet.
-        FoldError::Unaligned(_) => "The alignments of this line give no fold here.",
+        // Lines from two alignments (D108, D112).
+        FoldError::Unaligned(why) => unaligned(*why),
+    }
+}
+
+/// Why the two alignments of a line give no fold (D112). The fold screen
+/// marks the points and lines of the pair; a line that no longer lands
+/// where it did can be chosen again from the step list.
+pub fn unaligned(why: Unaligned) -> &'static str {
+    match why {
+        Unaligned::Parallel => "These two lines are parallel, so no fold fits both. Choose another line.",
+        Unaligned::Dependent => {
+            "The marked points and lines lie on each other here, so they fix no line. Choose another."
+        }
+        Unaligned::NoLine => "No fold fits both picks. Choose another point or line.",
+        Unaligned::NoneNear { .. } => "This line no longer lands where it did. Choose it again, or delete it.",
+        Unaligned::TwoNear => "Two lines land where this one did. Choose one again, or delete it.",
     }
 }
 

@@ -5,7 +5,8 @@
 use egui::{Painter, Pos2, Rect, Ui};
 use paper_flight::{Balance, BalanceVerdict};
 use paper_fold::{
-    Asymmetry, Crease, CreaseKind, Direction, FoldFailure, MirrorLine, Paper, PlaneGeometry, SheetSize, ViewFrom,
+    Asymmetry, Crease, CreaseKind, Direction, FoldError, FoldFailure, MirrorLine, Paper, PlaneGeometry, SheetSize,
+    Unaligned, ViewFrom,
 };
 use paper_geom::{DVec2, DVec3, Line2};
 
@@ -82,8 +83,16 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) 
         if selected && fails.is_none() {
             command = edit_buttons(ui, entry, state.sight.turns, side).or(command);
         }
-        if let Some((_, error)) = fails {
+        if let Some((step, error)) = fails {
             widgets::verdict(ui, text::stale_step(error), Tone::Problem);
+            // An aligned line whose landing moved is chosen again (D112).
+            let again = matches!(error, FoldError::Unaligned(Unaligned::NoneNear { .. } | Unaligned::TwoNear));
+            if shown.is_some()
+                && again
+                && widgets::tool_button(ui, TestId::new("step-choose-again"), text::CHOOSE_AGAIN, false, true).clicked()
+            {
+                command = Some(Command::Again(step));
+            }
             if shown.is_some()
                 && widgets::tool_button(ui, TestId::new("step-delete-failed"), text::DELETE_FAILED, false, true)
                     .clicked()

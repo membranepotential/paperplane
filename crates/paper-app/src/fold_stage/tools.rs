@@ -47,6 +47,8 @@ const GROUP_GAP: f32 = theme::SPACE_3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Glyph {
     Tool(FoldTool),
+    /// The button of the advanced tools while a basic tool is in force.
+    Advanced,
     Kind(Kind),
     /// The list of moves: a tuck or a reverse fold (D56, D89).
     Move(Move),
@@ -213,6 +215,8 @@ pub struct Tool<'a> {
     /// It opens a list.
     pub opens: bool,
     pub tip: &'a str,
+    /// The key that presses it, shown in its corner with a mouse (D112).
+    pub key: Option<&'a str>,
     /// Buttons of one group stand closer together than groups.
     pub group: usize,
 }
@@ -408,6 +412,7 @@ pub fn button(ui: &mut Ui, tool: &Tool<'_>, rect: Rect) -> bool {
         tool.look,
         tool.opens,
         tool.tip,
+        tool.key.filter(|_| !widgets::metrics(ui).touch),
         &|painter, rect, colour| {
             paint(glyph, painter, rect, colour);
         },
@@ -429,7 +434,28 @@ pub fn tool_key(tool: FoldTool) -> Key {
         FoldTool::PointToPoint => Key::Num1,
         FoldTool::EdgeToEdge => Key::Num2,
         FoldTool::TwoPoints => Key::Num3,
-        FoldTool::Free => Key::Num4,
+        FoldTool::Align => Key::Num4,
+        FoldTool::Free => Key::Num5,
+    }
+}
+
+/// The name of the key of a tool, as its button shows it.
+pub const fn tool_key_name(tool: FoldTool) -> &'static str {
+    match tool {
+        FoldTool::PointToPoint => "1",
+        FoldTool::EdgeToEdge => "2",
+        FoldTool::TwoPoints => "3",
+        FoldTool::Align => "4",
+        FoldTool::Free => "5",
+    }
+}
+
+/// The name of the key of a kind of line, as its button shows it.
+pub const fn kind_key_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Valley => "V",
+        Kind::Mountain => "M",
+        Kind::Crease => "C",
     }
 }
 
@@ -443,6 +469,7 @@ pub fn kind_key(kind: Kind) -> Key {
 
 /// The key that opens the list of moves of the line that waits.
 pub const MOVES_KEY: Key = Key::T;
+pub const MOVES_KEY_NAME: &str = "T";
 
 /// Paints `glyph` into the square `rect` in `colour`, with the theme's line
 /// weight: simple shapes in one style for every tool.
@@ -491,6 +518,20 @@ pub fn paint(glyph: Glyph, painter: &Painter, rect: Rect, colour: Color32) {
             dot(at(0.3, 0.7));
             dot(at(0.7, 0.3));
         }
+        Glyph::Tool(FoldTool::Align) => {
+            // A point carried onto a line, the fold line dashed between.
+            line(&[at(0.85, 0.1), at(0.85, 0.9)]);
+            dot(at(0.15, 0.3));
+            line(&[at(0.2, 0.35), at(0.75, 0.7)]);
+            head(at(0.75, 0.7), at(0.2, 0.35));
+            dashed(at(0.45, 0.05), at(0.55, 0.95), 2.0, 2.0);
+        }
+        Glyph::Advanced => {
+            // More: three dots.
+            for x in [0.2, 0.5, 0.8] {
+                dot(at(x, 0.5));
+            }
+        }
         Glyph::Tool(FoldTool::Free) => {
             // A line drawn by hand, and the pen's end.
             line(&[at(0.1, 0.9), at(0.8, 0.2)]);
@@ -530,6 +571,13 @@ pub fn paint(glyph: Glyph, painter: &Painter, rect: Rect, colour: Color32) {
                 line(&[at(0.1, 0.65), at(0.9, 0.65)]);
                 line(&[at(0.95, 0.1), at(0.6, 0.1), at(0.6, 0.5), at(0.3, 0.5)]);
                 head(at(0.3, 0.5), at(0.6, 0.5));
+            }
+            // A flap opened and pressed flat: a triangle over a square.
+            Move::Squash => {
+                line(&[at(0.1, 0.9), at(0.9, 0.9), at(0.5, 0.2), at(0.1, 0.9)]);
+                line(&[at(0.5, 0.2), at(0.5, 0.9)]);
+                head(at(0.25, 0.55), at(0.05, 0.4));
+                head(at(0.75, 0.55), at(0.95, 0.4));
             }
             // The tip of a flap folded in two turned in or out.
             Move::Reverse(way) => {

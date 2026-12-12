@@ -92,6 +92,7 @@ pub fn show(ui: &mut Ui, view: Rect, state: &FoldState, plane: &Plane) -> Option
         id: TestId::new("pattern-close"),
         label: crate::ui::text::CLOSE,
         other_labels: &[],
+        key: None,
         glyph: Glyph::Cancel,
         look: FreeLook::Plain,
         opens: false,

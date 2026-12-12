@@ -1,10 +1,11 @@
 //! The free rows of the Fold step (D88): the tools, the kinds of line,
-//! "Tuck, reverse" and "Mirror" at the top of the view; under them a note
+//! "Other folds" and "Mirror" at the top of the view; under them a note
 //! that says what the tool does; under the note what to do with a line that
 //! waits. And the lists their buttons open, under them.
 
 use egui::{Rect, Ui};
 
+use crate::fold_stage::align::Aligning;
 use crate::fold_stage::move_list;
 use crate::fold_stage::propose::{Choice, Draft, FlapPick, Kind, Move, Offered, Pick, Proposal};
 use crate::fold_stage::tools::{self, Glyph, Pressed, Rows, Tool};
@@ -83,6 +84,7 @@ fn moves_button(
         id: TestId::new("fold-move"),
         label: text::MOVES_BUTTON,
         other_labels: &[],
+        key: Some(tools::MOVES_KEY_NAME),
         glyph: Glyph::Move(how),
         look,
         opens: true,
@@ -98,6 +100,7 @@ fn mirror_button(state: &FoldState, group: usize) -> (Tool<'static>, Does) {
         id: TestId::new("fold-mirror"),
         label: text::MIRROR,
         other_labels: &[],
+        key: None,
         glyph: Glyph::Mirror,
         look,
         opens: false,
@@ -118,11 +121,13 @@ fn top_row(
     let look = |on: bool| if on { FreeLook::Chosen } else { FreeLook::Plain };
     let mut row: Vec<(Tool<'static>, Option<Does>)> = match form {
         Form::Full => {
-            let tools = FoldTool::ALL.into_iter().map(|tool| {
+            let basic = FoldTool::ALL.into_iter().filter(|tool| !tool.is_advanced());
+            let tools = basic.map(|tool| {
                 let button = Tool {
                     id: tool.test_id(),
                     label: text::tool(tool),
                     other_labels: &[],
+                    key: Some(tools::tool_key_name(tool)),
                     glyph: Glyph::Tool(tool),
                     look: look(state.tool == tool),
                     opens: false,
@@ -131,11 +136,27 @@ fn top_row(
                 };
                 (button, Some(Does::Act(Act::Tool(tool))))
             });
+            // "Align" and "Free" behind one button, which shows the one in
+            // force (D112).
+            let advanced = Some(state.tool).filter(|tool| tool.is_advanced());
+            let more = Tool {
+                id: TestId::new("tool-advanced"),
+                label: advanced.map_or(text::ADVANCED, text::tool),
+                other_labels: &text::ADVANCED_LABELS,
+                key: advanced.map(tools::tool_key_name),
+                glyph: advanced.map_or(Glyph::Advanced, Glyph::Tool),
+                look: look(advanced.is_some() || matches!(open, Some(Menu::Advanced))),
+                opens: true,
+                tip: text::ADVANCED_TIP,
+                group: 0,
+            };
+            let tools = tools.chain(std::iter::once((more, Some(Does::Toggle(Menu::Advanced)))));
             let kinds = Kind::ALL.into_iter().map(|kind| {
                 let button = Tool {
                     id: kind_id(kind),
                     label: text::kind(kind),
                     other_labels: &[],
+                    key: Some(tools::kind_key_name(kind)),
                     glyph: Glyph::Kind(kind),
                     look: look(state.kind == kind),
                     opens: false,
@@ -153,6 +174,7 @@ fn top_row(
                 id: TestId::new("tool-menu"),
                 label: text::tool(state.tool),
                 other_labels: &text::TOOLS,
+                key: Some(tools::tool_key_name(state.tool)),
                 glyph: Glyph::Tool(state.tool),
                 look: look(matches!(open, Some(Menu::Tool))),
                 opens: true,
@@ -163,6 +185,7 @@ fn top_row(
                 id: TestId::new("kind-menu"),
                 label: text::kind(state.kind),
                 other_labels: &text::KINDS,
+                key: Some(tools::kind_key_name(state.kind)),
                 glyph: Glyph::Kind(state.kind),
                 look: look(matches!(open, Some(Menu::Kind(_)))),
                 opens: true,
@@ -200,7 +223,7 @@ fn line_row(
 ) -> Vec<(Tool<'static>, Option<Does>)> {
     let on = |on: bool, look: FreeLook| if on { look } else { FreeLook::Off };
     let proposal = waiting.map(|(_, proposal)| proposal);
-    let steps = proposal.and_then(|proposal| proposal.as_ref().ok()).map_or(1, |offer| offer.steps.len());
+    let both = proposal.and_then(|proposal| proposal.as_ref().ok()).is_some_and(|offer| offer.both_sides);
     let (commit_look, commit_tip) = match proposal {
         Some(Ok(_)) => (FreeLook::Chosen, text::COMMIT_TIP),
         Some(Err(_)) | None => (FreeLook::Off, text::NO_FOLD),
@@ -222,6 +245,7 @@ fn line_row(
         id: TestId::new(id),
         label,
         other_labels: &[],
+        key: None,
         glyph,
         look,
         opens,
@@ -233,7 +257,7 @@ fn line_row(
         (
             Tool {
                 other_labels: &text::COMMITS,
-                ..button("fold-commit", text::commit(state.kind, steps), Glyph::Commit, commit_look, commit_tip, false)
+                ..button("fold-commit", text::commit(state.kind, both), Glyph::Commit, commit_look, commit_tip, false)
             },
             Some(Does::Act(Act::Fold)),
         ),
@@ -242,7 +266,7 @@ fn line_row(
                 "fold-cancel",
                 text::CANCEL,
                 Glyph::Cancel,
-                on(line.is_some(), FreeLook::Plain),
+                on(line.is_some() || choosing_a_line(state), FreeLook::Plain),
                 text::CANCEL_TIP,
                 false,
             ),
@@ -271,6 +295,13 @@ fn line_row(
             Some(Does::Act(Act::Nearest)),
         ),
     ]
+}
+
+/// The lines of a pair of "Align" show for the player to take one (D112):
+/// the line's row shows, with "Cancel" alone on, where it will stay when a
+/// line is taken.
+fn choosing_a_line(state: &FoldState) -> bool {
+    matches!(state.action, Action::Aligning(Aligning::Choosing(_)))
 }
 
 /// The form of the top row in the view of `frame`: every tool if they fit.
@@ -311,7 +342,7 @@ pub(super) fn tool_row(
         note: text::tool_action(state.tool, state.kind),
         notes: &notes,
         line: below.iter().map(|(tool, _)| tool.clone()).collect(),
-        waits: waiting.is_some(),
+        waits: waiting.is_some() || choosing_a_line(state),
         open: open.map(|menu| menu.opener()),
         below: line.map_or(0.0, |line| room_below(ui, line.draft, frame.view.rect.width())),
     };
@@ -373,7 +404,7 @@ fn kind_id(kind: Kind) -> TestId {
 }
 
 /// The list a button of the rows opens, under it. Test names:
-/// `tool-choice-N`, `kind-choice-N`, `flap-choice-N`.
+/// `tool-choice-N`, `advanced-choice-N`, `kind-choice-N`, `flap-choice-N`.
 fn menu_list(
     ui: &mut Ui,
     within: Rect,
@@ -395,6 +426,12 @@ fn menu_list(
         Menu::Tool => {
             ("tool-choice", text::TOOL, text::TOOLS.to_vec(), FoldTool::ALL.iter().position(|&tool| tool == state.tool))
         }
+        Menu::Advanced => (
+            "advanced-choice",
+            text::ADVANCED_TITLE,
+            text::ADVANCED_TOOLS.to_vec(),
+            FoldTool::ADVANCED.iter().position(|&tool| tool == state.tool),
+        ),
         Menu::Kind(_) => {
             ("kind-choice", text::KIND, text::KINDS.to_vec(), Kind::ALL.iter().position(|&kind| kind == state.kind))
         }
@@ -408,6 +445,7 @@ fn menu_list(
     let choice = tools::list(ui, name, within, opener, title, &labels, selected);
     let command = match (choice.chosen, menu) {
         (Some(index), Menu::Tool) => FoldTool::ALL.get(index).map(|&tool| Command::Tool(tool)),
+        (Some(index), Menu::Advanced) => FoldTool::ADVANCED.get(index).map(|&tool| Command::Tool(tool)),
         (Some(index), Menu::Kind(_)) => Kind::ALL.get(index).map(|&kind| Command::Kind(kind)),
         (Some(index), Menu::Flaps(_)) => offered.get(index).map(|choice| Command::Flaps(choice.run)),
         (Some(_), Menu::Moves(_) | Menu::BendFlaps { .. }) => None,
@@ -418,7 +456,7 @@ fn menu_list(
             let run = choice.hovered.and_then(|index| offered.get(index)).map(|choice| choice.run);
             run.map(|run| line.pick.with_flaps(FlapPick::Run(run)))
         }
-        Menu::Tool | Menu::Kind(_) | Menu::Moves(_) | Menu::BendFlaps { .. } => None,
+        Menu::Tool | Menu::Advanced | Menu::Kind(_) | Menu::Moves(_) | Menu::BendFlaps { .. } => None,
     };
     (command, hovered)
 }

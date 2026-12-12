@@ -95,6 +95,9 @@ pub struct PointerInput {
     /// The drag ended without the player letting go: the pointer left the
     /// window, a second finger came down, or the window lost the keyboard.
     pub cancelled: bool,
+    /// The player clicked or tapped the view in this frame, here, on
+    /// nothing the pointer takes hold of: the press went to the camera.
+    pub clicked: Option<Pos2>,
 }
 
 /// What the pointer can reach: the things to take hold of, and how the
@@ -140,6 +143,14 @@ impl Reach<'_> {
                 let point =
                     landmark(near).or_else(|| measured(self.within * ON_EDGE)).or_else(|| landmark(self.within));
                 Grip::Point(point?)
+            }
+            // "Align" takes a landmark right under the pointer, else an
+            // edge or a crease, else a landmark farther away (D112). It
+            // takes no point at a measure: there a click means the edge.
+            FoldTool::Align => {
+                let landmark = |within: f32| self.picks.anchor_at(self.to_screen, pointer, within).map(Grip::Point);
+                let edge = || self.picks.edge_at(self.to_screen, pointer, self.within, None).map(Grip::Edge);
+                landmark(self.within * NEAR).or_else(edge).or_else(|| landmark(self.within))?
             }
             FoldTool::EdgeToEdge => {
                 let taken = match first {
@@ -372,7 +383,8 @@ mod tests {
         PointerInput { held: Some(at), ..PointerInput::default() }
     }
 
-    const LET_GO: PointerInput = PointerInput { pressed: None, held: None, released: true, cancelled: false };
+    const LET_GO: PointerInput =
+        PointerInput { pressed: None, held: None, released: true, cancelled: false, clicked: None };
     const TOP_LEFT: Pos2 = Pos2::new(2.0, 295.0);
     const TOP_MIDDLE: Pos2 = Pos2::new(104.0, 296.0);
     const NOWHERE: Pos2 = Pos2::new(60.0, 60.0);
@@ -411,7 +423,7 @@ mod tests {
         assert!(matches!(second, Gesture::Proposed { draft: Draft::Through { .. }, .. }), "{second:?}");
         assert_eq!(clicked.after(tool, &press(NOWHERE), &reach), Gesture::Idle, "a press beside lets go");
         // A finger that comes down and goes up within one frame is a click too.
-        let tap = PointerInput { pressed: Some(TOP_LEFT), held: None, released: true, cancelled: false };
+        let tap = PointerInput { pressed: Some(TOP_LEFT), held: None, released: true, cancelled: false, clicked: None };
         assert_eq!(Gesture::Idle.after(tool, &tap, &reach), clicked);
     }
 

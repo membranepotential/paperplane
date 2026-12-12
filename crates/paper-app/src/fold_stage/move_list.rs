@@ -1,13 +1,13 @@
-//! The list of what a fold line does (D56): a plain fold, a tuck, an inside
-//! or an outside reverse fold. Each entry says in a few words what the move
-//! does, or, greyed out, why the line cannot make it: the engine was asked
-//! ([`super::propose::moves`]). The list opens from "Tuck, reverse" in the
-//! top row (D89) and stands under it.
+//! The list of what a fold line does (D56, D113): a plain fold, a tuck, an
+//! inside or an outside reverse fold, a squash. Each entry says in a few
+//! words what the move does, or, greyed out, why the line cannot make it:
+//! the engine was asked ([`super::propose::moves`]). The list opens from
+//! "Other folds" in the top row (D89) and stands under it.
 
 use egui::accesskit::Role;
 use egui::{Align2, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Ui, Vec2, WidgetInfo};
 
-use super::propose::{FlapPick, Offered, Pick};
+use super::propose::{Offered, Pick};
 use super::{Command, FoldState, Waiting, text, tools};
 use crate::ui::registry::{self, TestId};
 use crate::ui::{text as shell_text, theme, widgets};
@@ -37,12 +37,18 @@ pub fn show(ui: &mut Ui, within: Rect, state: &FoldState, line: Waiting, opener:
             widgets::note(ui, text::MOVES_TITLE);
             // A view lower than the list, as on a phone on its side, scrolls
             // the moves under the title. The overlay keeps `SPACE_4` free
-            // in its frame, the card `SPACE_3` around its content.
+            // in its frame, the card `SPACE_3` around its content. Its bar
+            // stands beside the entries whenever they scroll: a floating
+            // bar shows only under a pointer, and a finger has none.
             let control = widgets::metrics(ui).control_height;
             let room = frame.height() - 2.0 * (theme::SPACE_4 + theme::SPACE_3) - ui.min_rect().height();
+            ui.spacing_mut().scroll =
+                egui::style::ScrollStyle { bar_width: theme::SCROLL_BAR_GUTTER, ..egui::style::ScrollStyle::solid() };
             let entries = egui::ScrollArea::vertical().id_salt("fold-moves").max_height(room.max(control));
             let shown = entries.show(ui, |ui| moves_of(ui, state, line, moves));
-            registry::record_scroll(ui.ctx(), shown.inner_rect);
+            if shown.content_size.y > shown.inner_rect.height() + 0.5 {
+                registry::record_scroll(ui.ctx(), shown.inner_rect);
+            }
             (shown.inner, ui.min_rect().expand(theme::SPACE_3))
         });
     let beside = tools::let_go_beside(ui, list, opener);
@@ -62,7 +68,7 @@ fn moves_of(ui: &mut Ui, state: &FoldState, line: Waiting, moves: &[Offered]) ->
             Ok(()) => entry(ui, id, name, text::move_note(*how, state.kind), line.pick.how == *how, true),
             Err(not) => entry(ui, id, name, text::not_here(not, *how, state.kind), false, false),
         };
-        let pick = Pick { how: *how, flaps: FlapPick::Suggested };
+        let pick = Pick::of(*how);
         if response.clicked() {
             picked.command = Some(Command::Move(*how));
         }

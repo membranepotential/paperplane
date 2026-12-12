@@ -1,13 +1,14 @@
 //! Text of the fold screen (D18 "Words").
 
-use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ReverseWay, ShapeError, ViewFrom, WhyNoSpine};
+use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ReverseWay, ShapeError, Unaligned, ViewFrom, WhyNoSpine};
 
+use super::align::{Mover, Said};
 use super::propose::{FlapRun, Kind, Move, NotHere, Why};
 use super::settle::Dropped;
 use super::shaping::BendWhy;
 use super::steps::{Held, Made, Role, Seen, What};
 use super::{FoldTab, FoldTool};
-use crate::ui::text::{fold_error, no_spine, shape_error};
+use crate::ui::text::{fold_error, no_spine, shape_error, unaligned};
 
 pub const CREASE_PATTERN: &str = "Crease pattern";
 pub const STEPS: &str = "Steps";
@@ -76,11 +77,12 @@ pub const NEAREST_SHORT: &str = "Use grey line";
 pub const OTHER_SIDE_TIP: &str = "The paper on the other side of the line moves.";
 /// The button of the list "What the line does" (D56, D89): named after the
 /// two moves a player looks for, not after the move the line makes.
-pub const MOVES_BUTTON: &str = "Tuck, reverse";
+pub const MOVES_BUTTON: &str = "Other folds";
 /// Why the button of the moves is off.
 pub const MOVES_NEED_A_LINE: &str = "Choose a fold line first. This then makes it a tuck, which slides the flap \
-     under the layers above it, or a reverse fold, which turns the tip of a flap folded in two inside out.";
-pub const MOVES_NEED_A_FOLD: &str = "A crease makes no tuck or reverse fold. Choose Valley or Mountain.";
+     under the layers above it, a reverse fold, which turns the tip of a flap folded in two inside out, or a \
+     squash, which opens a flap and presses it flat.";
+pub const MOVES_NEED_A_FOLD: &str = "A crease makes no tuck, reverse fold or squash. Choose Valley or Mountain.";
 pub const FLAPS: &str = "Flaps";
 /// Why "Flaps" is off.
 pub const ONE_FLAP: &str = "Only one flap lies on this side of the line.";
@@ -90,7 +92,7 @@ pub const NO_FOLD: &str = "This line does not fold: the hint line says why.";
 pub const CREASE_NO_SIDE: &str = "A crease moves no paper, so it has no side that moves.";
 /// The tips of the buttons of the narrow row that open the tools and the
 /// kinds of line.
-pub const TOOL_MENU_TIP: &str = "How you choose the fold line. Keys: 1 to 4.";
+pub const TOOL_MENU_TIP: &str = "How you choose the fold line. Keys: 1 to 5.";
 pub const KIND_MENU_TIP: &str = "What the line makes: a valley fold, a mountain fold or a crease. Keys: V, M, C.";
 pub const BEND_TIP: &str = "Bends the corner shown. Key: Enter.";
 /// Why "Bend" and "Other side" are off before a bend line is chosen.
@@ -111,8 +113,8 @@ pub const MOVES_TITLE: &str = "What the line does";
 /// After the hint of a tuck or reverse fold that waits: the preview cannot
 /// show paper under paper, so it draws the outline of that part dashed.
 pub const DASHED_UNDER: &str = "Dashed: under other paper.";
-pub const MOVES_TIP: &str = "Lay the flap on top, tuck it under the layers above it, or turn its tip inside out \
-     (a reverse fold). Key: T.";
+pub const MOVES_TIP: &str = "Lay the flap on top, tuck it under the layers above it, turn its tip inside out \
+     (a reverse fold), or open it and press it flat (a squash). Key: T.";
 /// Under a tuck or a reverse fold of the step list that the engine does
 /// not fold the other way.
 pub const TURN_REFUSED: &str = "Made the other way, this step does not fold.";
@@ -250,6 +252,7 @@ pub fn move_name(how: Move) -> &'static str {
         Move::Tuck => "Tuck",
         Move::Reverse(ReverseWay::Inside) => "Inside reverse fold",
         Move::Reverse(ReverseWay::Outside) => "Outside reverse fold",
+        Move::Squash => "Squash",
     }
 }
 
@@ -263,6 +266,7 @@ pub fn move_note(how: Move, kind: Kind) -> &'static str {
         (Move::Tuck, _) => "The flap slides under the layers above it, as into a pocket.",
         (Move::Reverse(ReverseWay::Inside), _) => "The tip of a flap folded in two turns in, between its layers.",
         (Move::Reverse(ReverseWay::Outside), _) => "The tip of a flap folded in two turns out, around its layers.",
+        (Move::Squash, _) => "The flap opens and is pressed flat on this line.",
     }
 }
 
@@ -289,6 +293,7 @@ pub fn not_here(not: &NotHere, how: Move, kind: Kind) -> &'static str {
         (NotHere::Refused(Why::Fold(FoldError::Blocked { .. })), _) => "Other paper is in the way.",
         (NotHere::Refused(Why::Fold(_)), _) => "Not along this line.",
         (NotHere::Refused(Why::Partner(_) | Why::NoPartner(_)), _) => "Its mirror image does not fold.",
+        (NotHere::Refused(Why::JoinedFlaps), _) => "Other paper is joined to the flap here.",
     }
 }
 
@@ -296,9 +301,12 @@ pub fn not_here(not: &NotHere, how: Move, kind: Kind) -> &'static str {
 /// flap through paper, and a tip that does not open at one spine (D110).
 fn move_refused(error: &FoldError, how: Move) -> &'static str {
     match (error, how) {
+        // The fold screen marks the spines, and the player chooses (D113).
+        (FoldError::NoSpine { why: WhyNoSpine::Several, .. }, _) => SEVERAL_SPINES,
         (FoldError::NoSpine { why, .. }, _) => no_spine(*why),
         (_, Move::Tuck) => "To slide under the layers above, the flap would pass through the marked paper.",
         (_, Move::Reverse(_)) => "The tip would pass through the marked paper.",
+        (_, Move::Squash) => "The opened flap would pass through the marked paper.",
         (_, Move::Fold) => fold_error(error),
     }
 }
@@ -311,6 +319,7 @@ pub fn instead(works: Move, button: &str) -> String {
         Move::Tuck => "A tuck",
         Move::Reverse(ReverseWay::Inside) => "An inside reverse fold",
         Move::Reverse(ReverseWay::Outside) => "An outside reverse fold",
+        Move::Squash => "A squash",
     };
     format!("{name} works here: press “{button}” and choose it.")
 }
@@ -352,13 +361,14 @@ pub const fn tool(tool: FoldTool) -> &'static str {
         FoldTool::PointToPoint => "Point to point",
         FoldTool::EdgeToEdge => "Edge to edge",
         FoldTool::TwoPoints => "Two points",
+        FoldTool::Align => "Align",
         FoldTool::Free => "Free",
     }
 }
 
 /// The name of every tool, in the order of `FoldTool::ALL`.
-pub const TOOLS: [&str; 4] = {
-    let mut names = [""; 4];
+pub const TOOLS: [&str; 5] = {
+    let mut names = [""; 5];
     let mut at = 0;
     while at < FoldTool::ALL.len() {
         names[at] = tool(FoldTool::ALL[at]);
@@ -402,11 +412,26 @@ pub fn tool_tip(tool: FoldTool) -> &'static str {
         }
         FoldTool::EdgeToEdge => "The fold lays one edge onto another edge or crease. Key: 2.",
         FoldTool::TwoPoints => "The fold runs through two points. Key: 3.",
+        FoldTool::Align => {
+            "Two picks fix the fold. Click a point: the fold passes through it. Click a line: the fold crosses it square. Drag a point onto a line, or a line onto a point: what you drag moves onto the other. Key: 4."
+        }
         FoldTool::Free => {
-            "The fold runs along a line you draw. It snaps to points, and to square with an edge. Hold Alt for a free hand. Key: 4."
+            "The fold runs along a line you draw. It snaps to points, and to square with an edge. Hold Alt for a free hand. Key: 5."
         }
     }
 }
+
+/// The button of the advanced tools (D112), while a basic tool is in force.
+pub const ADVANCED: &str = "Advanced";
+/// Every label of the button of the advanced tools: it is as wide as the
+/// widest (D88).
+pub const ADVANCED_LABELS: [&str; 3] = [ADVANCED, tool(FoldTool::Align), tool(FoldTool::Free)];
+pub const ADVANCED_TIP: &str = "Two more ways to choose the fold line: Align, by points and lines it meets, and \
+     Free, drawn by hand. Keys: 4, 5.";
+/// The title of the list of the advanced tools.
+pub const ADVANCED_TITLE: &str = "More ways to choose the line";
+/// The names of the advanced tools, in the order of `FoldTool::ADVANCED`.
+pub const ADVANCED_TOOLS: [&str; 2] = [tool(FoldTool::ADVANCED[0]), tool(FoldTool::ADVANCED[1])];
 
 /// What the active tool does with the kind of line chosen, in the words of
 /// the action: the line under the tools (row 95). Short: an upright phone
@@ -427,6 +452,9 @@ pub fn tool_action(tool: FoldTool, kind: Kind) -> &'static str {
         (FoldTool::TwoPoints, true) => "Pick two points: the crease runs through both.",
         (FoldTool::Free, false) => "Draw a line across the paper: the fold runs along it.",
         (FoldTool::Free, true) => "Draw a line across the paper: the crease runs along it.",
+        (FoldTool::Align, _) => {
+            "Pick twice: a point the fold passes through, a line it crosses square, or drag a point onto a line."
+        }
     }
 }
 
@@ -445,6 +473,7 @@ pub fn tool_hint(tool: FoldTool, touch: bool) -> String {
         FoldTool::EdgeToEdge => "Drag an edge onto another edge or crease.".to_owned(),
         FoldTool::TwoPoints => format!("{press} two points. The fold runs through both."),
         FoldTool::Free => "Drag a line across the paper.".to_owned(),
+        FoldTool::Align => format!("{press} a point or a line, or drag a point onto a line."),
     }
 }
 
@@ -455,6 +484,9 @@ pub fn first_fold(tool: FoldTool, touch: bool) -> String {
         FoldTool::EdgeToEdge => "A blank sheet. Drag an edge onto another edge.".to_owned(),
         FoldTool::TwoPoints => format!("A blank sheet. {} two points to fold through both.", press(touch)),
         FoldTool::Free => "A blank sheet. Drag a line across it.".to_owned(),
+        FoldTool::Align => {
+            format!("A blank sheet. {} a point or an edge, or drag a corner onto an edge.", press(touch))
+        }
     }
 }
 
@@ -464,8 +496,67 @@ pub fn drag_on(tool: FoldTool) -> &'static str {
         FoldTool::PointToPoint | FoldTool::TwoPoints => "Drag onto a second point.",
         FoldTool::EdgeToEdge => "Drag onto a second edge or crease.",
         FoldTool::Free => "Drag on to draw the line.",
+        FoldTool::Align => ALIGN_DRAG,
     }
 }
+
+/// The hint line while "Align" drags a point or a line (D112).
+pub const ALIGN_DRAG: &str = "Let go on a line to lay the point onto it, or on a point to lay the line onto it.";
+
+/// What the first action of "Align" fixed, and what may follow: only the
+/// actions that make a pair with it (D112).
+pub fn align_half(first: &Said, touch: bool) -> String {
+    let press = press(touch).to_lowercase();
+    match first {
+        Said::Through(_) => {
+            format!(
+                "The fold goes through this point. One more: {press} an edge or a crease, or drag a point onto one."
+            )
+        }
+        Said::Square(_) => {
+            format!("The fold crosses this line square. One more: {press} a point, or drag a point onto another line.")
+        }
+        Said::Onto { moves: Mover::Point, .. } => {
+            format!(
+                "This point lands on this line. One more: {press} a point or a line, or drag another point onto a line."
+            )
+        }
+        Said::Onto { moves: Mover::Line, .. } => {
+            format!(
+                "This line passes through this point. One more: {press} a point or a line, or drag another point onto a line."
+            )
+        }
+    }
+}
+
+/// While the lines of a pair wait for the player to take one (D112).
+pub fn align_choose(lines: usize, touch: bool) -> String {
+    if touch {
+        format!("{lines} lines fit both picks. Tap one to make it bold, then tap it again to take it.")
+    } else {
+        format!("{lines} lines fit both picks. Click the one you want, or press 4 for the next and Enter.")
+    }
+}
+
+/// While an aligned line that no longer lands where it did is chosen again.
+pub fn align_again(lines: usize, touch: bool) -> String {
+    match (lines, touch) {
+        (1, _) => format!("{} the line to take it for this step.", press(touch)),
+        (_, true) => format!("{lines} lines fit: tap one to make it bold, then tap it again to take it for this step."),
+        (_, false) => format!("{lines} lines fit: click the one you want for this step, or press 4 and Enter."),
+    }
+}
+
+/// Why the engine finds no line for two actions of "Align" (D112).
+pub fn align_refused(why: &FoldError) -> &'static str {
+    match why {
+        FoldError::Unaligned(why) => unaligned(*why),
+        _ => unaligned(Unaligned::NoLine),
+    }
+}
+
+/// The button that chooses an aligned line again.
+pub const CHOOSE_AGAIN: &str = "Choose the line again";
 
 /// The hint line once the first thing is chosen by a click.
 pub fn second(tool: FoldTool, touch: bool) -> String {
@@ -477,16 +568,18 @@ pub fn second(tool: FoldTool, touch: bool) -> String {
         }
         FoldTool::TwoPoints => format!("Now {} the second point.", press.to_lowercase()),
         FoldTool::Free => format!("Now {} where the line ends.", press.to_lowercase()),
+        FoldTool::Align => ALIGN_DRAG.to_owned(),
     }
 }
 
-/// The button that makes the line shown: `steps` is 2 for a mirrored pair.
-pub const fn commit(kind: Kind, steps: usize) -> &'static str {
-    match (kind, steps) {
-        (Kind::Crease, 1) => "Crease",
-        (Kind::Crease, _) => "Crease both sides",
-        (_, 1) => "Fold",
-        (_, _) => "Fold both sides",
+/// The button that makes the line shown: `both` for a fold with its
+/// mirror image.
+pub const fn commit(kind: Kind, both: bool) -> &'static str {
+    match (kind, both) {
+        (Kind::Crease, false) => "Crease",
+        (Kind::Crease, true) => "Crease both sides",
+        (_, false) => "Fold",
+        (_, true) => "Fold both sides",
     }
 }
 
@@ -496,17 +589,17 @@ pub const COMMITS: [&str; 6] = {
     let mut labels = [""; 6];
     let mut at = 0;
     while at < Kind::ALL.len() {
-        labels[2 * at] = commit(Kind::ALL[at], 1);
-        labels[2 * at + 1] = commit(Kind::ALL[at], 2);
+        labels[2 * at] = commit(Kind::ALL[at], false);
+        labels[2 * at + 1] = commit(Kind::ALL[at], true);
         at += 1;
     }
     labels
 };
 
-/// The hint line while a line waits for its button. Short: a phone shows
-/// some fifty letters of it.
-pub fn waiting(kind: Kind, how: Move, steps: usize) -> &'static str {
-    let one = steps == 1;
+/// The hint line while a line waits for its button, `both` with its mirror
+/// image. Short: a phone shows some fifty letters of it.
+pub fn waiting(kind: Kind, how: Move, both: bool) -> &'static str {
+    let one = !both;
     match (kind, how) {
         (Kind::Crease, _) if one => "A guide line. Not creased yet.",
         (Kind::Crease, _) => "A guide line on both sides. Not creased yet.",
@@ -522,6 +615,8 @@ pub fn waiting(kind: Kind, how: Move, steps: usize) -> &'static str {
         (_, Move::Reverse(ReverseWay::Outside)) if one => "An outside reverse fold. Not folded yet.",
         (_, Move::Reverse(ReverseWay::Inside)) => "Inside reverse folds, both sides. Not folded yet.",
         (_, Move::Reverse(ReverseWay::Outside)) => "Outside reverse folds, both sides. Not folded yet.",
+        (_, Move::Squash) if one => "A squash. Not folded yet.",
+        (_, Move::Squash) => "Squashes on both sides. Not folded yet.",
     }
 }
 
@@ -636,12 +731,29 @@ pub fn refusal(
     match why {
         Why::Fold(error) if nearest => format!("{} The grey line works.", refused(error)),
         Why::Fold(error) => refused(error),
+        // An aligned line's mirror image is built on points that the fold
+        // itself moves (D112).
+        Why::Partner(FoldError::Unaligned(_)) => {
+            format!(
+                "The mirror image of this line finds no fold: this fold moves the paper it is built on. {WITHOUT_MIRROR}"
+            )
+        }
         Why::Partner(error) => {
             format!("The mirror image of this fold is refused. {} {WITHOUT_MIRROR}", fold_error(error))
         }
         Why::NoPartner(none) => no_partner(none, lone),
+        Why::JoinedFlaps => JOINED_FLAPS.to_owned(),
     }
 }
+
+/// A squash whose flap cannot be opened alone.
+const JOINED_FLAPS: &str =
+    "Other paper is joined to this flap, so it does not open alone. Choose other flaps or another line.";
+
+/// A reverse fold or a squash whose tip opens at several spines: the screen
+/// marks them, and the player chooses one (D113).
+pub const SEVERAL_SPINES: &str = "This tip can open at more than one of its folds. The yellow dots mark them; a number says how many share a dot. \
+     Choose one, then Fold.";
 
 fn no_partner(none: &NoPartner, lone: Option<usize>) -> String {
     match (none, lone) {

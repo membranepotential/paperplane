@@ -10,10 +10,10 @@ control tab-pattern at 134.0 700.0 122.0x44.0
 control tab-balance at 256.0 700.0 122.0x44.0
 control undo at 234.0 8.0 44.0x44.0 disabled
 control redo at 282.0 8.0 44.0x44.0 disabled
-control tool-menu at 25.5 68.0 102.0x57.0 disabled
-control kind-menu at 131.5 68.0 78.0x57.0 disabled
-control fold-move at 213.5 68.0 98.0x57.0
-control fold-mirror at 315.5 68.0 49.0x57.0 disabled
+control tool-menu at 30.5 68.0 102.0x57.0 disabled
+control kind-menu at 136.5 68.0 78.0x57.0 disabled
+control fold-move at 218.5 68.0 88.0x57.0
+control fold-mirror at 310.5 68.0 49.0x57.0 disabled
 control fold-commit at 45.5 172.6 109.0x57.0 disabled
 control fold-cancel at 158.5 172.6 51.0x57.0 disabled
 control fold-flip at 213.5 172.6 71.0x57.0 disabled
@@ -23,16 +23,17 @@ control move-choice-0 at 158.0 157.0 220.0x51.0
 control move-choice-1 at 158.0 208.0 220.0x51.0
 control move-choice-2 at 158.0 259.0 220.0x51.0
 control move-choice-3 at 158.0 310.0 220.0x51.0 disabled
+control move-choice-4 at 158.0 361.0 220.0x51.0
 text "1  Fold" at 25.6 22.0 size 13 B612 Bold colour #edf1e7ff
 text "2  Shape" at 91.9 22.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 162.4 22.0 size 13 Proportional colour #1f2a2eff
 text "Steps" at 56.4 714.0 size 13 B612 Bold colour #1f2a2eff
 text "Pattern" at 173.1 714.0 size 13 Proportional colour #5e6a6bff
 text "Balance" at 293.0 714.0 size 13 Proportional colour #5e6a6bff
-text "Two points" at 41.9 108.0 size 11 Proportional colour #5e6a6bff
-text "Valley" at 148.7 108.0 size 11 Proportional colour #5e6a6bff
-text "Tuck, reverse" at 221.8 108.0 size 11 Proportional colour #edf1e7ff
-text "Mirror" at 323.5 108.0 size 11 Proportional colour #5e6a6bff
+text "Two points" at 46.9 108.0 size 11 Proportional colour #5e6a6bff
+text "Valley" at 153.7 108.0 size 11 Proportional colour #5e6a6bff
+text "Other folds" at 226.5 108.0 size 11 Proportional colour #edf1e7ff
+text "Mirror" at 318.5 108.0 size 11 Proportional colour #5e6a6bff
 text "Pick two points: the fold runs through both." at 195.0 133.0 size 13 Proportional colour #1f2a2eff
 text "Fold both sides" at 59.8 212.6 size 11 Proportional colour #5e6a6bff
 text "Cancel" at 166.8 212.6 size 11 Proportional colour #5e6a6bff
@@ -50,3 +51,5 @@ text "Inside reverse fold" at 190.0 263.0 size 13 Proportional colour #1f2a2eff
 text "The tip of a flap folded in two turns in, between its layers." at 190.0 279.0 size 11 Proportional colour #5e6a6bff
 text "Outside reverse fold" at 190.0 314.0 size 13 Proportional colour #5e6a6bff
 text "This line makes only the inside one." at 190.0 330.0 size 11 Proportional colour #5e6a6bff
+text "Squash" at 190.0 365.0 size 13 Proportional colour #1f2a2eff
+text "The flap opens and is pressed flat on this line." at 190.0 381.0 size 11 Proportional colour #5e6a6bff

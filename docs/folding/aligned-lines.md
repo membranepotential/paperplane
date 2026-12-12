@@ -1,6 +1,6 @@
 # Folding: lines from two alignments
 
-A fold line can be stated by two alignments, such as "through this point, with that corner on that edge". One line construction, `LineSpec::Aligned`, holds such a pair and gives the four Huzita–Justin axioms that the engine lacked, O4 to O7, without a construction per axiom. Of the several lines a pair can have, a step takes the one whose moving feature lands nearest to a point of the paper that the step stores. Built on 2026-12-11 for request 134; the fold screen does not offer these lines yet, so they come from files only.
+A fold line can be stated by two alignments, such as "through this point, with that corner on that edge". One line construction, `LineSpec::Aligned`, holds such a pair and gives the four Huzita–Justin axioms that the engine lacked, O4 to O7, without a construction per axiom. Of the several lines a pair can have, a step takes the one whose moving feature lands nearest to a point of the paper that the step stores. Built on 2026-12-11 for request 134. Since 2026-12-12 the fold screen makes them with the tool "Align" ([D112](../interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments)).
 
 Decisions on this page:
 
@@ -157,7 +157,7 @@ A point is written `((x, y))` in metres on the unfolded sheet, as in every const
 
 ## What the fold screen calls
 
-The screen does not offer these lines yet. A later round builds the tools on two functions:
+The tool "Align" ([D112](../interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments), `crates/paper-app/src/fold_stage/align.rs`) is built on two functions:
 
 | Question | Call | Answer |
 |---|---|---|
@@ -171,11 +171,11 @@ What the screen must show for each refusal, so that the player can act on it:
 | A pair that `Alignments::new` refuses | Nothing: `readings` leaves it out, so the tool never offers it. |
 | `Parallel` | The two segments, marked, with "these lines are parallel". |
 | `Dependent` | The features that lie on each other in the packet, marked. |
-| `NoLine` | The features of the pair, marked, with "no fold meets both". |
-| `NoneNear { nearest }` | After an edit of an earlier step: the stored landing and `nearest`, marked, so that the player can choose the line again. `propose.rs` marks no place for it today. |
-| `TwoNear` | The two lines, so that the player can choose one. |
+| `NoLine` | The features of the pair, marked, with "no fold fits both picks". |
+| `NoneNear { nearest }` | After an edit of an earlier step: the step list offers "Choose the line again", which shows the paper before the step, the lines of the pair, and the stored landing and `nearest` marked. |
+| `TwoNear` | The same, with the two lines drawn, so that the player can choose one. |
 
-**A refused mirror image.** When the first fold of a pair moves features of the partner's construction, an `Aligned` partner usually fails as `Unaligned` (often `NoneNear` or `NoLine`). The other constructions fail as `NoPartner::NotAMirrorImage`, whose text says what happened: "This fold moves paper that its mirror image is built on." For an aligned line the player would read "The mirror image of this fold is refused. The alignments of this line give no fold here." followed by the advice to fold without the mirror. Today no player meets either: the screen builds no aligned lines. The fold-screen round chooses the words.
+**A refused mirror image.** When the first fold of a pair moves features of the partner's construction, an `Aligned` partner usually fails as `Unaligned` (often `NoneNear` or `NoLine`). The other constructions fail as `NoPartner::NotAMirrorImage`, whose text says what happened: "This fold moves paper that its mirror image is built on." For an aligned line the player reads "The mirror image of this line finds no fold: this fold moves the paper it is built on. Switch Mirror off to fold one side only." (D112).
 
 ## Tests
 
@@ -192,6 +192,6 @@ The fuzz test draws these lines too ([the fuzz test](README.md#the-fuzz-test)).
 
 ## What is open
 
-- **The fold screen's tools.** The functions above are their whole interface to the engine. The screen must also pick, where layers lie on each other, the point of the paper on the layer that moves (as it does for "point onto point" today).
+- **`Dependent` through the screen.** The tests of the screen meet `Parallel`, `NoLine`, `NoneNear` and `TwoNear` (`two_lines_that_land_at_one_place_are_chosen_again`). A new pair from the screen is never `Dependent`: the picker gives one point per place of the packet, and the screen does not take the same line twice in a pair. A stored step can become `Dependent` after an edit of an earlier step; no test builds that edit.
 - **The tolerance of 1 mm** rests on no measurement of how far real edits move a landing. Landings move up to about five times as far as the features (see Cost).
 - **Near a double root an edit can switch roots without an error** (see What it rests on). The fold screen could warn when two lines of a pair land within a few millimetres of each other.

@@ -8,9 +8,12 @@
 
 use paper_fold::Preset;
 
+use super::aligning::several_lines;
 use super::folding::{H, HALF, aim_the_corner_fold, crease_the_centre};
 use super::moves::{INSIDE, the_line_of_step};
+use super::squash::{boomerang_hinge, sky_king_hinge};
 use super::{Device, Player};
+use crate::fold_stage::propose::Move;
 use crate::fold_stage::{FoldTool, Kind};
 use crate::golden;
 use crate::plane::Origin;
@@ -129,6 +132,18 @@ fn the_list_of_moves_says_what_each_move_does() {
     }
 }
 
+/// The same list on a phone on its side, too low for its five entries: it
+/// scrolls, and its bar stands beside the entries without a pointer.
+#[test]
+fn a_list_of_moves_too_low_for_its_entries_shows_its_bar() {
+    let player = Player::phone_of(Origin::BlankSheet, 844.0, 390.0);
+    let mut player = the_line_of_step(player, 3);
+    player.push("fold-move");
+    player.app.advance(0.5);
+    assert!(!player.app.core().controls().scrolls().is_empty(), "the list scrolls");
+    check(&mut player, "moves-on-its-side", "phone");
+}
+
 /// The two inside reverse folds of the waterbomb base wait for their
 /// press: the tips that go between the layers are outlined dashed.
 #[test]
@@ -137,5 +152,47 @@ fn a_reverse_fold_waits_with_its_hidden_tips_dashed() {
         let mut player = the_line_of_step(player, 3);
         player.choose_move(INSIDE).expect("the list offers an inside reverse fold");
         check(&mut player, "reverse", device);
+    }
+}
+
+/// "Align" after two actions that give several lines: the lines in
+/// pencil, the strong one with its ghost, the keys on the buttons (D112).
+#[test]
+fn the_lines_of_a_pair_wait_to_be_taken() {
+    for (mut player, device) in players(Origin::BlankSheet) {
+        player.mirror(false);
+        player.tool(FoldTool::Align);
+        let (acts, _) = several_lines(&mut player);
+        acts.into_iter().for_each(|act| player.act(act));
+        check(&mut player, "align-choosing", device);
+    }
+}
+
+/// The list of the advanced tools, open (D112).
+#[test]
+fn the_advanced_tools_open_in_a_list() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.push("tool-advanced");
+    check(&mut player, "advanced-open", "desktop");
+}
+
+/// The Boomerang's squash previewed on its hinge (D113).
+#[test]
+fn a_squash_waits_with_its_preview() {
+    for (player, device) in players(Origin::BlankSheet) {
+        let mut player = boomerang_hinge(player);
+        player.choose_move(Move::Squash).expect("the list offers the squash");
+        check(&mut player, "squash", device);
+    }
+}
+
+/// The Sky King's nose, which opens at three folds: their dots and the
+/// question (D113).
+#[test]
+fn the_spines_of_a_tip_are_marked() {
+    for (player, device) in players(Origin::BlankSheet) {
+        let mut player = sky_king_hinge(player);
+        player.choose_move(Move::Squash).expect("the squash can be chosen");
+        check(&mut player, "spines", device);
     }
 }
