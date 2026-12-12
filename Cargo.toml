@@ -44,5 +44,24 @@ opt-level = 3
 # Dependencies are built without debug information. A backtrace still names
 # their functions; our own crates keep full debug information. The build
 # folder and every test binary get much smaller, and linking needs less memory.
+#
+# Dependencies (egui, wgpu, naga, lyon and the rest) are optimised too, and
+# our other crates lightly. The program's tests run the whole interface frame
+# by frame, and unoptimised they spent most of their time in egui, epaint and
+# the generic code of `core` and `alloc`: with these levels the unit tests of
+# paper-app need two thirds of the processor time (measured 2026-12-12).
+# A rebuild after a change in our crates took as long as before; only the
+# first build after this change took longer. Debug assertions and overflow
+# checks stay on in every crate: the levels change speed, not what is checked.
 [profile.dev.package."*"]
 debug = false
+opt-level = 2
+
+[profile.dev.package.paper-app]
+opt-level = 1
+
+[profile.dev.package.paper-render]
+opt-level = 1
+
+[profile.dev.package.paper-fold]
+opt-level = 1

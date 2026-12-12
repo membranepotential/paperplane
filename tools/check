@@ -17,6 +17,10 @@
 # check even after one failed, prints one line per check and exits with 1 if
 # any failed. The full output of each check is in <build folder>/check-logs/.
 #
+# Checks run side by side in three stages (STAGES below), and the tests of
+# one check run side by side too (run_tests). TEST_JOBS=<n> sets how many
+# test jobs one tests check runs at a time; the default is one per processor.
+#
 # In a worktree, source the build slot first, so that the build folder and the
 # browser tests' ports are the slot's own:
 #
@@ -119,6 +123,119 @@ browser_tests() {
   return "$failed"
 }
 
+# Jobs that run at the same time in one tests check.
+TEST_JOBS=${TEST_JOBS:-$(nproc)}
+
+# Builds the tests of `cargo test "$@"` and runs the same tests as `cargo test`
+# does, but side by side: TEST_JOBS jobs at a time, the longest of the last run
+# first. A job is a test program (in its package's folder, as cargo runs it),
+# one long test of a program, or the doc tests.
+#
+# `cargo test` runs the programs one after another, so most of the time one
+# or two long tests run alone. Programs side by side alone do not help: their
+# threads share the processors evenly, and a long test then gets a small share
+# and ends last. So a test that ran for 60 s or more in the last run (libtest
+# warns about it, or its job took that long) runs in a job of its own, which
+# starts early, and its program skips it. A program stays whole otherwise,
+# because its tests may share what a process computes once. All jobs keep the
+# normal priority: a few tests check wall time (a frame under 0.2 s), and at
+# nice 10 on a busy machine they failed.
+#
+# The log holds the build, then the output of each job in cargo's order, then
+# the jobs that failed. The seconds of each job are kept in
+# <check log folder>/<name>.seconds.
+#
+#   run_tests <name> <arguments of cargo test>
+run_tests() {
+  python3 - "$TEST_JOBS" "$logs/$1.seconds" "${@:2}" <<'EOF'
+import concurrent.futures, json, os, re, subprocess, sys, tempfile, time
+
+parallel, seconds_file, cargo_args = int(sys.argv[1]), sys.argv[2], sys.argv[3:]
+LONG = 60  # seconds, as in libtest's warning
+WARNING = re.compile(rf"^test (\S+) has been running for over {LONG} seconds$", re.MULTILINE)
+
+build = subprocess.run(
+    ["cargo", "test", *cargo_args, "--no-run", "--message-format=json-render-diagnostics"],
+    stdout=subprocess.PIPE, text=True)
+# A program: its name as cargo prints it, its file, its package's folder.
+programs, libraries = [], []
+for line in build.stdout.splitlines():
+    message = json.loads(line)
+    if message.get("reason") != "compiler-artifact" or not message["profile"]["test"]:
+        continue
+    folder = os.path.dirname(message["manifest_path"])
+    package, target = os.path.basename(folder), message["target"]
+    if target["doctest"]:
+        libraries.append(package)
+    if message["executable"]:
+        kind = "" if target["kind"] == ["test"] else "unittests "
+        programs.append((f"{package} {kind}{os.path.relpath(target['src_path'], folder)}", message["executable"], folder))
+if build.returncode != 0:
+    sys.exit(build.returncode)
+
+# Seconds of each job of the last run, by "<program>" or "<program> | <test>".
+try:
+    with open(seconds_file) as file:
+        last = {name: float(seconds) for name, seconds in json.load(file).items()}
+except (OSError, ValueError, TypeError, AttributeError):
+    last = {}
+
+def listed(executable, folder):
+    output = subprocess.run([executable, "--list", "--format", "terse"], cwd=folder, capture_output=True, text=True)
+    return {line.removesuffix(": test") for line in output.stdout.splitlines() if line.endswith(": test")}
+
+# A job: its name, its command, its folder.
+jobs = []
+for name, executable, folder in programs:
+    long = sorted(test for test in listed(executable, folder) if last.get(f"{name} | {test}", 0) >= LONG)
+    jobs += [(f"{name} | {test}", [executable, "--exact", test], folder) for test in long]
+    jobs.append((name, [executable, "--exact"] + [word for test in long for word in ("--skip", test)], folder))
+if libraries:
+    doc = ["cargo", "test", "--no-fail-fast", "--doc"] + [word for name in libraries for word in ("-p", name)]
+    jobs.append(("doc tests of " + " ".join(libraries), doc, os.getcwd()))
+
+def run(job):
+    _, command, folder = job
+    with tempfile.TemporaryFile("w+") as output:
+        start = time.monotonic()
+        code = subprocess.run(command, cwd=folder, stdout=output, stderr=subprocess.STDOUT,
+                              env=dict(os.environ, CARGO_MANIFEST_DIR=folder)).returncode
+        seconds = time.monotonic() - start
+        output.seek(0)
+        return code, seconds, output.read()
+
+# The jobs the last run did not have first, then the longest.
+order = sorted(jobs, key=lambda job: -last.get(job[0], float("inf")))
+with concurrent.futures.ThreadPoolExecutor(parallel) as pool:
+    results = dict(zip((job[0] for job in order), pool.map(run, order)))
+
+seconds, failed = {}, []
+for name, command, _ in jobs:
+    code, took, text = results[name]
+    print(f"     Running {name} ({command[0]}), {took:.0f} s\n{text}", flush=True)
+    seconds[name] = round(took, 1)
+    # A long test that ran inside its program: its program's time, of which
+    # it was most, so that it starts early next time.
+    program = name.split(" | ")[0]
+    for test in WARNING.findall(text):
+        seconds.setdefault(f"{program} | {test}", max(LONG, round(took, 1)))
+    if code != 0:
+        failed.append(f"{name}: exit code {code}")
+with open(seconds_file, "w") as file:
+    json.dump(seconds, file, indent=0)
+if failed:
+    print("Jobs that failed:\n  " + "\n  ".join(failed))
+    sys.exit(1)
+EOF
+}
+
+# The tests of the renderer and the program again, on OpenGL: the code path
+# of WebGL2 in the browser.
+opengl_tests() {
+  export WGPU_BACKEND=gl
+  run_tests tests-opengl -p paper-app -p paper-render
+}
+
 # Prints the command of a check, one word per line, or nothing if the check is
 # unknown. A check whose tool is missing prints "skip" and the reason.
 command_of() {
@@ -126,8 +243,8 @@ command_of() {
     fmt) printf '%s\n' cargo fmt --all --check ;;
     clippy) printf '%s\n' cargo clippy --workspace --all-targets -- -D warnings ;;
     clippy-wasm) printf '%s\n' cargo clippy -p paper-app --target wasm32-unknown-unknown -- -D warnings ;;
-    tests) printf '%s\n' cargo test "${TEST_SCOPE[@]}" --no-fail-fast ;;
-    tests-opengl) printf '%s\n' env WGPU_BACKEND=gl cargo test -p paper-app -p paper-render --no-fail-fast ;;
+    tests) printf '%s\n' run_tests tests "${TEST_SCOPE[@]}" ;;
+    tests-opengl) printf '%s\n' opengl_tests ;;
     docs)
       if command -v jumanji >/dev/null; then
         printf '%s\n' jumanji check docs README.md crates/*/README.md STATUS.md
@@ -188,20 +305,38 @@ logs="${CARGO_TARGET_DIR:-target}/check-logs"
 mkdir -p "$logs"
 failed=()
 
-for check in "${checks[@]}"; do
+# Runs a check, writes its log and prints its line. Fails if the check fails.
+run_check() {
+  local check=$1 log="$logs/$1.log" start=$SECONDS command
   mapfile -t command < <(command_of "$check")
   if [ "${command[0]}" = skip ]; then
     printf 'skipped %-13s %s\n' "$check" "${command[1]}"
-    continue
+    return 0
   fi
-  log="$logs/$check.log"
-  start=$SECONDS
   if ("${command[@]}") >"$log" 2>&1; then
     printf 'ok      %-13s %4d s%s\n' "$check" $((SECONDS - start)) "$(test_counts "$log")"
   else
     printf 'FAILED  %-13s %4d s%s  see %s\n' "$check" $((SECONDS - start)) "$(test_counts "$log")" "$log"
-    failed+=("$check")
+    return 1
   fi
+}
+
+# The chosen checks run in these stages. The checks of a stage run side by
+# side, each prints its line when it ends, and a stage starts when the one
+# before it has ended. The browser tests run alone, since their software
+# profile needs a quiet processor (see browser_tests).
+STAGES=("fmt clippy clippy-wasm docs shaders deny" "tests tests-opengl web-build" "browser")
+
+for stage in "${STAGES[@]}"; do
+  running=()
+  for check in $stage; do
+    [[ " ${checks[*]} " == *" $check "* ]] || continue
+    run_check "$check" &
+    running+=("$!:$check")
+  done
+  for job in "${running[@]}"; do
+    wait "${job%%:*}" || failed+=("${job#*:}")
+  done
 done
 
 if [ ${#failed[@]} -eq 0 ]; then

@@ -38,7 +38,7 @@ tools/check             # the same, then tests on OpenGL, shader lint, cargo den
 
 Who runs what (set on 2026-12-11, so that changes move fast): one change, or one agent, runs `tools/check --changed`. Every check runs once per bundle of changes, before `main` moves. If that run fails, the failed check alone is run on each change of the bundle to find the one that broke it.
 
-`tools/check` prints one line per check and exits with 1 if any failed. CI (`.github/workflows/ci.yml`) runs the same commands. The docs lint is `jumanji check`, the linter of the owner's Markdown reader; every change to Markdown must pass it.
+`tools/check` prints one line per check and exits with 1 if any failed. It runs the checks side by side in three stages: the quick ones, then the tests (Vulkan and OpenGL) beside the web build, then the browser tests alone. The tests themselves run side by side, one job per processor, each long test in a job of its own; the log of a tests check names the jobs that failed at its end. CI (`.github/workflows/ci.yml`) runs the same checks with plain `cargo test`. The docs lint is `jumanji check`, the linter of the owner's Markdown reader; every change to Markdown must pass it.
 
 Several builds at the same time share the machine through three small tools:
 
