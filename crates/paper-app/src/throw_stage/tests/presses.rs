@@ -135,7 +135,7 @@ const CASES: [Case; 12] = [
             player.hit_at(finger, at);
         },
     },
-    // Where the timeline stands in the tool row beside the tools.
+    // The timeline that floats at the bottom of the view (D116).
     Case { control: "replay-time-play", stage: |player, _| player.with_a_result() },
     // Where the result's card is the short one.
     Case { control: "card-hide", stage: |player, _| player.with_a_result() },
@@ -276,4 +276,32 @@ fn the_controls_of_a_phase_are_off_for_a_moment_after_the_screen_changed() {
     assert!(matches!(player.phase(), Phase::Landed(_)), "the result stays: {:?}", player.phase());
     player.app.click("view").expect("the view is there");
     assert!(matches!(player.phase(), Phase::Aiming(_)), "a press after it puts the plane back");
+}
+
+/// Where the tools on the view of a phone flow into two lines, the place
+/// beside the shorter line is hall: a finger that drags there turns the
+/// view, and the tools do not swallow the press (D116). With the exact
+/// values they flow into two lines on the narrowest phone; at 828 by 388
+/// points they stand in one.
+#[test]
+fn the_hall_beside_the_shorter_line_of_tools_takes_a_finger() {
+    let mut player = player_at([FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y], true);
+    player.state().mode = ThrowMode::Exact;
+    player.settle();
+    let tools = ["throw", "throw-series", "throw-repeat", "card-show", "camera-follow"];
+    let rects: Vec<egui::Rect> =
+        tools.into_iter().filter_map(|name| player.app.control(name)).map(|c| c.whole).collect();
+    let first_top = rects.iter().map(|rect| rect.top()).fold(f32::INFINITY, f32::min);
+    let (first, second): (Vec<_>, Vec<_>) = rects.iter().partition(|rect| rect.top() < first_top + 1.0);
+    assert!(!second.is_empty(), "the tools flow into two lines: {rects:?}");
+    let right = |line: &[&egui::Rect]| line.iter().map(|rect| rect.right()).fold(f32::NEG_INFINITY, f32::max);
+    let (first_right, second_right) = (right(&first), right(&second));
+    assert!(second_right + 40.0 < first_right, "the second line is the shorter: {first_right} and {second_right}");
+    let from = Pos2::new((first_right + second_right) / 2.0, second[0].center().y);
+    assert!(!player.offers_the_way_back(), "the view is the screen's own before the drag");
+    let view = player.view();
+    let to = from + (view.center() - from).normalized() * 0.25 * view.width();
+    player.app.touch_drag(from, to);
+    player.app.advance(0.3);
+    assert!(player.offers_the_way_back(), "a drag from {from:?} beside the tools turns the view");
 }

@@ -387,18 +387,21 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
 /// note's place, `None` or empty where the note gave way (D88 "Limits"), a
 /// list that a button of the top row opened covers it, or the large crease
 /// pattern lies over the view: the hint then stands as one
-/// free line at the bottom of the view, two where its text needs them.
+/// free line at the bottom of the view, two where its text needs them,
+/// above the reach of the grip of an upright phone's sheet as the rows of
+/// [`draw`] are, so that a tap on it does not pull the sheet.
 /// Returns whether the text of what the player is doing shows whole.
 pub fn hint(
     ui: &Ui,
-    view: Rect,
+    frame: &ScreenFrame<'_, FoldTab>,
     note: Option<Rect>,
     problem: Option<String>,
     doing: Option<Said>,
     rest: impl FnOnce() -> Option<Said>,
     rows_note: &str,
 ) -> bool {
-    let band = band(view);
+    let band =
+        band(frame.view.rect.with_max_y(frame.view.rect.bottom() - layout::grip_reach(widgets::metrics(ui), frame)));
     let at_bottom = |rows| {
         let height = free_note_height(ui, rows);
         Rect::from_min_max(Pos2::new(band.left(), band.bottom() - height), band.max)

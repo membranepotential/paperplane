@@ -149,8 +149,6 @@ fn the_replay_card_stands_clear_of_the_warning_line() {
     }
 }
 
-/// The hint line is one line. What it says fits the narrowest window in
-/// every state of the screen.
 /// The hint of the exact values says where they are: at the left beside a
 /// wide view, and in the Throw tab where the panels are one sheet, also in
 /// a narrow or low window with a mouse.
@@ -202,9 +200,56 @@ fn the_hints_fit_the_narrowest_phone() {
         player.app.click("throw").expect("the tool row offers it");
         player.land();
         player.app.advance(0.5);
+        // Not a tap on the middle of the view, as before D116: there the
+        // result's card lies now. The card stands on the timeline at the
+        // bottom of a view that reaches down to the window's foot, and on an
+        // upright phone it reaches up over the view's middle (D116 "Limits").
         player.app.click("throw-again").expect("the card offers it");
         player.app.advance(FRAME);
         shows(&player, text::HINT_EXACT_TOUCH);
+    }
+}
+
+/// Beside the side panels the view is narrow too: at the least window
+/// with side panels it is under 300 points wide. Each hint for a mouse
+/// takes the lines it needs there and shows whole (D116).
+#[test]
+fn the_hints_fit_beside_the_side_panels() {
+    for (width, height) in [(1280.0, 800.0), (1024.0, 768.0), (theme::NARROW_BELOW, theme::SHORT_BELOW)] {
+        let mut player = Player::at(Headless::new(width, height));
+        let form = player.app.core().layout().expect("a frame ran").form;
+        assert_eq!(form, Form::Wide, "{width} by {height} has side panels");
+        let shows = |player: &Player, hint: &str| {
+            assert!(player.app.shows_text(hint), "{width} pt: \"{hint}\" shows whole, not {:?}", cut(player));
+        };
+        shows(&player, text::HINT_AIM);
+        let aim = player.in_view(0.6, 0.6);
+        player.press(aim);
+        player.app.advance(0.3);
+        shows(&player, text::HINT_CHARGING);
+        player.release(aim);
+        player.app.advance(FRAME);
+        shows(&player, text::HINT_FLYING);
+        player.land();
+        shows(&player, text::HINT_LANDED);
+        player.settle();
+        player.app.click("replay").expect("the card offers it");
+        shows(&player, text::HINT_REPLAY);
+        player.settle();
+        player.app.click("replay-close").expect("the replay can be closed");
+        player.settle();
+        player.app.click("throw-series").expect("the tool row offers it");
+        shows(&player, text::HINT_SERIES);
+        player.until_done(600.0);
+        shows(&player, text::HINT_SERIES_DONE);
+        player.state().mode = ThrowMode::Exact;
+        player.settle();
+        player.app.click("throw").expect("the throw panel offers it");
+        player.land();
+        player.app.advance(0.5);
+        player.app.click("throw-again").expect("the card offers it");
+        player.app.advance(FRAME);
+        shows(&player, text::HINT_EXACT);
     }
 }
 
@@ -406,6 +451,13 @@ fn the_mark_the_scan_finds_moves_nothing() {
 /// Turns the view with a drag that starts on a free place of the hall: the
 /// first point of a grid over the view that nothing over the view covers
 /// and from which a drag turns the view.
+///
+/// Before D116 the drag started at the left of the view, halfway between
+/// what stands at its top and the result's card, and the test asserted a
+/// band of hall there. That band is gone in a window of D116 "Limits": at
+/// 828 by 388 points for a finger the card stands on the timeline and
+/// reaches under the tools' second line. The hall shows beside the card
+/// there, which the grid finds.
 fn turn_the_view(player: &mut Player, finger: bool) {
     let view = player.view();
     let over_the_view =

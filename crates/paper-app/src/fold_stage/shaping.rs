@@ -596,7 +596,7 @@ fn shaped(
     let refused = tools::with_told(refused, told);
     // Where folds open, the note says what to do with the sliders.
     let rest = || state.insight.openings.is_empty().then(|| (text::NOTHING_OPENS.to_owned(), Tone::Guide));
-    tools::hint(ui, frame.view.rect, note, problem, refused, rest, text::SHAPE_ACTION);
+    tools::hint(ui, frame, note, problem, refused, rest, text::SHAPE_ACTION);
 
     let geometry = shown_paper(plane);
     let pose = Pose::at(SHAPE_SPOT);
@@ -757,7 +757,7 @@ fn bending(
     let told = drawn.as_ref().and_then(|drawn| drawn.told.clone());
     let doing = tools::with_told(doing, told);
     let note = drawn.as_ref().map(|drawn| drawn.places.note);
-    tools::hint(ui, frame.view.rect, note, folding::fold_problem(state, plane), doing, || None, rows.note);
+    tools::hint(ui, frame, note, folding::fold_problem(state, plane), doing, || None, rows.note);
 
     let hover = frame.view.response.hover_pos().filter(|_| !metrics.touch && !gesture.holds_the_pointer());
     let aimed = match gesture {

@@ -158,8 +158,11 @@ pub const DISCARD: &str = "Fold here";
 pub const KEEP: &str = "Keep them";
 
 pub const NOTHING_OPENS: &str = "No fold of this plane opens.";
-/// The line under the tools of the Shape step (rows 102, 103).
-pub const SHAPE_ACTION: &str = "Point at a slider: its fold shows in yellow on the plane.";
+/// The line under the tools of the Shape step (rows 102, 103). The sliders
+/// stand under the title "Shape", of the left panel or of the sheet's tab,
+/// and a finger cannot point: the fold shows in yellow while its slider is
+/// held, too.
+pub const SHAPE_ACTION: &str = "Drag a slider under Shape to open a fold: the fold shows in yellow on the plane.";
 pub fn bend_action(touch: bool) -> String {
     format!("{} two points on the edges of the plane: the corner beyond the line bends.", press(touch))
 }
@@ -510,12 +513,14 @@ pub fn tool_action(tool: FoldTool, kind: Kind) -> &'static str {
         (FoldTool::PointToPoint, true) => {
             "Pick a point, then where it would land, or drag it onto an edge or a crease: the crease runs halfway between them."
         }
-        (FoldTool::EdgeToEdge, false) => "Pick an edge, then the edge or crease it should lie on.",
-        (FoldTool::EdgeToEdge, true) => {
-            "Pick an edge, then the edge or crease it would lie on: the crease runs between."
+        (FoldTool::EdgeToEdge, false) => {
+            "Pick an edge, then the edge or crease it should lie on, or drag the edge onto it."
         }
-        (FoldTool::TwoPoints, false) => "Pick two points: the fold runs through both.",
-        (FoldTool::TwoPoints, true) => "Pick two points: the crease runs through both.",
+        (FoldTool::EdgeToEdge, true) => {
+            "Pick an edge, then the edge or crease it would lie on, or drag the edge onto it: the crease runs between."
+        }
+        (FoldTool::TwoPoints, false) => "Pick two points, or drag from one to the other: the fold runs through both.",
+        (FoldTool::TwoPoints, true) => "Pick two points, or drag from one to the other: the crease runs through both.",
         (FoldTool::Free, false) => "Draw a line across the paper: the fold runs along it.",
         (FoldTool::Free, true) => "Draw a line across the paper: the crease runs along it.",
         (FoldTool::Align, _) => {

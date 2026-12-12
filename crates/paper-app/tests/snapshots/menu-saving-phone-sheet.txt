@@ -25,7 +25,7 @@ control tool-menu at 30.5 68.0 102.0x57.0
 control kind-menu at 136.5 68.0 78.0x57.0
 control fold-move at 218.5 68.0 88.0x57.0
 control fold-mirror at 310.5 68.0 49.0x57.0
-control fold-hint at 8.0 323.8 374.0x39.6
+control fold-hint at 8.0 295.8 374.0x39.6
 control menu-gallery at 154.0 56.0 220.0x44.0
 control menu-save-copy at 154.0 100.0 220.0x44.0
 control menu-save-file at 154.0 144.0 220.0x44.0
@@ -56,7 +56,7 @@ text "Point to point" at 38.9 108.0 size 11 Proportional colour #1f2a2eff
 text "Valley" at 153.7 108.0 size 11 Proportional colour #1f2a2eff
 text "Other folds" at 226.5 108.0 size 11 Proportional colour #1f2a2eff
 text "Mirror" at 318.5 108.0 size 11 Proportional colour #edf1e7ff
-text "Pick a point, then where it lands, or drag it onto an edge or a crease: the paper folds to lay it there." at 195.0 327.8 size 13 Proportional colour #1f2a2eff
+text "Pick a point, then where it lands, or drag it onto an edge or a crease: the paper folds to lay it there." at 195.0 299.8 size 13 Proportional colour #1f2a2eff
 text "Choose a plane" at 186.0 70.0 size 13 Proportional colour #1f2a2eff
 text "Save as a copy" at 186.0 114.0 size 13 Proportional colour #1f2a2eff
 text "Save to a file" at 186.0 158.0 size 13 Proportional colour #1f2a2eff

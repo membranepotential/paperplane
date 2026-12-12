@@ -112,6 +112,9 @@ fn after_a_landing_a_drag_turns_the_view_and_a_press_brings_the_plane_back_to_th
             assert!(player.app.is_visible("throw-again"), "the result stays");
 
             // A press that stays where it is, however long: back to the hand.
+            // Above the middle of the view, for a finger too: since D116 the
+            // card of a phone reaches up over the view's middle, so a tap
+            // there lands on the card (D116 "Limits").
             let at = player.in_view(0.4, 0.7);
             if finger {
                 player.finger_down(at);
