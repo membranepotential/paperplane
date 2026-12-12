@@ -25,21 +25,21 @@ const COIN_IN: f64 = 0.010;
 const ONE_CENT_RADIUS: f64 = 0.008125;
 
 /// Mass of a 1-cent euro coin, kg.
-const ONE_CENT_MASS: f64 = 2.30e-3;
+pub(super) const ONE_CENT_MASS: f64 = 2.30e-3;
 
 /// The places of the owner's measurement on one wing of the dart, body
 /// frame. Every place lies on the paper of the wing.
 #[derive(Debug, Clone, Copy)]
-struct CoinPlaces {
+pub(super) struct CoinPlaces {
     /// On the wing fold, a given distance in front of its rear end.
     fold: DVec3,
     /// Unit vector in the wing's plane, square to the fold, outward.
     across: DVec3,
     /// Where the line from `fold` along `across` leaves the paper of the
     /// wing: the point whose drop is read.
-    edge: DVec3,
+    pub(super) edge: DVec3,
     /// The centre of the coin, [`COIN_IN`] from `edge` toward the fold.
-    coin: DVec3,
+    pub(super) coin: DVec3,
 }
 
 impl CoinPlaces {
@@ -58,16 +58,16 @@ impl CoinPlaces {
 /// frame: a 1-cent coin laid into the wing's rear corner, its rim touching
 /// both edges there, and the corner, whose height is read.
 #[derive(Debug, Clone, Copy)]
-struct CornerPlaces {
-    corner: DVec3,
-    coin: DVec3,
+pub(super) struct CornerPlaces {
+    pub(super) corner: DVec3,
+    pub(super) coin: DVec3,
     /// The corner's distance from the line of the wing fold, metres.
-    lever: f64,
+    pub(super) lever: f64,
 }
 
 /// The paper of one wing (a part of the stiffness check): the outlines of
 /// its panels, body frame.
-struct WingPaper {
+pub(super) struct WingPaper {
     panels: Vec<usize>,
     outlines: Vec<Vec<DVec3>>,
     /// The ends of its fold line, body frame: the rear end first.
@@ -112,7 +112,7 @@ impl WingPaper {
     /// The places of the steps with the line across the fold `from_tail`
     /// metres in front of the fold's rear end. Panics if a place is not on
     /// the paper of the wing: the measurement must read and load paper.
-    fn places(&self, from_tail: f64) -> CoinPlaces {
+    pub(super) fn places(&self, from_tail: f64) -> CoinPlaces {
         let [rear, front] = self.fold;
         let axis = (front - rear).normalize();
         let fold = rear + axis * from_tail;
@@ -158,7 +158,7 @@ impl WingPaper {
 
     /// The mesh points around `x` on the wing's own triangles, with the
     /// weights that interpolate there.
-    fn under(&self, mesh: &MeshModel, x: DVec3) -> [(usize, f64); 3] {
+    pub(super) fn under(&self, mesh: &MeshModel, x: DVec3) -> [(usize, f64); 3] {
         let rest = mesh.rest();
         let (triangle, weights) = mesh
             .mesh
@@ -188,7 +188,7 @@ impl WingPaper {
 
 /// How the dart is held: points of the mesh held still, body frame.
 #[derive(Debug, Clone, Copy)]
-enum Grip {
+pub(super) enum Grip {
     /// Both walls of the keel clamped between two rulers whose edge lies
     /// `free` metres from the wing folds, along the whole keel; `depth`
     /// metres of ruler below that edge (`f64::INFINITY`: all of the keel).
@@ -220,7 +220,7 @@ fn keel_bottom(rest: &[DVec3]) -> usize {
 impl Grip {
     const STEPS: Grip = Grip::Rulers { free: 0.002, depth: f64::INFINITY };
 
-    fn held(self, mesh: &MeshModel, wing: &WingPaper, other: Option<&WingPaper>) -> Vec<HeldAxes> {
+    pub(super) fn held(self, mesh: &MeshModel, wing: &WingPaper, other: Option<&WingPaper>) -> Vec<HeldAxes> {
         let [rear, front] = wing.fold;
         let fold_height = |x: f64| rear.y + (front.y - rear.y) * ((x - rear.x) / (front.x - rear.x)).clamp(0.0, 1.0);
         // The keel walls lie within 0.4 mm of the middle plane `z = 0`.
@@ -490,7 +490,7 @@ fn the_sag_of_a_wing_under_a_coin() {
 /// (6°, a crease of the mesh that runs through the wing's rear corner), or
 /// left flat. The owner's photos of 2026-12-11 show no bent corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tabs {
+pub(super) enum Tabs {
     Bent,
     Flat,
 }
@@ -510,16 +510,16 @@ fn classic_dart(tabs: Tabs) -> PlaneGeometry {
 
 /// The dart of the owner's measurement of 2026-12-11, meshed: the coin in
 /// the rear corner of wing 0.
-struct OwnersDart {
-    mesh: MeshModel,
-    wings: [WingPaper; 2],
-    places: CornerPlaces,
+pub(super) struct OwnersDart {
+    pub(super) mesh: MeshModel,
+    pub(super) wings: [WingPaper; 2],
+    pub(super) places: CornerPlaces,
     /// The keel's lowest point, the zero of the owner's ruler.
     keel: usize,
 }
 
 impl OwnersDart {
-    fn new(tabs: Tabs, params: StiffnessParams, edge: f64) -> OwnersDart {
+    pub(super) fn new(tabs: Tabs, params: StiffnessParams, edge: f64) -> OwnersDart {
         let plane = classic_dart(tabs);
         let model = FlightModel::new(&plane).unwrap();
         let structure = Structure::new(&plane, &model, params).unwrap();
@@ -550,7 +550,7 @@ impl OwnersDart {
     }
 
     /// How far `x` on wing 0 dropped against the keel's lowest point.
-    fn drop_at(&self, bent: &[DVec3], x: DVec3) -> f64 {
+    pub(super) fn drop_at(&self, bent: &[DVec3], x: DVec3) -> f64 {
         self.wings[0].rise(&self.mesh, bent, x) - bent[self.keel].y
     }
 
@@ -594,7 +594,7 @@ const READINGS: [(&str, [f64; 2], [f64; 2]); 3] = [
 /// tops 25 mm below the wing folds, so that a wing that turns by 35° clears
 /// a book 3 cm thick), then the walls held from their lower edge up to 2 mm
 /// below the folds, then holds by hand.
-const HOLDS: [(&str, Grip); 9] = [
+pub(super) const HOLDS: [(&str, Grip); 9] = [
     ("two books, tops 25 mm below the folds", Grip::Hand { below: [0.025, f64::INFINITY], from_tail: [0.0, 0.180] }),
     ("walls held up to 2 mm below the folds", Grip::Rulers { free: 0.002, depth: f64::INFINITY }),
     ("walls held up to 10 mm below the folds", Grip::Rulers { free: 0.010, depth: f64::INFINITY }),

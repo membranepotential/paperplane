@@ -57,17 +57,17 @@ fn isotropic(d: f64) -> StiffnessParams {
 }
 
 /// Every point of `mesh` for which `held` is true, held in all directions.
-fn holding(mesh: &MeshModel, held: impl Fn(DVec3) -> bool) -> Vec<HeldAxes> {
+pub(crate) fn holding(mesh: &MeshModel, held: impl Fn(DVec3) -> bool) -> Vec<HeldAxes> {
     mesh.mesh.points.iter().map(|p| if held(p.rest) { HeldAxes::ALL } else { HeldAxes::default() }).collect()
 }
 
 /// The weight of every point, newtons, along `−y`.
-fn weight(mesh: &MeshModel) -> Vec<DVec3> {
+pub(crate) fn weight(mesh: &MeshModel) -> Vec<DVec3> {
     mesh.mesh.points.iter().map(|p| DVec3::NEG_Y * (p.mass * GRAVITY)).collect()
 }
 
 /// The mean of `value` over the points for which `pick` is true.
-fn mean_over(mesh: &MeshModel, pick: impl Fn(DVec3) -> bool, value: impl Fn(usize) -> f64) -> f64 {
+pub(crate) fn mean_over(mesh: &MeshModel, pick: impl Fn(DVec3) -> bool, value: impl Fn(usize) -> f64) -> f64 {
     let chosen: Vec<usize> = (0..mesh.mesh.points.len()).filter(|&i| pick(mesh.mesh.points[i].rest)).collect();
     chosen.iter().map(|&i| value(i)).sum::<f64>() / chosen.len() as f64
 }
@@ -92,7 +92,7 @@ fn every_spring(layers: Layers) -> MeshModel {
 }
 
 /// A displacement with every point moving, its largest part `size` metres.
-fn wobble(points: usize, seed: u64, size: f64) -> Vec<DVec3> {
+pub(crate) fn wobble(points: usize, seed: u64, size: f64) -> Vec<DVec3> {
     let mut s = seed;
     let mut next = || {
         s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
@@ -158,20 +158,30 @@ fn the_dihedral_gradient_is_the_derivative_of_the_angle() {
 // ---------------------------------------------------------------------------
 // Strips held at one end.
 
+/// A flat rectangle of 80 g/m² paper in the plane `y = 0`, with the bending
+/// stiffness `d`, N·m, in every direction: `x` from `−table` to `overhang`,
+/// `z` from 0 to `width`, metres. With a `table` above zero the part behind
+/// `x = 0` is a panel of its own, so a row of mesh points lies on the line
+/// `x = 0`; held with that panel, the sheet cannot turn there.
+pub(crate) fn flat_sheet(table: f64, overhang: f64, width: f64, d: f64, edge: f64) -> MeshModel {
+    let place = |p: DVec2| DVec3::new(p.x, 0.0, p.y);
+    let rectangle = |from: f64, to: f64| piece(&[[from, 0.0], [to, 0.0], [to, width], [from, width]], place);
+    let mut panels = vec![rectangle(0.0, overhang)];
+    if table > 0.0 {
+        panels.insert(0, rectangle(-table, 0.0));
+    }
+    mesh_of(panels, &isotropic(d), edge)
+}
+
 /// The strip of D47: 80 mm by 40 mm, held along one short end, with a held
 /// panel of 10 mm behind that end so the end cannot turn.
 fn flat_strip(edge: f64) -> MeshModel {
-    let place = |p: DVec2| DVec3::new(p.x, 0.0, p.y);
-    let panels = vec![
-        piece(&[[-0.01, 0.0], [0.0, 0.0], [0.0, 0.04], [-0.01, 0.04]], place),
-        piece(&[[0.0, 0.0], [0.08, 0.0], [0.08, 0.04], [0.0, 0.04]], place),
-    ];
-    mesh_of(panels, &isotropic(2.6e-4), edge)
+    flat_sheet(0.01, 0.08, 0.04, 2.6e-4, edge)
 }
 
 /// The sag of a strip `length` long under its own weight `q` N/m² with
 /// bending stiffness `d`, the beam formula.
-fn beam_sag(q: f64, length: f64, d: f64) -> f64 {
+pub(crate) fn beam_sag(q: f64, length: f64, d: f64) -> f64 {
     q * length.powi(4) / (8.0 * d)
 }
 
@@ -480,7 +490,7 @@ fn the_modes_move_neither_the_centre_of_mass_nor_the_momentum() {
 
 /// The air load on each surface of `model` in its glide at an angle of
 /// attack of 5°.
-fn glide(model: &FlightModel) -> Vec<crate::SurfaceLoad> {
+pub(super) fn glide(model: &FlightModel) -> Vec<crate::SurfaceLoad> {
     let (environment, aero) = (Environment::default(), AeroParams::default());
     let condition = FlightCondition::glide(model, Angle::from_degrees(5.0), &environment, &aero).expect("a glide");
     let throw = ThrowParams {

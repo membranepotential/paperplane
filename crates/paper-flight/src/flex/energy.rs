@@ -18,6 +18,13 @@ use crate::structure::StiffnessParams;
 use crate::structure::joints::Joint;
 use crate::structure::panel::PanelFrame;
 
+#[cfg(test)]
+pub(crate) mod balance;
+#[cfg(test)]
+mod dual;
+#[cfg(test)]
+pub(crate) mod exact;
+
 /// Young's modulus of the paper in its plane, Pa. About 4 GPa: copy paper of
 /// 65 g/m² measured 6.6 GPa along and 2.6 GPa across the fibres (D47, "Paper
 /// values"). The stretching stiffness `E·t` is this times the thickness of

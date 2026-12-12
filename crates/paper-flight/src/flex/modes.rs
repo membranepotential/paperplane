@@ -116,7 +116,7 @@ impl Flexibility {
     }
 
     /// `load` less the part that only accelerates a free mesh as a whole.
-    fn relieved(&self, load: &[DVec3]) -> Vec<DVec3> {
+    pub fn relieved(&self, load: &[DVec3]) -> Vec<DVec3> {
         let mut relieved = load.to_vec();
         if let Some(rigid) = &self.rigid {
             for r in rigid {
@@ -153,7 +153,7 @@ pub(crate) fn mass_dot(mass: &[f64], a: &[DVec3], b: &[DVec3]) -> f64 {
 /// else: every unknown of the point nearest the centre of mass, two of the
 /// point furthest from it (across the line between them), one of the point
 /// furthest from that line (around it).
-fn supports(rest: &[DVec3], centre: DVec3) -> Vec<HeldAxes> {
+pub(crate) fn supports(rest: &[DVec3], centre: DVec3) -> Vec<HeldAxes> {
     let nearest = |key: &dyn Fn(DVec3) -> f64| {
         (0..rest.len()).max_by(|&i, &j| key(rest[i]).total_cmp(&key(rest[j]))).unwrap_or(0)
     };
