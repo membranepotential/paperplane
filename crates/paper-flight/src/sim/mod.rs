@@ -16,6 +16,8 @@
 //! - [`record`]: a whole flight as a [`Trajectory`].
 //! - [`paper`]: the one place that chooses how a throw of stiff or
 //!   bending paper flies ([`PaperFlight::new`], D68, D73).
+//! - `probe`, in tests only: experiment E4, the plates of Andersen and
+//!   others and the presets with the paper's moment.
 
 mod checked;
 mod fold_up;
@@ -23,6 +25,8 @@ mod hall;
 mod input;
 mod integrator;
 mod paper;
+#[cfg(test)]
+mod probe;
 mod record;
 
 use std::cell::Cell;
@@ -529,6 +533,13 @@ impl Simulation {
         let air_momentum = DVec3::new(of_air[0], of_air[1], of_air[2]) * flow.density;
         let force = force + gravity - omega.cross(v * self.model.mass() + air_momentum);
         let torque = torque - omega.cross(self.model.inertia() * omega);
+        // Experiment E4, in tests only (`aero/probe.rs`): Munk's moment and
+        // the braking torque of Andersen and others, if the switch asks.
+        #[cfg(test)]
+        let torque = match crate::aero::probe::moment().plane_torque(&self.model, flow, self.environment.gravity) {
+            Some(added) => torque + added,
+            None => torque,
+        };
         let change = apply(&self.inverse_inertia, &[force.x, force.y, force.z, torque.x, torque.y, torque.z]);
         // `change` holds the rates of the body-frame components. The world
         // sees the velocity turn with the body as well.

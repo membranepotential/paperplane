@@ -82,6 +82,13 @@ impl Steady<'_> {
             viscosity: self.environment.kinematic_viscosity,
             params: self.params,
         };
+        // Experiment E4, in tests only (`aero/probe.rs`): the balance must
+        // see the same moment as the flight.
+        #[cfg(test)]
+        if let Some(added) = crate::aero::probe::moment().plane_torque(self.model, &flow, self.environment.gravity) {
+            let (force, torque) = air_load(self.model.lattices(), &flow);
+            return (force, torque + added);
+        }
         air_load(self.model.lattices(), &flow)
     }
 

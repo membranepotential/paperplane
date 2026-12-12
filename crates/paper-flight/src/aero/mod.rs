@@ -8,8 +8,12 @@
 //! - [`strip`]: the load on one strip ([`strip_load`]).
 //! - [`guard`]: the guard that keeps the air from adding energy to the
 //!   motion ([`EnergyGuard`]).
+//! - `probe`, in tests only: experiment E4, the moment of Andersen and
+//!   others in place of the model's own.
 
 mod guard;
+#[cfg(test)]
+pub(crate) mod probe;
 mod strip;
 
 use paper_geom::DVec3;
