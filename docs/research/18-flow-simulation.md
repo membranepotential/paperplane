@@ -88,7 +88,7 @@ Two checks of the report that `tables.txt` keeps: the added mass of an ellipse i
 
 The report contains none of these checks. The review ran or found them.
 
-1. **A case the paper computed comes out irregular.** Andersen and others computed an ellipse with `I*` 0.17 and got a steady tumble (15.6 cm/s sideways, −7.4 descent, 18.0 rad/s, 25.3°). The tool, on 64 cells with the tip's radius at half a cell, gives 17 reversals and a net quarter turn in 110 time units. The run is in the results but not in the report. With the 1/8 plate, the measured case in the border band, that is two irregular results where the source has a steady tumble. The tool's README names the 1/8 plate for this check; the review names the ellipse.
+1. **A case the paper computed comes out irregular.** Andersen and others computed an ellipse with `I*` 0.17 and got a steady tumble (15.6 cm/s sideways, −7.4 descent, 18.0 rad/s, 25.3°). The tool, on 64 cells with the tip's radius at half a cell, gives 17 reversals and a net quarter turn in 110 time units. The run is in the results but not in the report. With the 1/8 plate, the measured case in the border band, that is two irregular results where the source has a steady tumble.
 2. **The loads on a held section change by a factor of 2.4 between two grids.** The review held a section at a fixed angle in a stream (Reynolds number 4000):
 
    | Thickness, cells, angle | Lift slope per rad (theory 6.28) | Centre of pressure, chord ahead of the middle (theory 0.25) |
