@@ -17,3 +17,8 @@ thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+
+# A test of cost reads the processor time of its thread, so that other
+# programs on a busy machine do not count (as in paper-app).
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1", features = ["time"] }

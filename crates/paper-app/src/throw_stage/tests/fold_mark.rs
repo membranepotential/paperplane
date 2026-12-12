@@ -13,7 +13,7 @@ use crate::core::Core;
 use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::App;
-use crate::throw_stage::flight::{Airframe, Flight, Flown, READY_AFTER};
+use crate::throw_stage::flight::{Airframe, Arrival, BendingTaken, Flight, Flown, READY_AFTER};
 use crate::throw_stage::flight::{SCAN_PLACES, SCAN_STEP};
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::{
@@ -193,17 +193,15 @@ fn a_throw_before_the_bending_model_waits_visibly_and_flies_the_same() {
     player.throw_exact();
     player.land();
     let expected = player.landed().flown.clone();
-    let (slowest, flown) = early_throw(|airframe| {
-        airframe.finish_bending_work();
-        None
-    });
+    let (taken, flown) = early_throw(Airframe::finish_bending_work);
     assert_eq!(flown, expected, "the same flight");
-    assert!(slowest < 0.2, "no frame waits for a work done in time: the slowest took {:.0} ms", slowest * 1e3);
+    assert_eq!(taken.arrival, Arrival::Finished, "no frame waits for a work done in time");
 }
 
 /// A model whose work is not done after a second of frames makes that one
 /// frame wait for it, and the throw still flies the same flight. Here the
-/// thread is held until 0.3 s after the frames came close to the moment.
+/// work begins only when that frame waits for it, so it is late however
+/// busy the machine is.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_late_bending_model_makes_one_frame_wait_and_the_throw_flies_the_same() {
@@ -211,35 +209,23 @@ fn a_late_bending_model_makes_one_frame_wait_and_the_throw_flies_the_same() {
     player.throw_exact();
     player.land();
     let expected = player.landed().flown.clone();
-    let (slowest, flown) = early_throw(|airframe| {
-        let gate = airframe.bend_late();
-        Some(Box::new(move || gate.open()))
-    });
+    let (taken, flown) = early_throw(Airframe::bend_late);
     assert_eq!(flown, expected, "the same flight, though the model came late");
-    assert!(slowest >= 0.2, "the frame that takes it waits for it: the slowest took {:.0} ms", slowest * 1e3);
+    assert_eq!(taken.arrival, Arrival::Waited, "the frame that takes it waits for it");
 }
 
-/// What lets a held bending work begin.
-type Opener = Box<dyn FnOnce() + Send>;
-
 /// A Classic dart thrown with the exact values in its second frame, after
-/// `prepare` did what it does to its airframe, flown to its landing. If
-/// `prepare` held the work back, a timer lets it go 0.3 s after the frames
-/// came within two frames of [`READY_AFTER`]; a frame then waits for it. Returns the slowest frame
-/// until it flew, and the flight.
-fn early_throw(prepare: impl FnOnce(&mut Airframe) -> Option<Opener>) -> (f64, Flown) {
+/// `prepare` did what it does to its airframe, flown to its landing.
+/// Returns the frame that took the bending model, which is the one frame
+/// that can wait for it, and the flight. Asserts that this frame is the
+/// first after [`READY_AFTER`] seconds of frames.
+fn early_throw(prepare: impl FnOnce(&mut Airframe)) -> (BendingTaken, Flown) {
     let mut player = Player::at_first_sight(Headless::new(1280.0, 800.0));
     player.app.advance(FRAME);
-    let opener = prepare(&mut player.session().airframe);
+    prepare(&mut player.session().airframe);
     player.throw_exact();
-    let mut slowest = 0.0_f64;
-    let mut frame = |player: &mut Player| {
-        let start = std::time::Instant::now();
-        player.app.advance(FRAME);
-        slowest = slowest.max(start.elapsed().as_secs_f64());
-    };
     while player.session().airframe.bending_waited().is_some_and(|waited| waited + 2.0 * FRAME < READY_AFTER) {
-        frame(&mut player);
+        player.app.advance(FRAME);
         assert!(
             matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Waiting(_), .. })),
             "the throw waits in the hand: {:?}",
@@ -248,19 +234,19 @@ fn early_throw(prepare: impl FnOnce(&mut Airframe) -> Option<Opener>) -> (f64, F
         assert!(player.app.shows_text(text::HINT_WAITING), "and the hint line says why nothing flies yet");
         assert!(player.app.repaint_after().is_zero(), "the frames go on");
     }
-    if let Some(open) = opener {
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(300));
-            open();
-        });
-    }
     for _ in 0..4 {
         if matches!(player.phase(), Phase::Flying(_)) {
             break;
         }
-        frame(&mut player);
+        player.app.advance(FRAME);
     }
     assert!(matches!(player.phase(), Phase::Flying(_)), "it flies once the second is over");
+    let taken = player.session().airframe.bending_taken().expect("a frame took the bending model");
+    assert!(
+        (READY_AFTER..READY_AFTER + FRAME).contains(&taken.after),
+        "the frame that took it is the first after {READY_AFTER} s of frames, not after {} s",
+        taken.after
+    );
     player.land();
-    (slowest, player.landed().flown.clone())
+    (taken, player.landed().flown.clone())
 }
