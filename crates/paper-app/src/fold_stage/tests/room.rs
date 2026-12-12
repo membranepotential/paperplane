@@ -10,11 +10,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui::Vec2;
 
+use super::aligning::several_lines;
 use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre};
+use super::squash::{boomerang_hinge, sky_king_hinge};
 use super::{Device, Player};
 use crate::core::Core;
 use crate::core::too_small_tests::comes_back_as_it_was;
 use crate::fold_stage::gesture::Gesture;
+use crate::fold_stage::propose::Move;
 use crate::fold_stage::{Action, FoldTool, Kind};
 use crate::headless::Headless;
 use crate::plane::Origin;
@@ -39,19 +42,85 @@ const LINE_ROW: [&str; 5] = ["fold-commit", "fold-cancel", "fold-flip", "fold-fl
 const BEND_ROW: [&str; 4] = ["bend-commit", "fold-cancel", "fold-flip", "fold-flaps"];
 
 /// Adds to `missing` each control of `names` that does not show, or shows
-/// cut by the edge of the window.
+/// cut by a panel or the edge of the window.
 fn lacking(player: &Player, state: &str, names: &[&str], missing: &mut Vec<String>) {
-    let pixels = player.app.pixel_size().map(|pixels| pixels as f32);
-    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::from(pixels) / player.app.pixels_per_point());
     for name in names {
         match player.app.control(name) {
             None => missing.push(format!("{state}: {name}")),
-            Some(control) if !window.expand(0.5).contains_rect(control.rect) => {
-                missing.push(format!("{state}: {name} is cut"));
-            }
+            Some(control) if control.is_cut() => missing.push(format!("{state}: {name} is cut")),
             Some(_) => {}
         }
     }
+}
+
+/// Whether the control called `name` shows whole.
+fn whole(player: &Player, name: &str) -> bool {
+    player.app.control(name).is_some_and(|control| !control.is_cut())
+}
+
+/// Scrolls the list that scrolls until the entry `name` shows whole, by a
+/// third of the list at a time with the wheel; a finger drags it as far. A
+/// list too low for its entries scrolls (`Registry::scrolls`) and shows
+/// its bar (`move_list`).
+fn scroll_to(player: &mut Player, name: &str) {
+    for _ in 0..24 {
+        let Some(&list) = player.app.core().controls().scrolls().first() else { return };
+        if whole(player, name) {
+            return;
+        }
+        let index = |name: &str| name.rsplit('-').next().and_then(|at| at.parse::<usize>().ok());
+        let shown = Move::ALL.len().min(16);
+        let first_shown = (0..shown).find(|&at| player.app.control(&format!("move-choice-{at}")).is_some());
+        let down = first_shown.zip(index(name)).is_some_and(|(first, wanted)| wanted >= first);
+        let step = list.height() / 3.0 * if down { -1.0 } else { 1.0 };
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, step),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        };
+        player.send([egui::Event::PointerMoved(list.center()), wheel]);
+        player.app.advance(0.5);
+    }
+}
+
+/// [`lacking`] for the entries of the list "What the line does": each
+/// shows whole, at once or once the list is scrolled to it.
+fn lacking_in_the_list(player: &mut Player, state: &str, names: &[&str], missing: &mut Vec<String>) {
+    for name in names {
+        scroll_to(player, name);
+        lacking(player, state, &[name], missing);
+    }
+}
+
+/// The squash taken from the list "What the line does", scrolled to.
+fn squash_from_the_list(player: &mut Player) -> Result<(), String> {
+    if player.app.control("move-choice-0").is_none() && player.app.core().controls().scrolls().is_empty() {
+        player.push("fold-move");
+        player.app.advance(0.0);
+    }
+    let index = Move::ALL.iter().position(|&how| how == Move::Squash).expect("every move is listed");
+    let name = format!("move-choice-{index}");
+    scroll_to(player, &name);
+    match player.app.control(&name) {
+        Some(control) if control.enabled && !control.is_cut() => player.push(&name),
+        other => return Err(format!("the list does not offer the squash whole: {other:?}")),
+    }
+    match player.action() {
+        Action::Line(Gesture::Proposed { pick, .. }) if pick.how == Move::Squash => Ok(()),
+        other => Err(format!("the line does not make the squash: {other:?}")),
+    }
+}
+
+/// `names` with the numbers `0..count`, such as `move-choice-0` and on.
+fn numbered(name: &str, count: usize) -> Vec<String> {
+    (0..count).map(|at| format!("{name}-{at}")).collect()
+}
+
+/// The names of `owned` as the survey takes them.
+fn names(owned: &[String]) -> Vec<&str> {
+    owned.iter().map(String::as_str).collect()
 }
 
 /// The top row as it shows: with the lists of tools and kinds where the
@@ -140,13 +209,80 @@ fn left_out(size: Vec2, device: Device) -> Vec<String> {
         player.click_at(player.at(0.08, 0.0));
         player.click_at(player.at(0.0, 0.03));
         lacking(&player, "a bend line", &BEND_ROW, &mut missing);
+        // Last, so that what the states before found stays when one of these
+        // finds no control to press.
+        missing.extend(stopped(move || {
+            let mut missing = Vec::new();
+            new_states(size, device, &mut missing);
+            missing
+        }));
         missing
     };
+    stopped(survey)
+}
+
+/// What `survey` finds, or, where it finds no control to press, the one
+/// line "the survey stopped" with what it missed.
+fn stopped(survey: impl FnOnce() -> Vec<String> + std::panic::UnwindSafe) -> Vec<String> {
     std::panic::catch_unwind(survey).unwrap_or_else(|panic| {
         let said = panic.downcast_ref::<String>().cloned();
         let said = said.or_else(|| panic.downcast_ref::<&str>().map(|said| (*said).to_owned()));
         vec![format!("the survey stopped: {}", said.unwrap_or_default())]
     })
+}
+
+/// The states the fold tools added (D112, D113): the list of the advanced
+/// tools open, the lines of a pair shown, the list "What the line does" with
+/// the squash, the squash waiting, the dots of a tip that opens at several
+/// folds.
+fn new_states(size: Vec2, device: Device, missing: &mut Vec<String>) {
+    let mut player = surveying(Origin::BlankSheet, size, device);
+    player.mirror(false);
+    if player.app.control("tool-advanced").is_some() {
+        player.push("tool-advanced");
+        lacking(&player, "the advanced tools open", &["advanced-choice-0", "advanced-choice-1"], missing);
+    } else {
+        player.push("tool-menu");
+        lacking(&player, "the tools open", &names(&numbered("tool-choice", FoldTool::ALL.len())), missing);
+    }
+    player.key(egui::Key::Escape);
+
+    player.tool(FoldTool::Align);
+    let (acts, _) = several_lines(&mut player);
+    acts.into_iter().for_each(|act| player.act(act));
+    if matches!(player.action(), Action::Aligning(_)) {
+        lacking(&player, "the lines of a pair", top_row(&player), missing);
+        lacking(&player, "the lines of a pair", &["fold-cancel"], missing);
+    } else {
+        missing.push(format!("the lines of a pair do not show: {:?}", player.hint_line()));
+    }
+
+    let mut player = boomerang_hinge(surveying(Origin::BlankSheet, size, device));
+    player.push("fold-move");
+    player.app.advance(0.0);
+    let moves = numbered("move-choice", Move::ALL.len());
+    lacking_in_the_list(&mut player, "the moves of a line", &names(&moves), missing);
+    match squash_from_the_list(&mut player) {
+        Ok(()) => {
+            lacking(&player, "a squash that waits", top_row(&player), missing);
+            lacking(&player, "a squash that waits", &LINE_ROW, missing);
+        }
+        Err(not) => missing.push(format!("the squash: {not}")),
+    }
+
+    let mut player = sky_king_hinge(surveying(Origin::BlankSheet, size, device));
+    if let Err(not) = squash_from_the_list(&mut player) {
+        missing.push(format!("the squash of the Sky King: {not}"));
+        return;
+    }
+    lacking(&player, "the spines", top_row(&player), missing);
+    lacking(&player, "the spines", &LINE_ROW, missing);
+    let view = player.view();
+    for (_, on_packet) in player.state().sight.spines.value().cloned().unwrap_or_default() {
+        if !view.contains(player.at_place(on_packet)) {
+            missing.push(format!("the spines: a dot lies outside the view at {on_packet:?}"));
+        }
+    }
 }
 
 /// [`left_out`] for each of `screens`, several at a time.

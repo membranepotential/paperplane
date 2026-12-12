@@ -37,12 +37,18 @@ pub fn show(ui: &mut Ui, within: Rect, state: &FoldState, line: Waiting, opener:
             widgets::note(ui, text::MOVES_TITLE);
             // A view lower than the list, as on a phone on its side, scrolls
             // the moves under the title. The overlay keeps `SPACE_4` free
-            // in its frame, the card `SPACE_3` around its content.
+            // in its frame, the card `SPACE_3` around its content. Its bar
+            // stands beside the entries whenever they scroll: a floating
+            // bar shows only under a pointer, and a finger has none.
             let control = widgets::metrics(ui).control_height;
             let room = frame.height() - 2.0 * (theme::SPACE_4 + theme::SPACE_3) - ui.min_rect().height();
+            ui.spacing_mut().scroll =
+                egui::style::ScrollStyle { bar_width: theme::SCROLL_BAR_GUTTER, ..egui::style::ScrollStyle::solid() };
             let entries = egui::ScrollArea::vertical().id_salt("fold-moves").max_height(room.max(control));
             let shown = entries.show(ui, |ui| moves_of(ui, state, line, moves));
-            registry::record_scroll(ui.ctx(), shown.inner_rect);
+            if shown.content_size.y > shown.inner_rect.height() + 0.5 {
+                registry::record_scroll(ui.ctx(), shown.inner_rect);
+            }
             (shown.inner, ui.min_rect().expand(theme::SPACE_3))
         });
     let beside = tools::let_go_beside(ui, list, opener);

@@ -192,6 +192,6 @@ The fuzz test draws these lines too ([the fuzz test](README.md#the-fuzz-test)).
 
 ## What is open
 
-- **`Dependent` and `TwoNear` through the screen.** The tests of the screen meet `Parallel`, `NoLine` and `NoneNear`; no test builds a pair that the engine refuses as `Dependent`, or an edit after which two lines land where one did.
+- **`Dependent` through the screen.** The tests of the screen meet `Parallel`, `NoLine`, `NoneNear` and `TwoNear` (`two_lines_that_land_at_one_place_are_chosen_again`). A new pair from the screen is never `Dependent`: the picker gives one point per place of the packet, and the screen does not take the same line twice in a pair. A stored step can become `Dependent` after an edit of an earlier step; no test builds that edit.
 - **The tolerance of 1 mm** rests on no measurement of how far real edits move a landing. Landings move up to about five times as far as the features (see Cost).
 - **Near a double root an edit can switch roots without an error** (see What it rests on). The fold screen could warn when two lines of a pair land within a few millimetres of each other.

@@ -132,6 +132,18 @@ fn the_list_of_moves_says_what_each_move_does() {
     }
 }
 
+/// The same list on a phone on its side, too low for its five entries: it
+/// scrolls, and its bar stands beside the entries without a pointer.
+#[test]
+fn a_list_of_moves_too_low_for_its_entries_shows_its_bar() {
+    let player = Player::phone_of(Origin::BlankSheet, 844.0, 390.0);
+    let mut player = the_line_of_step(player, 3);
+    player.push("fold-move");
+    player.app.advance(0.5);
+    assert!(!player.app.core().controls().scrolls().is_empty(), "the list scrolls");
+    check(&mut player, "moves-on-its-side", "phone");
+}
+
 /// The two inside reverse folds of the waterbomb base wait for their
 /// press: the tips that go between the layers are outlined dashed.
 #[test]
