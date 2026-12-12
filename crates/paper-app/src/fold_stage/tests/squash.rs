@@ -165,6 +165,50 @@ fn each_spine_of_the_sky_king_folds_as_the_engine_says() {
     }
 }
 
+/// A squash whose spine is gone after an edit says what happened, names
+/// its first step as part of a squash, and opens again at a place chosen
+/// on the paper: "Choose the place again" puts its line back on the paper
+/// before it, with the spines marked, and the squash folded there takes the
+/// place of the old one. The step after it stays.
+#[test]
+fn a_squash_whose_spine_is_gone_opens_again_at_a_place_chosen() {
+    let mut player = sky_king_hinge(Player::desktop(Origin::BlankSheet));
+    let before = player.packet().clone();
+    player.choose_move(Move::Squash).expect("squash listed");
+    let spines = player.state().sight.spines.value().cloned().expect("spines");
+    let Action::Line(Gesture::Proposed { draft, .. }) = player.action().clone() else { panic!() };
+    let made = squash(&before, &draft.spec(), &FlapChoice::All, Direction::Valley, Some(spines[0].0)).expect("squash");
+    // The stored spine off every fold, as an edit of an earlier step that
+    // moved the fold it named leaves it; then one more step.
+    let mut steps = sky_king().steps;
+    let Step::Reverse { line, way, flaps, .. } = made.steps[0].clone() else { panic!("{:?}", made.steps[0]) };
+    steps.push(Step::Reverse { line, way, flaps, spine: Some(mm(1.0, 1.0)) });
+    steps.push(made.steps[1].clone());
+    let last = fold(free_mm(0.0, 20.0, 0.0), Direction::Valley);
+    steps.push(last.clone());
+    let mut player = opened(Player::desktop(Origin::BlankSheet), sky_king().paper, steps);
+    let said = "This step opens the flap of a squash, at a fold that is no longer where it was: an earlier step \
+                changed. Choose the place again, or delete the step.";
+    assert!(player.hint_line().join(" ").contains(said), "{:?}", player.hint_line());
+    assert!(player.app.shows_text(said), "the step list says it too");
+    player.push("step-choose-place");
+    let shown = player.state().sight.spines.value().cloned().expect("the spines are marked");
+    assert_eq!(shown.len(), 3, "the nose opens at three folds");
+    let near = |a: DVec2, b: DVec2| a.distance(b) < 1e-9;
+    assert!(spines.iter().all(|then| shown.iter().any(|now| near(now.0.0, then.0.0))), "the same three places");
+    let Action::Line(Gesture::Proposed { draft, .. }) = player.action().clone() else { panic!() };
+    let again = squash(&before, &draft.spec(), &FlapChoice::All, Direction::Valley, Some(shown[0].0)).expect("squash");
+    player.key(Key::ArrowRight);
+    assert_eq!(spine_of(&player), Some(shown[0].0));
+    player.push("fold-commit");
+    player.settle();
+    let steps = &player.program().steps;
+    assert_eq!(steps.len(), 15, "the squash takes the place of the old one: {:?}", player.hint_line());
+    assert_eq!(steps[12..14], again.steps, "the squash at the spine chosen");
+    assert!(near(steps[12].spine().expect("a spine").0, made.steps[0].spine().expect("a spine").0));
+    assert_eq!(steps[14], last, "the step after it stays");
+}
+
 /// A sentence of a refused spine that says "marked" has its mark (D113):
 /// a sheet folded in half with the free corner of both layers folded
 /// over, whose tip the corner holds shut (the paper of `paper_fold`'s

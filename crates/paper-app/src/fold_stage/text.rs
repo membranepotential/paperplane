@@ -4,6 +4,7 @@ use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ReverseWay, ShapeEr
 
 use super::align::{Mover, Said};
 use super::propose::{FlapRun, Kind, Move, NotHere, Why};
+use super::reopen::Opener;
 use super::settle::Dropped;
 use super::shaping::BendWhy;
 use super::steps::{Held, Made, Role, Seen, What};
@@ -171,18 +172,44 @@ pub fn progress(shown: usize, total: usize, one_side: bool) -> String {
 }
 
 /// The hint line for a program with a step that the engine refuses. `row`
-/// is the step's row in the step list.
-pub fn cannot_fold(row: usize, error: &FoldError) -> String {
-    format!("Step {row} cannot be folded. {}", stale_step(error))
+/// is the step's row in the step list; `opener` says what the step opens,
+/// if it opens a tip.
+pub fn cannot_fold(row: usize, error: &FoldError, opener: Option<Opener>) -> String {
+    format!("Step {row} cannot be folded. {}", stale_step(error, opener))
 }
 
 /// Why a step of the list does not fold: after a change to an earlier
 /// step, or in a plane read from a file. The shell's words for a line that
-/// is no line tell the player to pick other points; nobody is picking.
-pub fn stale_step(error: &FoldError) -> &'static str {
-    match error {
-        FoldError::LineUndefined | FoldError::LineMissesPaper => "The line of this step is not on the paper.",
-        other => fold_error(other),
+/// is no line tell the player to pick other points; nobody is picking. A
+/// reverse fold or squash whose place to open is gone says so, not what a
+/// new line needs (D113).
+pub fn stale_step(error: &FoldError, opener: Option<Opener>) -> String {
+    match (error, opener) {
+        (FoldError::LineUndefined | FoldError::LineMissesPaper, _) => {
+            "The line of this step is not on the paper.".to_owned()
+        }
+        (
+            FoldError::NoSpine { why: why @ (WhyNoSpine::NoFold | WhyNoSpine::Several), candidates, .. },
+            Some(opener),
+        ) => {
+            let what = match (opener, why) {
+                (Opener::Reverse, WhyNoSpine::Several) => {
+                    "The tip of this reverse fold now opens at more than one fold"
+                }
+                (Opener::Reverse, _) => "This reverse fold opened its tip at a fold that is no longer where it was",
+                (Opener::Squash, WhyNoSpine::Several) => {
+                    "This step opens the flap of a squash, and its tip now opens at more than one fold"
+                }
+                (Opener::Squash, _) => "This step opens the flap of a squash, at a fold that is no longer where it was",
+            };
+            let then = if candidates.is_empty() {
+                "Undo that change, or delete the step."
+            } else {
+                "Choose the place again, or delete the step."
+            };
+            format!("{what}: an earlier step changed. {then}")
+        }
+        (other, _) => fold_error(other).to_owned(),
     }
 }
 
@@ -557,6 +584,7 @@ pub fn align_refused(why: &FoldError) -> &'static str {
 
 /// The button that chooses an aligned line again.
 pub const CHOOSE_AGAIN: &str = "Choose the line again";
+pub const CHOOSE_PLACE_AGAIN: &str = "Choose the place again";
 
 /// The hint line once the first thing is chosen by a click.
 pub fn second(tool: FoldTool, touch: bool) -> String {

@@ -145,13 +145,33 @@ pub struct Pick {
     /// where the engine finds several (D113). `None`: the engine finds it.
     /// A fold and a tuck have none, and [`Pick::spine`] says so.
     spine: Option<PaperPoint>,
+    /// The steps that the line folds in place of: a reverse fold or squash
+    /// whose place is chosen again after an edit. `None`: it folds on.
+    replaces: Option<Replacing>,
+}
+
+/// Steps of the program that a line which waits is folded in place of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replacing {
+    pub at: usize,
+    pub count: usize,
 }
 
 impl Pick {
     /// The move `how` of the flaps the screen suggests, at the spine the
     /// engine finds.
     pub fn of(how: Move) -> Pick {
-        Pick { how, flaps: FlapPick::Suggested, spine: None }
+        Pick { how, flaps: FlapPick::Suggested, spine: None, replaces: None }
+    }
+
+    /// The move `how`, folded in place of the steps `replaces`.
+    pub fn replacing(how: Move, replaces: Replacing) -> Pick {
+        Pick { replaces: Some(replaces), ..Pick::of(how) }
+    }
+
+    /// The steps the line folds in place of, if it does.
+    pub fn replaces(self) -> Option<Replacing> {
+        self.replaces
     }
 
     /// The same move with these flaps. Other flaps can open at other

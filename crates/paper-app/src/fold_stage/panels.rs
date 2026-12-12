@@ -12,7 +12,7 @@ use paper_geom::{DVec2, DVec3, Line2};
 
 use super::pattern_view::PatternView;
 use super::steps::{Entry, Made, Seen, What, entry_of};
-use super::{Command, FoldState, Way, bench, propose, text};
+use super::{Command, FoldState, Way, bench, propose, reopen, text};
 use crate::plane::{FlightReady, Plane};
 use crate::throw_stage::text as flight_text;
 use crate::ui::pen::Pen;
@@ -84,7 +84,8 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) 
             command = edit_buttons(ui, entry, state.sight.turns, side).or(command);
         }
         if let Some((step, error)) = fails {
-            widgets::verdict(ui, text::stale_step(error), Tone::Problem);
+            let opener = reopen::opener(plane, step, entry.steps.end);
+            widgets::verdict(ui, &text::stale_step(error, opener), Tone::Problem);
             // An aligned line whose landing moved is chosen again (D112).
             let again = matches!(error, FoldError::Unaligned(Unaligned::NoneNear { .. } | Unaligned::TwoNear));
             if shown.is_some()
@@ -92,6 +93,17 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) 
                 && widgets::tool_button(ui, TestId::new("step-choose-again"), text::CHOOSE_AGAIN, false, true).clicked()
             {
                 command = Some(Command::Again(step));
+            }
+            // A reverse fold or squash whose place is gone opens again at a
+            // place chosen on the paper (D113).
+            let places = reopen::places_now(plane, entry).filter(|places| *places > 0);
+            if shown.is_some()
+                && opener.is_some()
+                && places.is_some()
+                && widgets::tool_button(ui, TestId::new("step-choose-place"), text::CHOOSE_PLACE_AGAIN, false, true)
+                    .clicked()
+            {
+                command = Some(Command::Reopen(entry.steps.start));
             }
             if shown.is_some()
                 && widgets::tool_button(ui, TestId::new("step-delete-failed"), text::DELETE_FAILED, false, true)
