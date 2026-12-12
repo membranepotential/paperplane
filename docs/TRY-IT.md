@@ -1,136 +1,288 @@
 # Try it
 
-How to start the program and what to try first. For the owner and for anyone who tests it. State: 2026-12-12, after bundles 10 and 11: new in the evening build are the corner bend marked on the shaped plane and five smaller points of the fold and throw screens (item 7.6); the Zero Fighter's fold program can be opened (item 7.7); the fold tools "Align" and "Squash" and the choice where a tip opens came the same day (item 7.4), with the fixes of their two fix rounds; before them came bundle 5 with the throw loop, the rule for reverse folds, and the message for a window that is too small. The list of what is known to be weak is at the end, so that you do not report what is already known.
+A guide to Paperplane for whoever tests it: how to start it, what each screen can do, how to use each feature with the mouse, the keys and a finger, and what to look for. It is ordered by screen: Fold, Shape, Throw, then saving and the rest. A known weakness is named where you meet it, with a link to its row in [WEAKNESSES.md](WEAKNESSES.md#the-list), so that you need not report it again. Report anything else in any form; every remark gets a row in [REQUESTS.md](REQUESTS.md).
 
-Back to the [documentation hub](README.md). Report what you find in any form; every remark gets a row in [REQUESTS.md](REQUESTS.md).
+Back to the [documentation hub](README.md).
 
-## Start it
+## New since your last test (2026-12-12)
 
-### As a native program
+- No bar at the bottom of any screen. The hint now stands under the fold tools, the throw tools stand at the foot of the left panel, and the timeline floats as a card: [the hint](#the-top-row-and-the-hint), [the throw tools](#after-the-landing).
+- A point dragged onto a crease or an edge lands there, and a fold line waits for "Fold": [Point to point](#point-to-point).
+- "Other folds" (key T) always opens, and says what each fold needs: [Other folds](#other-folds).
+- The lists of the top row open right under their button: [the top row](#the-top-row-and-the-hint).
+- One key press per row of the step list, also in "Fold it step by step": [the step list](#the-step-list-undo-and-the-crease-pattern).
+- "Save to a file" and "Open a file" use the system's file dialog in the native program: [saving](#saving-and-opening-planes).
+- Not in this build yet, and to follow: a press on the plane that throws it, the throw arrow, Shift and drag to move through the replay, handles in the Shape view, and a visible bend of a bending sheet.
+
+## Start
+
+### Natively
 
 1. In the repository root, run `cargo run --release -p paper-app`. The first build takes a few minutes. A window opens with the plane gallery.
-2. To open a plane directly, add options after `--`, for example `cargo run --release -p paper-app -- --plane blank_sheet` or `-- --plane nakamura_lock --step throw`. All options: [paper-app README](../crates/paper-app/README.md#native-program).
+2. To open a plane directly, add options after `--`, for example `-- --plane blank_sheet` or `-- --plane nakamura_lock --step throw`. Every option is in the [paper-app README](../crates/paper-app/README.md#native-program).
 
-### In the browser on this computer
+### In the browser
 
 1. Check that the build tool is there: `trunk --version` prints a version. If not, install it with `sudo pacman -S trunk`.
-2. In the repository root, run `trunk serve --release`. When the build is done it prints the address it serves on, `http://127.0.0.1:8080`.
-3. Open `http://127.0.0.1:8080` in Chromium or Firefox. The page says "Loading" and then shows the gallery.
-4. To see which graphics path the browser took, open the menu (top right) and choose "About Paperplane". A line such as "Draws with WebGPU on NVIDIA GeForce GTX 1650." names the path and the graphics adapter. If it ends with "without the graphics card", the browser draws on the CPU; the program then also shows a warning line by itself.
+2. In the repository root, run `trunk serve --release`. When the build is done it prints its address, `http://127.0.0.1:8080`.
+3. Open that address in Chromium or Firefox. The page says "Loading" and then shows the gallery.
+4. To see how the browser draws, open the menu (top right) and choose "About Paperplane". A line such as "Draws with WebGPU on NVIDIA GeForce GTX 1650." names the graphics path. If it ends with "without the graphics card", the browser draws on the CPU, and the program says so in a line of its own.
 
 ### On a phone
 
 1. Connect the phone to the same network as the computer.
-2. On the computer, run `trunk serve --release --address 0.0.0.0`.
-3. Find the computer's address with `ip -4 addr show scope global` (for example `192.168.1.10`).
-4. On the phone, open `http://<that address>:8080`. The gallery appears in the narrow layout. Hold the phone upright: Paperplane needs at least 348 by 624 points (or 320 by 684), as on an iPhone 17 or a phone of similar size. On its side a phone fits in the browser only if it is 828 points wide inside its notch and at least 388 high, which of today's iPhones only the Pro Max size reaches, and only with Safari's bar collapsed; every other phone on its side says "Turn the phone upright". On a smaller screen it shows one sentence that says what to do instead.
+2. On the computer, run `trunk serve --release --address 0.0.0.0`, and find its address with `ip -4 addr show scope global` (for example `192.168.1.10`).
+3. On the phone, open `http://<that address>:8080`. The gallery appears in the narrow layout. Over plain `http` the phone draws with WebGL2; that is expected.
 
-Over plain `http` from another device a browser offers no WebGPU, so the phone uses WebGL2. That is expected.
+Hold the phone upright: Paperplane needs at least 348 by 624 points (or 320 by 684). On its side only the largest phones fit; every other one says "Turn the phone upright: Paperplane needs more room." A window that is too small shows "Make the window larger: Paperplane needs more room." in place of the screens and changes nothing; make it larger and all is back ([D111](interface/README.md#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing)).
 
-## The session log
+### The gallery
 
-Paperplane keeps a log of each session on your machine: what you did and what the program answered. Nothing is sent anywhere. The menu entry "Session log" says where it is. How to read one: [architecture/session-log.md](architecture/session-log.md).
+The program starts in the gallery. The blank sheet comes first ("Blank A4 sheet"), then eight planes: darts and gliders. A card opens the plane's page: a picture you turn with a drag and zoom with the wheel, five fixed views, the facts, and the sources of the design. Check here whether a plane looks crooked.
 
-- Native program: one folder per session in `~/.local/state/paperplane/sessions/`; "Show the folder" opens it. To point us to a moment, give the time of day ("about 14:30") or what you did ("the third throw"). The newest 30 sessions stay.
-- Browser and phone: the log stays in the tab until you close it. "Download the session log" saves one file; send that file. On a phone the file is in Downloads (Android) or in the Files app (iPhone).
+- "Open this plane" takes the plane into work, in the Fold step.
+- "Fold it step by step" opens it at the bare sheet, with every fold still ahead: press the right arrow key to watch it being folded, one row of the step list per press.
+- "Throw it" opens the Throw step.
+- The step tabs at the top (1 Fold, 2 Shape, 3 Throw) open the plane on the page in that step.
+
+If the plane in work has changes that are not saved, the program asks first: "Open", "Save mine first" or "Keep mine". The menu entry "Choose a plane" brings you back to the gallery from every step.
+
+## Fold
+
+The Fold step shows the paper on a workbench. The left panel holds the step list and the crease pattern, the right panel the sheet's numbers and the balance drawing. On a phone the panels are one sheet at the bottom, with the tabs "Steps", "Pattern" and "Balance"; tap its grip to open it.
+
+### The top row and the hint
+
+Over the view stands one row of buttons: the tools "Point to point", "Edge to edge", "Two points" and "Advanced" (which holds "Align" and "Free"), the kinds "Valley", "Mountain" and "Crease", then "Other folds" and "Mirror". With a mouse each button shows its key in its upper right corner: 1 to 5 for the tools, V, M and C for the kinds, T for "Other folds". Every button's tip says what it does. On a phone one button holds the tools and one the kinds, each opening a list.
+
+A list opens right under its button. Escape or a press beside it closes it; while it is open the other buttons are off.
+
+Under the row a note says what the tool in force does, for example "Pick a point, then where it lands, or drag it onto an edge or a crease: the paper folds to lay it there." The same place shows the hint: what you are doing, why a line is refused, why a grey button is off (click or tap it to read why). While a list covers the note, the hint stands at the bottom of the view.
+
+Known to look wrong: on a phone with the sheet open, the hint at the bottom of the view covers the lower part of the paper and reaches into the sheet's grip. It is known; you need not report it.
+
+### Point to point
+
+The fold lays one point onto another. The crease runs halfway between the two points, not through them; for a line through both, use "Two points".
+
+- **Onto a point.** Drag a point onto another marked point. Round marks show the points a fold can use: corners, crease ends, crossings, middles of edges.
+- **Onto a crease or an edge.** Drag a point onto a crease or an edge, away from the marks. The point lands on that line under the pointer and slides along it in whole millimetres as you move. Yellow dots on the line mark the places where the fold runs through a corner or the end of a crease; near one, the landing snaps to it. The hint says what lands where, for example "The corner lands on the crease. The fold runs through the end of a crease, marked yellow. Let go to keep the line; “Fold both sides” makes it."
+- In both cases letting go only leaves the line waiting with its preview. "Fold" (or "Fold both sides" with Mirror on) or Enter makes it ([D121](interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it)).
+
+Example on a blank A4 sheet: drag the lower left corner onto the upper left corner and press Enter. The sheet is folded in half across.
+
+Example with a crease: first crease the centre (see [Two points](#two-points)). Then choose "Point to point" and "Valley", drag the upper left corner onto the centre crease and hold. The crease turns yellow and dots show on it. Move along the crease: at the dot 105 mm below the top the hint names "the end of a crease". Let go: nothing folds yet. Press "Fold both sides": both top corners fold to the crease, the first fold of the classic dart. One undo takes both back.
+
+On a phone the finger covers the point, so a round lens above the finger shows the yellow line, the dots and where the point lands.
+
+### Edge to edge
+
+The fold lays one edge onto another edge or onto a crease. Drag the edge onto the other one. Where several edges lie on each other, the pointer takes the shortest; a second press on the same place takes the next.
+
+Example: after the centre crease, drag the top edge, left of the middle, onto the centre crease. The top left corner folds down along a slanted line, and with Mirror on the right corner too.
+
+### Two points
+
+The fold runs through two points. Click the two points, or drag from one to the other.
+
+Example: choose "Two points" and "Crease", click the middle of the bottom edge and the middle of the top edge, and press "Crease". The sheet gets a guide line down its centre and stays flat.
+
+A point at a measure: click on an edge where no mark is. A card shows the distance along the yellow edge in millimetres, with a slider; click the number and type the value you want, such as 20 or 20,5 mm. On a phone that card covers much of the paper ([row 45](WEAKNESSES.md#the-list)).
+
+### Align
+
+"Align" (key 4, behind "Advanced") is for folds that the three tools above cannot make. You state two facts about the fold line, one per pick, and the program finds the line that fits both. Each pick is one of three:
+
+- **Click a point:** the fold passes through it.
+- **Click an edge or a crease:** the fold crosses it at a right angle, so the line folds onto itself.
+- **Drag a point onto an edge or a crease** (or a line onto a point): the fold lays what you dragged onto the other.
+
+After the first pick the point or line turns yellow, and the hint says what is fixed and which picks may follow. After the second pick the line waits like any other. The note under the tools says it in one line: "Pick twice: a point the fold passes through, a line it crosses square, or drag a point onto a line."
+
+Example on a blank A4 sheet ([D112](interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments)):
+
+1. Switch "Mirror" off. With Mirror on, a fold whose mirror image paper cannot make is refused, and the hint says to switch Mirror off.
+2. Press 4. The tool button shows "Align".
+3. Click the lower left corner. It turns yellow, and the hint says "The fold goes through this point. One more: …".
+4. Drag the lower right corner onto the left edge and let go there. One line waits: the only fold through the first corner that puts the second corner on the left edge, at 45°.
+5. Press Enter. The bottom edge lies on the left edge.
+
+When more than one line fits both picks, each shows in pencil, the one nearest the pointer in bold. To try it: undo, crease the diagonal with "Two points" and "Crease" from the lower left to the upper right corner, then press V and 4. Drag the middle of the left edge onto the diagonal crease, then drag the upper left corner onto the right edge. The hint says "2 lines fit both picks." Move the mouse to make one bold, or press 4 for the next; click it or press Enter to take it, then Enter folds. "Cancel" or Escape leaves the choice. On a phone, tap a line to make it bold and tap it again to take it.
+
+Known: with Mirror on, the program in rare cases finds no second fold of a pair although one exists, and says "The program found no single fold that makes …" ([row 139](WEAKNESSES.md#the-list)).
+
+### Free
+
+"Free" (key 5, behind "Advanced") folds along a line you draw: drag across the paper. Its ends snap to marked points, and within 4° the line snaps parallel or square to an edge or a crease; the hint then says "Square to an edge." Hold Alt to draw by hand without snapping.
+
+### Valley, Mountain, Crease and Mirror
+
+- **Valley** (V): the flap comes up toward you. Drawn as blue dashes.
+- **Mountain** (M): the flap goes down behind. Drawn red, dash and dot.
+- **Crease** (C): fold and unfold again. It leaves a guide line to fold to, and the button says "Crease".
+- **Mirror** (on at the start): each fold is made on both sides of the mirror line, as one step and one undo; the button then says "Fold both sides". The mirror line is the long centre line of the sheet; "Set as mirror line" in the right panel moves it onto a crease. A fold along the mirror line, or across it at a right angle, is made once.
+
+### A line that waits
+
+While a line waits, it shows as a fold line with the paper that will move as a pale shape in its new place. The line's row under the top row acts on it:
+
+- "Fold" (or "Fold both sides", "Crease") or Enter makes it. "Cancel" or Escape lets it go.
+- "Other side" moves the paper on the other side of the line.
+- "Flaps" opens a list when several flaps lie on each other: choose which of them the fold moves, each with its area, such as "Top flap: 12 cm²".
+- A fold paper cannot make is refused: the line turns red, the paper in the way is outlined, and the hint says why. Where a line near yours works, it shows grey, and "Use the nearest line that works" moves your line onto it.
+- "Turn over" in the left panel turns the paper over, to fold on its underside.
+
+### Other folds
+
+"Other folds" (key T) opens a list of what a fold line can do besides a plain fold: "Plain fold", "Tuck", "Inside reverse fold", "Outside reverse fold" and "Squash". Each entry has a line that says what it does.
+
+- **Without a line**, or with the kind Crease, the list is titled "What a fold line can do". Every entry is grey and says what it needs, for example "Draw a line across a folded tip first." Close the list, draw the line, open it again ([D120](interface/README.md#d120-other-folds-opens-without-a-line-and-says-what-each-fold-needs)).
+- **With a line that waits**, the list is "What the line does". A move the paper can make for the line can be chosen; a move it cannot make is grey with its reason. Paper that goes under other paper shows as a dashed outline.
+- A half-made line stays as it was: pick the first corner of "Point to point", press T, then Escape, and the corner is still chosen.
+
+The moves:
+
+- **Tuck:** the flap slides under the layers above it, as into a pocket.
+- **Inside or outside reverse fold:** the tip of a flap folded in two turns in between its layers, or out around them. To try one: fold a blank sheet in half, then draw a slanted line across one corner of the folded edge and choose "Inside reverse fold".
+- **Squash:** the flap opens and is pressed flat on the line. To try it, with Mirror off: fold the sheet in half with "Point to point" (lower left corner onto upper left corner, Enter). Press 3, click the middle of the folded edge and the upper left corner, press T and choose "Squash", then Enter. The squash makes two steps, and one undo takes both back.
+
+Where a tip can open at more than one of its folds, yellow dots mark them, and a number beside a dot says how many share it. Point at a dot or press it to see its fold, or press the left and right arrow keys; Enter or "Fold" folds the one shown. To try it, open the file `crates/paper-app/tests/programs/sky-king-nose.paperplane` with "Open a file", switch Mirror off, press 3, click the two ends of the short crease of step 11 (27 mm long), press T and choose "Squash".
+
+Known: a squash shows as two rows of the step list, and the list does not call it a squash ([row 129](WEAKNESSES.md#the-list)). The preview of a reverse fold shows only arrows and dashed outlines ([row 41](WEAKNESSES.md#the-list)). Sink folds are not in the program.
+
+### The step list, undo and the crease pattern
+
+- **The step list** names each step, such as "Valley folds, both sides". A press on a row shows the paper after that step; "Previous", "Next" and the arrow keys walk one row per press, so the two folds of a mirrored pair come and go together. A fold made at an earlier step replaces the later ones; the program asks first, with "Fold here" or "Keep them".
+- "Delete this step" takes the step shown out; the later steps are folded again without it. A step can be turned, for example with "Make it a mountain fold". An earlier step's line cannot be changed, only deleted and folded again ([row 39](WEAKNESSES.md#the-list)).
+- **Undo and redo** stand at the top right: Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y.
+- **The crease pattern** in the left panel shows every line: blue dashes valley, red dash and dot mountain, grey guide lines and the mirror line, yellow the step shown. Click it to open it large over the view; the wheel or two fingers zoom it, a drag moves it, "Close" or Escape goes back.
+- **The sheet panel** says whether the plane is symmetric, or names the fold that has no partner.
+
+## Shape
+
+Press "2 Shape". The plane stands in the hall in its shape, and the left panel (on a phone the tab "Shape") holds a slider for each fold that can open: "Wing angle", "Keel", or "Fold 4" for others. 180° is pressed flat, as folded.
+
+- Drag a slider, or reach it with Tab and use the arrow keys. The fold it moves shows in yellow on the plane while you point at it or move it.
+- "Both sides alike" is on: the two sides of a mirrored pair share one slider. Switch it off for a plane that is bent on purpose.
+- A line above the sliders names the folds that cannot open and why, such as "The folds of steps 2 and 3 stay shut: later folds hold them."
+- The balance drawing shows the plane from the side, its centre of mass and where the lift acts, with a verdict such as "The air holds it level: it glides".
+
+**Bend a corner.** Press "Bend a corner". The plane stays as it is. Click two points on the edges of the plane: the corner beyond the line bends. A green dashed line shows on the paper that bends, the hint says what bends, and "Bend" or Enter makes it. A slider such as "Bend 1, both sides" then sets the bend in degrees; "Remove this bend" takes it away. With Mirror off, the wing you mark the line on is the one that bends, and "Flaps" offers the other wing. A click beside the plane says so in the hint ([D114](interface/README.md#d114-a-bend-line-is-marked-on-the-shaped-plane)).
+
+Known: a typed measure on an outer edge needs a press on the plane itself ([row 143](WEAKNESSES.md#the-list)).
+
+## Throw
+
+Press "3 Throw". The plane is in the hand at the throw line of the hall. The left panel is the throw panel, the right panel shows the flight and its record. On a phone they are the tabs "Throw" and "Flight" of the sheet.
+
+### Aim and hold
+
+This is the way to throw at the start.
+
+1. Press on the hall where the throw should go. Up and down set the angle, left and right the direction.
+2. Hold to charge. A gauge beside the pointer fills from a toss to a hard throw in about a second and shows the speed.
+3. Move to correct the aim while you hold. Let go to throw.
+
+Escape, the right mouse button, or a drag onto the "Cancel" field calls the throw off. A pointer that only moves over the hall aims nothing. With the keys: hold Space to charge, let go to throw; the arrow keys aim. With a finger: drag to aim, hold to charge, lift to throw.
+
+A throw by hand is never exact: the release gets a small error that grows with the strength, and the result card states what was really thrown.
+
+### Set the throw by numbers
+
+Switch on "Set the throw by numbers" in the throw panel. Fields with sliders set "Speed", "Angle", "Direction", "Tilt" and "Bank"; "Throw" or Space throws with exactly these values. Type a number and press Enter, for example 7,5 m/s. This is the way for experiments: change one value, throw again, compare.
+
+Under the speed slider a yellow band marks the speeds at which the plane glides, and a line says them in numbers. A red mark "can fold up" shows the slowest speed at which a test throw at the angles set folded the plane up. The program finds it by test throws while you look; meanwhile the panel says "Looking for the speed it can fold up at." and nothing in the panel moves when the mark comes ([D77](interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)).
+
+### In flight
+
+The camera follows the plane. A click or Space skips to the end. A drag with the right button turns the view, the wheel zooms, and "Follow the plane" (in the panel "Follow") gives the view back to the camera.
+
+### After the landing
+
+A result card shows distance and time, one sentence of what happened, and one tip. Its buttons:
+
+- "Throw again" puts the plane back into the hand, set up as before, and throws nothing. A still press on the hall does the same.
+- "Slow-motion replay" plays the flight again.
+- "Change the plane" opens the step where the tip can be followed.
+- "Hide" takes the card away; "Show the result" brings it back.
+
+The timeline floats as a card at the bottom of the view: a play button and a slider with a mark for each event of the flight. Drag the slider to any moment. In the replay, "Slow motion" switches the speed and "Back to the result" closes it.
+
+The tools stand at the foot of the throw panel and stay in place while the panel scrolls; on a phone they stand at the top left of the view. "Repeat the throw" ("Repeat") throws the last throw once more, a little different each time, as a hand does. "Throw it 20 times" ("20 throws") throws twenty with small changes and draws all paths; its card gives the range of distances.
+
+Known to look wrong: in a desktop window narrower than about 1190 points the hint at the top of the view is one line and loses its end. On a phone the mark of the landing spot can show through the hint. Both are known.
+
+### Paper bends
+
+The switch "Paper bends" in the throw panel lets the wings give way under the air ([D73](interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)). It is off at every start. To compare: throw, then with the result still on screen flip the switch and press "Repeat the throw". The same throw flies with the other paper, and the card says "Bent up to …". Both papers fold up by the same rule, so where they differ, the paper is the reason. A bending flight in the browser plays at about 28 frames a second ([row 73](WEAKNESSES.md#the-list)).
+
+### What flights to expect
+
+- Flights are shorter and steeper than real ones: a firm throw lasts 2 to 3 seconds ([row 68](WEAKNESSES.md#the-list)).
+- The Stable, The Basic and the Heavy-Nosed Plane roll off when released a few degrees crooked ([row 69](WEAKNESSES.md#the-list)).
+- A blank sheet flies like a stiff board ([row 27](WEAKNESSES.md#the-list)). Stiff, it can end falling nose first along its own plane, almost straight down. Bending and thrown hard, it can rear up and slide back tail first. Its card says "Bent up to 0.0°" and it is drawn flat, although the model bends it: a sheet has no fold to measure the bend at. The reasons are in [blank-sheet.md](flight/blank-sheet.md).
+
+## Saving and opening planes
+
+The menu (≡ at the top right) holds the saving entries; the design is in [saving.md](interface/saving.md).
+
+- **"Save as a copy"** puts the plane on your shelf "My planes". A dialog asks for its name: type it and press Enter, or Escape to cancel. An empty name or a name already on the shelf is refused with a sentence under the field. A notice says "Added “…” to My planes." The first "Save" of a new plane does the same.
+- **"Save"** or Ctrl+S saves a saved plane again without asking. The top bar shows the plane's name, with ", changed" while it has unsaved changes. "Rename" renames it.
+- **The plane in work is kept by itself.** Close the window or the tab and start again: the plane and the step are back. Natively, "Quit Paperplane" (the last entry of the menu) does the same, and with unsaved changes it says first what is kept.
+- **In the gallery**, "My planes" shows each saved plane with a picture. Its page has "Rename", "Duplicate", "Save to a file" and "Delete".
+- **"Save to a file"** writes a `.paperplane` file that you can send to someone. Natively it opens the system's save dialog, which proposes the plane's name and starts in `Documents/Paperplane` if that folder exists, else in `Documents`. Choose a folder and save: the notice says "Wrote “…” to the folder …". "Cancel" writes nothing. In the browser the file is a download.
+- **"Open a file"** in the gallery opens a plane file again. Natively it opens the system's open dialog, which shows `.paperplane` and `.ron` files. The plane goes onto "My planes" and opens in the Fold step. You can also drop the file onto the window. In the browser it opens the browser's file picker.
+
+Where no dialog can be shown, the program says "Paperplane could not open a file dialog here, so it wrote “…” to the folder …" and offers "Show the folder" ([D127](interface/saving.md#d127-natively-a-plane-file-goes-through-the-systems-file-dialog)).
+
+Known: two windows or tabs share one plane in work, so save a plane before you close a second window ([row 84](WEAKNESSES.md#the-list)).
+
+## Other
+
+### The menu
+
+The menu holds "Choose a plane", the saving entries, "Session log", "About Paperplane", and natively "Quit Paperplane". On a desktop its button shows the name of the plane in work.
+
+### The planes
+
+The gallery holds the blank sheet and eight planes: Classic dart, Nakamura lock, The Stable, The Basic, Heavy-Nosed Plane, The Champ, Suzanne and Front Four. `cargo run -p paper-app -- --planes` lists their names for `--plane`.
+
+The Zero Fighter, Takuo Toda's plane, is no plane of the gallery yet ([row 146](WEAKNESSES.md#the-list)). Open its fold program with `cargo run --release -p paper-app -- --program crates/paper-fold/tests/corpus/zero_fighter.ron` and walk through its steps in the step list. Its nose lock is an approximation ([row 147](WEAKNESSES.md#the-list), [zero-fighter.md](folding/zero-fighter.md)).
+
+A plane's crease pattern can be written as a FOLD file, which origami programs read: `cargo run --release -p paper-cli -- --preset classic_dart --export-fold dart.fold`.
+
+### The session log
+
+Paperplane keeps a log of each session on your machine: what you did and what the program answered. Nothing is sent anywhere. The menu entry "Session log" says where it is; how to read one is in [session-log.md](architecture/session-log.md).
+
+- Natively: one folder per session in `~/.local/state/paperplane/sessions/`; "Show the folder" opens it. To point us to a moment, give the time of day or what you did ("the third throw").
+- In the browser: the log stays in the tab until you close it. "Download the session log" saves it as one file.
 - Switch it off: start with `--journal off`, or set `PAPERPLANE_JOURNAL=off`.
 
-## A first round, ten minutes
+### Measure your own paper
 
-1. **Gallery.** Click a plane's card. Its page opens with a picture you can turn, five fixed views, its facts and its fold steps. Check here whether a plane looks crooked. New on 2026-12-11: the large button "Open this plane" takes the plane into work, and the step tabs at the top (Fold, Shape, Throw) now open the plane on the page, not the one you had before. If your plane has changes that are not saved, the program asks first and offers "Save mine first".
-2. **Watch a plane being folded.** On the plane's page press "Fold it step by step". In the Fold step, select rows in the "Steps" list or use the arrow keys to walk through the folds.
-3. **Fold your own.** Open "Blank A4 sheet" from the gallery.
-   1. With the tool "Point to point", drag a corner of the sheet onto another point. Round marks show the points a fold can use. While you drag, the fold line and the paper that will move are shown. The tools stand as buttons at the top of the view, and a note under them says what the tool in force does: in "Point to point" the crease runs halfway between the two points, not through them. For a line through both points, use "Two points".
-   2. Let go on a mark, then press "Fold" or Enter. Escape lets go of the line. With "Mirror" on, a fold on one side is made on the other side too, as one step.
-   3. Try "Edge to edge" (drag an edge onto another edge or crease), "Two points" (click two marks), and "Free" behind the button "Advanced". The keys 1 to 5 choose the tool (with a mouse each button shows its key in its corner), V, M and C the kind of line ("Valley", "Mountain", "Crease"); every button's tip names its key. Enter folds also right after you pressed a tool button with the mouse.
-   4. For a fold at a measure, such as 20 mm from an edge: with "Two points", click on an edge where no mark is. A card shows the distance in millimetres; type the number you want.
-   5. "Turn over" shows the paper from the other side. When a fold could move different flaps, a list offers them by size.
-   6. Try a fold that paper cannot do, for example through a thick stack of layers. The program refuses and says why at the place.
-   7. Use undo and redo (top right), and delete a step in the list.
-   8. Tucks and reverse folds (button new on 2026-12-11, named "Other folds" since 2026-12-12): the button "Other folds" stands in the top row from the start. It is grey while no line waits, and its tip says why. Draw a line as for a fold, then press the button or the key T. The list "What the line does" offers a tuck (the flap slides under the layers above it) and an inside or outside reverse fold (the tip of a flap folded in two turns in between its layers, or around them). A move that paper cannot make for this line is grey and says why. Paper that goes under other paper is previewed as a dashed outline. To try a reverse fold: fold a blank sheet in half, then draw a slanted line across one corner of the folded edge.
-   9. New on 2026-12-11, the crease pattern large: click the small "Crease pattern". It opens over the view; the wheel or two fingers zoom it, a drag moves it, "Close" or Escape goes back. It shows the pattern and changes nothing; undo and redo still work behind it.
-4. **Shape.** Press "2 Shape". Move the sliders to open the wings and the keel. Bend a corner of the trailing edge up with "Bend a corner". New on 2026-12-11: point at a slider, drag it or reach it with Tab, and the plane shows the fold it moves in yellow (the sliders of bent corners show nothing yet).
-5. **Throw.** Press "3 Throw".
-   1. Aim and hold: press on the hall where the throw should go and hold to charge; move to correct the aim, let go to throw. A pointer that only moves over the hall aims nothing. Escape or the right mouse button cancels. A drag with the right button turns the view, the wheel zooms. A throw by hand is never exact: the card states what was really thrown.
-   2. "Set the throw by numbers" in the throw panel: set speed and angles, press "Throw".
-   3. After the landing, read the result card. "Throw again" puts the plane back into the hand and throws nothing. "Repeat the throw" in the tool row ("Repeat" on a phone) throws the last throw once more, a little different each time, as a hand repeats a throw. Try "Slow-motion replay" and "Throw it 20 times" too.
-   4. New on 2026-12-11: a red mark "can fold up" on the speed slider. It is the slowest speed at which a test throw at the set angle folded the plane up. The program finds it by test throws in the background; meanwhile a line of the throw panel says "Looking for the speed it can fold up at." Nothing in the panel moves when the line goes or the mark comes. Only The Basic and The Stable have such a mark. A throw in the first second after a plane enters the Throw step waits with "One moment" and then flies.
-6. **Save your plane.** New on 2026-12-10; naming new on 2026-12-11.
-   1. With a plane open, choose "Save as a copy" in the menu (≡ at the top right); the first "Save" of a plane that is not saved yet does the same. A dialog asks for the name, with one filled in and selected: type a name and press Enter, or Escape to cancel. An empty name, or one that a saved plane has already, is refused with a sentence under the field. A line under the top bar says "Added … to My planes.", and the top bar shows the plane's name.
-   2. Fold something more. The name gets ", changed". "Save" in the menu, or Ctrl+S, saves it without asking again.
-   3. "Rename" in the menu of the Fold, Shape and Throw steps renames the saved plane you work on, as on its page.
-   4. Close the window or the browser tab and start again. The plane and the step you were on are back. Natively, "Quit Paperplane" does the same: it is the last entry of the menu and a button on the start screen. With unsaved changes it first says that Paperplane keeps them for the next start; "Quit" confirms. The window's close button keeps the plane too and asks nothing. The browser has no quit button.
-   5. In the gallery, "My planes" shows each saved plane with a picture. Its page has Rename, Duplicate, "Save to a file" and Delete.
-   6. "Save to a file" writes a `.paperplane` file: natively into the folder `Documents/Paperplane` (the notice offers "Show the folder"), in the browser as a download. "Open a file" in the gallery opens one again; natively you can also drop the file onto the window.
-7. **New on 2026-12-12.**
-   1. Make the window very small: narrower than 320 points, or lower than 300. One sentence replaces the screens: "Make the window larger: Paperplane needs more room." Make it larger again: the screen is back as it was, with your plane. Try it in the middle of a drag: the drag ends and nothing is folded or thrown.
-   2. A reverse fold now reads from the paper where the tip opens, so one line gives one fold. Where paper cannot do it, the refusal says why and marks the paper: "The marked flap holds the tip shut. Unfold it first." or "This tip can open at more than one of its folds. Choose another line, or fewer flaps." Planes folded before fold as before.
-   3. In a very narrow throw panel (a phone 320 points wide) the switch "Set the throw by numbers" reads "By numbers", so that it fits beside "Paper bends".
-   4. **Align and squash.** With a mouse and keyboard; a test in the repository does these steps through the screen (`the_try_it_steps_of_align_and_squash_work_as_written`).
-      1. Open "Blank A4 sheet" and switch "Mirror" off (the right end of the top row): the folds here are of one side. With Mirror on, a fold whose mirror image paper cannot make is refused, and the hint says to switch Mirror off.
-      2. Press 4 (or "Advanced", then "Align"). Each button of the top row shows its key in its upper right corner.
-      3. Click the lower left corner. It turns yellow, and the hint line says what follows. Drag the lower right corner onto the left edge and let go there. One fold line waits: through the first corner, with the second corner landing on the left edge. Press Enter to fold.
-      4. Press Ctrl+Z to unfold it. Press 3 ("Two points") and C ("Crease"), click the lower left and the upper right corner, and press Enter: the diagonal is creased. Press V and 4 to fold with "Align" again.
-      5. Drag the middle of the left edge onto the diagonal crease, then drag the upper left corner onto the right edge. Two lines fit both picks; they show in pencil, and the hint says so. Move the mouse to make one bold, or press 4 for the next; click it or press Enter to take it, then Enter folds. "Cancel" or Escape leaves the choice.
-      6. Press Ctrl+Z twice. Press 1 ("Point to point"), drag the lower left corner onto the upper left corner and press Enter: the sheet is folded in half. Press 3, click the middle of the folded edge and the upper left corner. Press T ("Other folds") and choose "Squash": the flap opens and is pressed flat on the line. Enter makes two steps, and one Ctrl+Z takes both back.
-      7. A tip that opens at more than one of its folds: choose "Open a file" in the gallery and open `crates/paper-app/tests/programs/sky-king-nose.paperplane` from the repository, the Sky King before its squash. Switch "Mirror" off again if it is on. Press 3 and click the two ends of the crease of step 11 (a short line, 27 mm long), press T and choose "Squash". Yellow dots mark the three folds it can open at; two of them share a dot, which shows a 2. Point at a dot or press on it to see its fold (a second press on a dot of two shows the other), or press the arrow keys; Enter or "Fold" folds the one shown.
-      8. Fixed since bundle 9, and worth a try: with "Mirror" on, a pair made with "Align" now gets its second fold from a search of its own; a reverse-fold step that no longer fits after an edit of an earlier step says that its fold moved and offers "Choose the place again"; on a phone held on its side and in a low window the list "What the line does" lies in columns, shows all five entries and no longer scrolls (while it is open it may cover the row of the line's buttons; Escape or a press outside closes it).
-      9. Still known in these tools: with "Mirror" on, the program in rare cases finds no second fold although one exists, and then says "The program found no single fold that makes…" (weakness 139); a squash is two rows of the step list, and after an edit that moves its hinge the first row can read "reverse fold" (weakness 129).
-   5. **The crease pattern as a file**, from a terminal: `cargo run --release -p paper-cli -- --preset classic_dart --export-fold dart.fold` writes the dart's crease pattern in the FOLD format, which origami programs read.
-   6. **New in the evening build** (bundle 10).
-      1. Open "Classic dart" and press "2 Shape", then "Bend a corner". The plane stays in its shape and the view does not move. Click two points on the edges of one wing near its rear corner: a green dashed line shows on the plane, the corner beyond it is shown bent, and the hint line says what bends. "Bend" makes it.
-      2. Switch "Mirror" off and mark the same line on the left wing, then on the right wing: the wing you mark it on is the one that bends, and the green line lies only there. "Flaps" offers the other wing. With "Mirror" on, the mirror line shows on the plane while you lay the line.
-      3. A click beside the plane says so in the hint line. Known: a typed measure (press on an edge between two marks) is taken only by a press on the plane itself.
-      4. Open a plane with a keel, for example "Suzanne", press "2 Shape", open the keel with its slider and set it back to where it was. The name no longer gets ", changed".
-      5. In the Fold step, click or tap a grey button, for example "Other folds" before a line waits. The hint line says why the button is off, until your next press or key. On a phone this is the only way to read the reason.
-      6. Open "The Basic", press "3 Throw", switch "Set the throw by numbers" on, leave "Paper bends" off, set the speed to 25 m/s and throw. The plane folds up in the air; it now lies on the floor folded up, and the replay ends with it folded up. In the air stiff paper is still drawn unbent, so the fold appears in one step.
-      7. On the Throw step of the "Classic dart", read the line under the speed slider: where a plane loops only above the slider's top it now reads "Up to 25.0 m/s it does not loop." and names no speed that cannot be set.
-   7. **The Zero Fighter**, Takuo Toda's record plane of 29.2 s, folded from A5 ([folding/zero-fighter.md](folding/zero-fighter.md)).
-      1. Run `cargo run --release -p paper-app -- --program crates/paper-fold/tests/corpus/zero_fighter.ron`. The folded plane opens in the Fold step. Select rows of the list "Steps" from the top to watch the book's twelve steps, 29 folds of the program. The panel says "Not symmetric: fold 17 has no partner"; that is true, the nose lock lies to one side.
-      2. Press "2 Shape" to see the wings and the two fins opened, then "3 Throw". The line under the speed slider says that it glides when thrown at 4.0 to 10.6 m/s. This program has no bend at the rear of the wings, so it glides faster and steeper (6.3 m/s, 3.0 m forward for each metre it sinks) than the trimmed plane.
-      3. The trimmed plane, as a plane of the gallery, is not on `main` (weakness 146). A preview program made from its branch on 2026-12-12 is `target/preview/paperplane-zero-fighter` in the repository folder of the machine it was built on; start it and choose "The Zero Fighter". In the model it glides 3.9 m forward for each metre it sinks, at about 4 m/s.
-      4. Known: the nose lock is an approximation of the book's step 9.2 (weakness 147), the plane is drawn with a thick roll at its nose (62 layers), and three steps of the click list on the Zero Fighter page cannot be made by hand on the fold screen yet (weakness 145).
-8. **A classic dart by hand**, if you want a full test of the fold screen: fold the sheet in half along its length and open it again (a "Crease" along the centre line), fold both top corners to the centre line, fold the new slanted edges to the centre line, fold the plane in half, fold each wing down. A test in the repository does exactly this through the screen and gets the same plane as the preset.
+The bending model is checked against real paper: a sheet over a table's edge and a coin on a dart's wing, with household things. The steps and a form are in [measurements.md](flight/measurements.md).
 
-## What we would like to hear
+### What to tell us
 
-- Is folding by dragging points clear without an explanation? Where did you not know what to do next?
-- Does a mirrored fold do what you expect, also for wing folds on a plane that is already folded in half?
-- Is "aim and hold" fun? Is the charge too fast or too slow?
-- Do the flights look right? A real plane to compare with helps most: fold a Nakamura lock or The Basic from paper, throw it, and say what differs.
-- Anything that looks wrong, is cut off, or is too small to hit on the phone.
-- Frame rate, fan noise, CPU and GPU load on your machine and in your browsers.
+- Where you did not know what to do next, on the fold screen above all.
+- Whether a mirrored fold does what you expect.
+- Whether a flight looks right next to a real plane of the same kind, thrown the same way.
+- Anything that looks wrong, is cut off, or is too small to hit on a phone; and the frame rate on your machine.
 
-## Compare stiff and bending paper
+## A walk-through of ten minutes
 
-In the Throw step, switch on "Paper bends" (top right of the throw panel; on a phone in the Throw tab, beside "Set the throw by numbers"). After a moment the wings give way under the air. A throw can fold the plane up with either paper; the mark "can fold up" on the speed slider says from which speed on. Throw, then, with the result still on screen, flip the switch and press "Repeat the throw" in the tool row: the same throw flies with the other paper. The card says how far the paper bent. The switch is off at every start.
+Fold the classic dart from a blank sheet by dragging, shape it, throw it, save it to a file and open it again. Leave "Mirror" on.
 
-Both papers fold up by the same rule: a part turns more than 45° at its fold for longer than 0.04 s. So where the two differ, the paper is the reason, not the rule.
-
-What we would like to hear: which of the two flies more like your real planes, and for which plane the difference surprised you.
-
-## Measure how far a paper dart bends
-
-The throw screen can fly a plane whose paper bends. Nobody has measured how far a real paper dart gives way, so the model is checked against your dart: a sheet hanging over a table's edge measures the paper's own stiffness, and a 1-cent coin on the wing of a classic dart, its keel held between two upright books, measures how far the wing gives. It needs only household things: coins, a ruler, two books, a rubber band and a phone.
-
-The steps for the next round, with drawings and a form to fill in, and the evaluation of the readings of 2026-12-11 are in [measurements.md](flight/measurements.md).
-
-## Known to be weak on 2026-12-12
-
-Work on these is running or planned; see [STATUS.md](../STATUS.md).
-
-| Area | What |
-|---|---|
-| Flight | Flights are still shorter than real ones: a firm throw lasts 2 to 2.7 s, and planes come down on a path of 14° to 22° where good paper gliders reach about 11°. A glide often ends 30° to 40° down, because two seconds are not enough to settle. The Basic thrown hard (12 m/s) pitches into the floor after 3.5 m. |
-| Flight | The Stable, The Basic and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. The model says why (the keel pushes sideways ahead of the centre of mass); whether real ones do the same is not known: a throw of a real one would tell. Record throws (Suzanne's 69 m) are out of reach: they need the paper to flex. |
-| Fold screen | An earlier step's line cannot be changed, only deleted and folded again. The old bottom bar still stands under the view, with the hint line only. "Bend a corner" now keeps the plane in its shape: the bend line is marked on the plane. With "Mirror" off the wing you mark the line on bends; the green line shows which, and "Flaps" offers the other wing. |
-| Fold screen on a phone | A screen below the smallest size (for a finger the sizes run from 320 by 684 to 828 by 388 points) shows one sentence in place of the screens ([D111](interface/README.md#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing)); on its side only the largest phones fit. A tap on a grey button puts its reason in the hint line, since a finger does not show the tip. |
-| Look | Beside a crease that is pressed flat, a whole triangle of the paper is shaded dark, also where no layer lies on it. While a fold turns, the turning flap is drawn thicker by itself and meets the pile only when it lies flat. New on 2026-12-12: folded layers hang on each other at their creases, so the keel's walls touch and wings are drawn as one surface; a groove shows along the centre crease, which thick folded paper has, but it is as wide at the tail as at the nose (real paper: narrow at the tail, wide at the nose). |
-| Throw screen | No force arrows, in flight or in the replay: they are designed ([D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does)), not built. A click on "Throw it" within 0.3 s of opening a plane still waits up to half a second in the browser. The mark "can fold up" takes up to half a minute to find (The Stable); the program stays usable meanwhile. On a slow machine one frame in a plane's first second on the Throw step can wait for up to half a second. |
-| Tucks and reverse folds | Left out for now: sink folds. A squash shows as two rows of the step list, and the list does not call it a squash; deleting its second row leaves the flap opened. A reverse fold cannot be opened in the Shape step. No plane with winglets or tip fins can get an elevator: the fold engine refuses a bend that ends on an opened fold. The preview of a reverse fold shows only arrows and dashed outlines. A fold line that runs a hair (under a hundredth of a millimetre) beside an older guide line is refused and the program offers the guide line itself. |
-| Saving | Where Paperplane does not keep the plane in work (a start with `--plane` or `--step`), the window's close button asks nothing and unsaved changes are lost; "Quit Paperplane" asks. A first save that the store refuses closes the name dialog and the typed name is gone. Two tabs or windows on the same planes share one "plane in work": the next start opens the plane of the one that wrote last, so save a plane before you close a second window. Two changes of the same plane at the same instant in two windows can lose one of them. |
-| Tests | The browser test of a throw by aim and hold holds the press by the clock and can fail on a loaded machine though the program is right. Some tests of bundle 4 show less than their names say. |
-| Session log | A session of the browser keeps the files of the last 100 throws and refusals only. |
-| Not built | Story mode, sound, Steam. |
-| Bending paper | In the browser a bending flight plays slower than a stiff one (about 28 frames a second). The air does not see a tab that bends, so the trim change from that (about 0.9° at 20 m/s) is missing. Bending flights overstate the bending by 10 % to 20 % against the model the coin measurement checks. The 45° at which a plane counts as folded up is a limit of the model, not a measured value. The Heavy-Nosed plane's sideways path cannot be trusted with either paper. In the browser, the first time a plane enters the Throw step one frame takes 0.3 to 0.5 s, because the rule for folding up needs the bending model. The mark "can fold up" is found for the angle that is set, by test throws 1 m/s apart; a throw with a larger error than usual, or in a range narrower than 1 m/s, can fold up below it, and the mark then goes down. Whether The Basic with bending paper folds up where a real one does (from 17 m/s thrown 45° up; at 10 m/s, 10° up, only when thrown 3° crooked) is doubtful: its ending changes with small changes of the throw. |
-| Shadows and fold shade | The shadow of a plane that turns high in the hall (above 3 m) changes its darkness from frame to frame. While a flap that was pressed flat opens, the shade under it stays for the first 0.3°. A face keeps the shade of at most four folds that close onto it. |
+1. In the gallery, open "Blank A4 sheet" and press "Open this plane". The Fold step shows the flat sheet.
+2. Press 3 and C ("Two points", "Crease"). Click the middle of the bottom edge, then the middle of the top edge, and press "Crease". A guide line runs down the centre.
+3. Press 1 and V ("Point to point", "Valley"). Drag the upper left corner onto the centre crease, 105 mm below the top, where the hint names "the end of a crease". Let go: the line waits with its preview.
+4. Press "Fold both sides". Both top corners lie on the crease; the step list has a row "Valley folds, both sides".
+5. Drag the lower end of the new slanted left edge onto the centre crease, a little below the middle of the crease, where the landing snaps to a yellow dot. Let go, then press "Fold both sides". The slanted edges lie on the crease.
+6. Press 3 ("Two points"), click the bottom and the top end of the centre crease, and press "Fold". The plane is folded in half.
+7. Press 2 ("Edge to edge"). Drag the long slanted edge of the upper wing onto the folded centre edge at the bottom, and press "Fold both sides". One wing folds to the front, the other to the back. The step list now has five rows.
+8. Press "2 Shape". Set "Wing angle" to 90°: the wings stand level.
+9. Press "Bend a corner". Click a point on the rear edge of one wing about 4 cm from its outer corner, then a point on the outer edge about 1.5 cm in front of that corner. Press "Bend", then set "Bend 1, both sides" to 4°. The rear corners of both wings bend up.
+10. Press "3 Throw". Press on the hall a little above the far end, hold for half a second, and let go. The dart flies, and the result card shows distance and time.
+11. Open the menu and choose "Save to a file". In the system's dialog choose a folder and save. The notice says "Wrote “…” to the folder …".
+12. Open the menu and choose "Choose a plane", then press "Open a file" in the gallery and choose the file you saved. If the program asks about unsaved changes, press "Open". The dart goes onto "My planes" and opens in the Fold step, with its five rows.
