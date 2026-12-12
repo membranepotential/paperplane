@@ -33,6 +33,9 @@
 //! - `gesture`: from pointer input to a fold line the player chose.
 //! - `align`: the same for the tool "Align", whose line takes two actions
 //!   and may be one of several (D112).
+//! - `carry`: a point of "Point to point" dragged onto an edge or a crease:
+//!   where on the line it lands, under the pointer or snapped to a fold
+//!   through a corner or a crease end (D121).
 //! - `propose`: from that line to the steps the engine accepts, with the
 //!   mirrored partner and the choice of flaps, or to the refusal.
 //! - `steps`: the program as a list of entries, undo and redo.
@@ -63,6 +66,7 @@
 mod aim;
 mod align;
 mod bench;
+mod carry;
 mod folding;
 mod gesture;
 mod hint;
@@ -90,7 +94,7 @@ use std::ops::Range;
 use egui::{Key, Modifiers, Ui};
 use paper_fold::{Bend, Direction, FoldProgram, MirrorLine, ShapeError, Step as FoldStep, ViewFrom};
 
-use self::align::Aligning;
+use self::align::{Aligning, Hand, Said};
 use self::gesture::Gesture;
 pub use self::propose::Kind;
 use self::propose::{Draft, FlapPick, FlapRun, Move, Pick};
@@ -241,8 +245,11 @@ enum Menu {
     Kind(Option<Waiting>),
     /// The flaps that the line that waits can move.
     Flaps(Waiting),
-    /// What the line that waits does: a fold, a tuck or a reverse fold.
-    Moves(Waiting),
+    /// What the line that waits does: a fold, a tuck, a reverse fold or a
+    /// squash. Without a line, or for a crease, what each of them needs
+    /// (request 160). The line under way behind it is there again when the
+    /// list closes, also half made.
+    Moves(Behind),
     /// Shape step: the flaps the bend line that waits can move. The line
     /// waits behind the list.
     BendFlaps { draft: Draft, flaps: FlapPick },
@@ -254,7 +261,8 @@ impl Menu {
         match self {
             Menu::Tool | Menu::Advanced | Menu::BendFlaps { .. } => None,
             Menu::Kind(waiting) => *waiting,
-            Menu::Flaps(waiting) | Menu::Moves(waiting) => Some(*waiting),
+            Menu::Moves(behind) => behind.waiting(),
+            Menu::Flaps(waiting) => Some(*waiting),
         }
     }
 
@@ -274,10 +282,52 @@ impl Menu {
     fn closed(&self) -> Action {
         match *self {
             Menu::BendFlaps { draft, flaps } => Action::Bending(Bending::waiting(draft, flaps)),
+            Menu::Moves(behind) => behind.action(),
             _ => match self.waiting() {
                 Some(Waiting { draft, pick }) => Action::Line(Gesture::Proposed { draft, pick }),
                 None => Action::default(),
             },
+        }
+    }
+}
+
+/// The line under way behind the list of "Other folds" (D120): a line that
+/// waits, the first point of one, or the first alignment of "Align". The
+/// list shows what the moves need and leaves it as it was.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "one value behind an open list, copied as the menu is")]
+enum Behind {
+    Line(Gesture<Pick>),
+    /// The first alignment of "Align" is done.
+    Aligned(Said),
+    Nothing,
+}
+
+impl Behind {
+    /// What is under way in `action`; `waiting` is the line it shows
+    /// waiting, as the strong line of "Align" among several.
+    fn of(action: &Action, waiting: Option<Waiting>) -> Behind {
+        match (action, waiting) {
+            (Action::Line(gesture), _) => Behind::Line(*gesture),
+            (Action::Aligning(Aligning::Half { first, .. }), _) => Behind::Aligned(*first),
+            (Action::Choosing(Menu::Moves(behind)), _) => *behind,
+            (_, Some(Waiting { draft, pick })) => Behind::Line(Gesture::Proposed { draft, pick }),
+            _ => Behind::Nothing,
+        }
+    }
+
+    fn waiting(self) -> Option<Waiting> {
+        match self {
+            Behind::Line(Gesture::Proposed { draft, pick }) => Some(Waiting { draft, pick }),
+            Behind::Line(_) | Behind::Aligned(_) | Behind::Nothing => None,
+        }
+    }
+
+    fn action(self) -> Action {
+        match self {
+            Behind::Line(gesture) => Action::Line(gesture),
+            Behind::Aligned(first) => Action::Aligning(Aligning::Half { first, hand: Hand::Up }),
+            Behind::Nothing => Action::default(),
         }
     }
 }
@@ -652,10 +702,9 @@ impl FoldState {
                 self.turning = None;
             }
             Command::Walk(way) => {
-                let to = match way {
-                    Way::Back => shown.saturating_sub(1),
-                    Way::Forward => (shown + 1).min(folded),
-                };
+                // A whole row of the step list: both folds of a mirrored
+                // pair, which turn together.
+                let to = steps::walked(&self.insight.entries, shown, way, folded);
                 // A walk that goes nowhere does nothing, and a line that
                 // waits keeps the paper it was drawn on (D27 "Walking").
                 if to != shown && !self.action.holds_a_line() {
@@ -725,8 +774,8 @@ impl FoldState {
                 }
             }
             Command::Choose(how) => {
-                if let Action::Choosing(Menu::Moves(line)) = &mut self.action {
-                    line.pick = Pick::of(how);
+                if let Action::Choosing(Menu::Moves(Behind::Line(Gesture::Proposed { pick, .. }))) = &mut self.action {
+                    *pick = Pick::of(how);
                 }
             }
             Command::Reopen(step) => {

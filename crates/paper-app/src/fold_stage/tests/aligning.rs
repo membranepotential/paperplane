@@ -888,3 +888,45 @@ fn the_try_it_steps_of_align_and_squash_work_as_written() {
     player.key(Key::Enter);
     assert_eq!(steps(&player), 14, "the squash folds at the spine chosen: {:?}", player.hint_line());
 }
+
+/// Request 161: the list of a button of the top row opens right under its
+/// button and stays inside the window: "Advanced" where the tools stand side
+/// by side, as in the owner's window of 1920 by 1080 points, else the lists
+/// of the tools and of the kinds. Before, a list kept below the place of the
+/// line's row, about 130 points under its button.
+#[test]
+fn a_list_opens_at_its_button() {
+    use crate::core::Core;
+    use crate::headless::Headless;
+    use crate::state::App;
+    let windows = [
+        ([1280.0, 800.0], Device::Mouse),
+        ([1920.0, 1080.0], Device::Mouse),
+        ([958.0, 1078.0], Device::Mouse),
+        ([390.0, 844.0], Device::Finger),
+        ([320.0, 684.0], Device::Finger),
+    ];
+    let lists = [("tool-advanced", "advanced-choice"), ("tool-menu", "tool-choice"), ("kind-menu", "kind-choice")];
+    let mut advanced = false;
+    for ([width, height], device) in windows {
+        for (button, entries) in lists {
+            let app = Headless::with_core(Core::new(App::new(Origin::BlankSheet)), width, height);
+            let app = if device == Device::Finger { app.scale(2.0).touch(true) } else { app };
+            let mut player = Player::with(app, device);
+            player.app.advance(0.0);
+            let Some(opener) = player.app.control(button).map(|control| control.rect) else { continue };
+            advanced |= button == "tool-advanced";
+            player.push(button);
+            let first = player.app.control(&format!("{entries}-0")).expect("the list opens").rect;
+            let gap = first.top() - opener.bottom();
+            let size = format!("{width} by {height}, {button}");
+            assert!((0.0..=40.0).contains(&gap), "{size}: the first entry is {gap} points under its button");
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+            for index in 0.. {
+                let Some(entry) = player.app.control(&format!("{entries}-{index}")) else { break };
+                assert!(window.contains_rect(entry.rect), "{size}: entry {index} at {:?}", entry.rect);
+            }
+        }
+    }
+    assert!(advanced, "a window shows the advanced tools behind their button");
+}

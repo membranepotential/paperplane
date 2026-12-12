@@ -430,6 +430,17 @@ impl Picks {
         let nearest = near.iter().map(|(_, distance)| *distance).fold(f32::INFINITY, f32::min);
         near.retain(|(_, distance)| *distance < nearest + ON_EACH_OTHER);
         let edge = *near.into_iter().map(|(edge, _)| edge).min_by(|a, b| a.length().total_cmp(&b.length()))?;
+        self.measured_on(edge, to_screen, on_packet)
+    }
+
+    /// The point of `edge` nearest to `on_packet`, at a round distance from
+    /// the nearer end, as [`Picks::measured_at`] rounds it.
+    pub fn measured_on(
+        &self,
+        edge: Edge,
+        to_screen: &dyn Fn(DVec2) -> Option<Pos2>,
+        on_packet: DVec2,
+    ) -> Option<Anchor> {
         let length = edge.length();
         let along = (edge.on_packet.1 - edge.on_packet.0) / length;
         let from_start = (on_packet - edge.on_packet.0).dot(along).clamp(0.0, length);

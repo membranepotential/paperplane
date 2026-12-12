@@ -346,6 +346,7 @@ The pointer moves a `Gesture` through these states (`Gesture::after`, one call p
 | `Touched` | comes up where it went down | `Chosen` |
 | `Touched` | moves away | the line that waited before, or `Idle`; the drag turns the view |
 | `Dragging` | let go on a second thing | `Proposed` with the line |
+| `Dragging` | "Point to point": let go over an edge or a crease, away from the marked points | `Proposed`: the point lands on that line under the pointer, or at the yellow dot near it where the fold runs through a corner (`carry`, [D121](../../docs/interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it)) |
 | `Dragging` | let go where it was taken | `Chosen` |
 | `Chosen` | press on a second thing | `Proposed` |
 | `Dragging` | the press is taken away (focus lost, a second finger) | `Lost` until the pointer is up, then `Idle` |
@@ -360,8 +361,9 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 | `fold_stage/pick.rs` | What the pointer can take hold of on a packet: points and edges. |
 | `fold_stage/gesture.rs` | `Gesture`: from pointer input to a line the player chose. |
 | `fold_stage/align.rs` | `Aligning`: the tool "Align", from one action per alignment to the engine's pair and its lines (D112). |
+| `fold_stage/carry.rs` | A point of "Point to point" dragged onto an edge or a crease: where on the line it lands, under the pointer or snapped to a fold through a corner or a crease end ([D121](../../docs/interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it)). |
 | `fold_stage/propose.rs` | From that line to the steps the engine accepts, or the refusal. |
-| `fold_stage/move_list.rs` | The list "What the line does" (D56). |
+| `fold_stage/move_list.rs` | The list of "Other folds": with a line, "What the line does" (D56); without one, or for a crease, "What a fold line can do", each move with what it needs (D120). |
 | `fold_stage/steps.rs` | The program as a list of entries, undo and redo, the walk through the steps. |
 | `fold_stage/settle.rs` | An edit of the steps, and what of the shape stays after it. |
 | `fold_stage/sight.rs` | What is derived from the packet in the view, kept until it changes. |
@@ -625,8 +627,8 @@ The page fills the visible part of the window (`100dvh`), keeps controls out of 
 | Tab, Shift+Tab | | Moves the focus to the next or previous control. In the gallery's grid the arrow keys move between the cards, and Tab leaves the cards for the top bar. |
 | Enter, Space | | Presses the control that has the focus. |
 | Two fingers | Pinch zooms, moving both moves the view. | |
-| Left and up arrow keys | In the Fold step: the paper one step earlier. | |
-| Right and down arrow keys | In the Fold step: the paper one step later. | |
+| Left and up arrow keys | In the Fold step: the paper one row of the step list earlier; both folds of a mirrored pair go together. | |
+| Right and down arrow keys | In the Fold step: the paper one row of the step list later; both folds of a mirrored pair come together. | |
 | Press and hold | In the Throw step ("Aim and hold"): the press aims (up and down: the angle above the horizon; left and right: the direction across the hall) and starts the charge, the pointer moves the aim while it is held, letting go throws. A pointer that only moves over the hall aims nothing. | |
 | Escape, right mouse button, "Cancel" | In the Throw step: calls a charging throw off. | |
 | Space | In the Throw step: hold to charge, let go to throw; the arrow keys aim. | |
@@ -682,7 +684,7 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `undo`, `redo` | The fold screen's buttons in the top bar. |
 | `fold-previous`, `fold-next`, `fold-step-<n>` | The walk through the steps; `fold-step-0` is the unfolded sheet. |
 | `fold-turn-over` | "Turn over" in the Fold step's steps panel: the paper is seen from its other side, to fold there. |
-| `fold-move`, `move-choice-<n>` | "Other folds" in the top row, there whether a line waits or not and registered disabled while none does ([D89](../../docs/interface/README.md#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there), [D113](../../docs/interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which)), and the entries of its list "What the line does", counted from 0: plain fold, tuck, inside reverse fold, outside reverse fold, squash. A move the engine refuses for the line is registered disabled; one refused only because its tip opens at several folds can be chosen. |
+| `fold-move`, `move-choice-<n>` | "Other folds" in the top row, always there and always on ([D89](../../docs/interface/README.md#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there), [D113](../../docs/interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which), [D120](../../docs/interface/README.md#d120-other-folds-opens-without-a-line-and-says-what-each-fold-needs)), and the entries of its list "What the line does", or "What a fold line can do" while no line waits or the kind is Crease, with every entry registered disabled then; counted from 0: plain fold, tuck, inside reverse fold, outside reverse fold, squash. A move the engine refuses for the line is registered disabled; one refused only because its tip opens at several folds can be chosen. |
 | `tool-advanced`, `advanced-choice-<n>` | "Advanced" in the top row of a wide window, which shows the advanced tool in force, and the entries of its list: 0 "Align", 1 "Free" ([D112](../../docs/interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments)). |
 | `step-choose-again` | "Choose the line again" under a step of "Align" whose line no longer lands where it did after an edit (D112). |
 | `fold-commit`, `fold-cancel`, `fold-flip`, `fold-flaps`, `fold-nearest` | The line's row while a line waits: "Fold", "Cancel", "Other side", "Flaps" and "Use the nearest line that works", always these five in these places; one that does not apply is registered disabled. In the Shape step the row is `bend-commit`, `fold-cancel`, `fold-flip` and `fold-flaps`. |

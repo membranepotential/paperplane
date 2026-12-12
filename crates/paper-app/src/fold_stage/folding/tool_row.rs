@@ -7,9 +7,9 @@ use egui::{Rect, Ui};
 
 use crate::fold_stage::align::Aligning;
 use crate::fold_stage::move_list;
-use crate::fold_stage::propose::{Choice, Draft, FlapPick, Kind, Move, Offered, Pick, Proposal};
+use crate::fold_stage::propose::{self, Choice, Draft, FlapPick, Kind, Move, Offered, Pick, Proposal};
 use crate::fold_stage::tools::{self, Glyph, Pressed, Rows, Tool};
-use crate::fold_stage::{Action, Command, FoldState, FoldTab, FoldTool, Menu, Waiting, text};
+use crate::fold_stage::{Action, Behind, Command, FoldState, FoldTab, FoldTool, Menu, Waiting, text};
 use crate::screen::ScreenFrame;
 use crate::ui::registry::TestId;
 use crate::ui::widgets::FreeLook;
@@ -65,22 +65,11 @@ pub(super) enum Form {
     Compact,
 }
 
-/// The button of the moves (D89): always there, off with its reason while
-/// no line waits or the line is a crease.
-fn moves_button(
-    state: &FoldState,
-    waiting: Option<Waiting>,
-    moves: &[Offered],
-    open: Option<Menu>,
-) -> (Tool<'static>, Option<Menu>) {
-    let (look, tip, opens) = match waiting {
-        _ if state.kind == Kind::Crease => (FreeLook::Off, text::MOVES_NEED_A_FOLD, None),
-        Some(line) if !moves.is_empty() => {
-            let is_open = matches!(open, Some(Menu::Moves(_)));
-            (if is_open { FreeLook::Chosen } else { FreeLook::Plain }, text::MOVES_TIP, Some(Menu::Moves(line)))
-        }
-        _ => (FreeLook::Off, text::MOVES_NEED_A_LINE, None),
-    };
+/// The button of the moves (D89): always there, and always on (request
+/// 160). With a line that waits its list says what the line makes; without
+/// one, or for a crease, what each move needs.
+fn moves_button(action: &Action, waiting: Option<Waiting>, open: Option<Menu>) -> (Tool<'static>, Menu) {
+    let look = if matches!(open, Some(Menu::Moves(_))) { FreeLook::Chosen } else { FreeLook::Plain };
     let how = match waiting {
         Some(line) if line.pick.how != Move::Fold => line.pick.how,
         _ => Move::Tuck,
@@ -93,10 +82,10 @@ fn moves_button(
         glyph: Glyph::Move(how),
         look,
         opens: true,
-        tip,
+        tip: text::MOVES_TIP,
         group: 2,
     };
-    (tool, opens)
+    (tool, Menu::Moves(Behind::of(action, waiting)))
 }
 
 fn mirror_button(state: &FoldState, group: usize) -> (Tool<'static>, Does) {
@@ -120,7 +109,6 @@ fn top_row(
     state: &FoldState,
     form: Form,
     waiting: Option<Waiting>,
-    moves: &[Offered],
     open: Option<Menu>,
 ) -> Vec<(Tool<'static>, Option<Does>)> {
     let look = |on: bool| if on { FreeLook::Chosen } else { FreeLook::Plain };
@@ -200,8 +188,8 @@ fn top_row(
             vec![(tool, Some(Does::Toggle(Menu::Tool))), (kind, Some(Does::Toggle(Menu::Kind(waiting))))]
         }
     };
-    let (moves, opens) = moves_button(state, waiting, moves, open);
-    row.push((moves, opens.map(Does::Toggle)));
+    let (moves, opens) = moves_button(&state.action, waiting, open);
+    row.push((moves, Some(Does::Toggle(opens))));
     let (mirror, does) = mirror_button(state, 3);
     row.push((mirror, Some(does)));
     // The four buttons of the compact row stand as one group: closer, so
@@ -311,7 +299,7 @@ fn choosing_a_line(state: &FoldState) -> bool {
 
 /// The form of the top row in the view of `frame`: every tool if they fit.
 pub(super) fn form(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState) -> Form {
-    let full = top_row(state, Form::Full, None, &[], None);
+    let full = top_row(state, Form::Full, None, None);
     let tools: Vec<Tool<'_>> = full.into_iter().map(|(tool, _)| tool).collect();
     if tools::fit_in_one_line(ui, frame.view.rect, &tools) { Form::Full } else { Form::Compact }
 }
@@ -339,7 +327,7 @@ pub(super) fn tool_row(
     };
     let form = form(ui, frame, state);
     let line = waiting.map(|(line, _)| line);
-    let top = top_row(state, form, line, moves, open);
+    let top = top_row(state, form, line, open);
     let below = line_row(state, waiting, offered, open);
     let notes = notes();
     let rows = Rows {
@@ -380,8 +368,8 @@ pub(super) fn tool_row(
     });
     // The keys of the tools, the kinds and the moves (row 96).
     command = command.or(keys.tool.map(Command::Tool)).or(keys.kind.map(Command::Kind)).or_else(|| {
-        let (_, opens) = moves_button(state, line, moves, open);
-        opens.filter(|_| keys.moves).map(|menu| Command::Menu(Some(menu)))
+        let (_, opens) = moves_button(&state.action, line, open);
+        keys.moves.then_some(Command::Menu(Some(opens)))
     });
     // A list stays open only under its button, on: one whose choices went
     // away closes, and so do the lists of the compact row in a view made
@@ -389,18 +377,52 @@ pub(super) fn tool_row(
     if open.is_some() && drawn.opener.is_none() {
         command = command.or(Some(Command::Menu(None)));
     }
-    let from_list = open.zip(drawn.opener).map(|(menu, opener)| match (menu, waiting) {
-        (Menu::Moves(line), Some(_)) => {
-            let picked = move_list::show(ui, drawn.places.free, state, line, opener, moves, keys.arrow);
-            (picked.command, picked.hovered, picked.detail)
-        }
-        _ => {
-            let (command, hovered) = menu_list(ui, drawn.places.free, state, menu, opener, offered);
-            (command, hovered, None)
-        }
+    let from_list = open.zip(drawn.opener).map(|(menu, opener)| {
+        // A list opens right under its button, over the note and the line's
+        // row if need be, whose buttons are off while it is open (D88, request
+        // 161). It never covers its button or the row above it.
+        let free = drawn.places.free;
+        let lists = Rect::from_min_max(egui::pos2(free.left(), opener.bottom()), free.max);
+        list_of(ui, state, menu, opener, lists, moves, offered, keys)
     });
     let (chosen, hovered, detail) = from_list.unwrap_or((None, None, None));
     Row { command: command.or(chosen), hovered, detail, told: drawn.told, free: drawn.places.free }
+}
+
+/// The open list `menu` under its button at `opener`, inside `lists`: what
+/// it chose, the pick under the pointer and the second line for the hint.
+#[allow(clippy::too_many_arguments)]
+fn list_of(
+    ui: &mut Ui,
+    state: &FoldState,
+    menu: Menu,
+    opener: Rect,
+    lists: Rect,
+    moves: &[Offered],
+    offered: &[Choice],
+    keys: Keys,
+) -> (Option<Command>, Option<Pick>, Option<&'static str>) {
+    match menu {
+        Menu::Moves(behind) => {
+            let line = behind.waiting();
+            // The engine answers for a fold line; without one, or for a
+            // crease, each move says what it needs (request 160).
+            let not_yet;
+            let moves = match line {
+                Some(_) if state.kind != Kind::Crease => moves,
+                _ => {
+                    not_yet = propose::not_yet(state.kind);
+                    &not_yet
+                }
+            };
+            let picked = move_list::show(ui, lists, state, line, opener, moves, keys.arrow);
+            (picked.command, picked.hovered, picked.detail)
+        }
+        _ => {
+            let (command, hovered) = menu_list(ui, lists, state, menu, opener, offered);
+            (command, hovered, None)
+        }
+    }
 }
 
 fn kind_id(kind: Kind) -> TestId {
@@ -480,9 +502,9 @@ mod tests {
     fn the_moves_are_always_in_the_top_row() {
         let state = FoldState::default();
         for form in [Form::Full, Form::Compact] {
-            let row = top_row(&state, form, None, &[], None);
+            let row = top_row(&state, form, None, None);
             let (moves, does) = row.iter().find(|(tool, _)| tool.id.as_str() == "fold-move").expect("in the row");
-            assert_eq!((moves.look, moves.tip, does.is_some()), (FreeLook::Off, text::MOVES_NEED_A_LINE, false));
+            assert_eq!((moves.look, does.is_some()), (FreeLook::Plain, true), "on without a line (request 160)");
         }
     }
 }

@@ -116,16 +116,51 @@ fn undo_shows_the_paper_where_the_edit_was() {
     assert_eq!(player.shown(), 1, "where they went: after the step before them");
 }
 
-/// The arrow keys walk one fold per press; a held key does not run through
-/// the list.
+/// The arrow keys walk one row of the step list per press, the last row of
+/// the dart being the pair of wing folds (request 159); a held key does not
+/// run through the list.
 #[test]
 fn a_held_arrow_key_walks_one_step() {
     let mut player = dart();
     player.hold(Key::ArrowLeft, Modifiers::NONE);
-    assert_eq!(player.state().progress, Progress::After(7));
+    assert_eq!(player.state().progress, Progress::After(6));
     assert!(player.state().turning.is_some(), "the fold turns back");
     player.settle();
     assert_eq!(*player.action(), Action::default());
+}
+
+/// Request 159, for every plane of the gallery folded step by step: "Next"
+/// shows one row of the step list per press, a mirrored pair as one, and
+/// the walk back takes as many presses. Run with `--nocapture` to read the
+/// presses each plane took before (one per step) and takes now.
+#[test]
+fn every_preset_walks_one_row_per_press() {
+    for preset in Preset::ALL {
+        let mut player = Player::desktop(Origin::Preset(preset));
+        let state = &mut player.app.core_mut().app_mut().fold;
+        state.plane_replaced();
+        state.start_at_the_sheet();
+        player.app.advance(0.0);
+        let rows = player.state().list_rows(player.plane(), true);
+        let folded = player.plane().folded_steps();
+        let mut presses = 0;
+        while player.shown() < folded {
+            player.push("fold-next");
+            player.settle();
+            presses += 1;
+            assert!(presses <= rows.len(), "{preset:?}: more presses than rows");
+        }
+        assert_eq!(presses, rows.len(), "{preset:?}: one press per row");
+        let mut back = 0;
+        while player.shown() > 0 {
+            player.key(Key::ArrowLeft);
+            player.settle();
+            back += 1;
+            assert!(back <= rows.len(), "{preset:?}: more presses back than rows");
+        }
+        assert_eq!(back, rows.len(), "{preset:?}: as many presses back");
+        println!("{}: {folded} presses before, {presses} now", preset.name());
+    }
 }
 
 /// A plane opened to be folded step by step starts at the unfolded sheet.

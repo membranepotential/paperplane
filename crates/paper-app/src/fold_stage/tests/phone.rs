@@ -51,13 +51,17 @@ fn a_finger_folds_and_shapes_the_classic_dart_on_a_phone() {
 /// hint line instead, in the Fold and the Shape step, until the next press.
 #[test]
 fn a_tap_on_an_off_button_says_why_it_is_off() {
-    let mut player = Player::phone(Origin::Preset(Preset::ClassicDart));
-    assert!(!player.can_press("fold-move"), "\"Other folds\" waits for a line (D89)");
-    tap(&mut player, "fold-move");
-    assert!(player.hint_line().iter().any(|line| line == text::MOVES_NEED_A_LINE), "{:?}", player.hint_line());
+    let mut player = Player::phone(Origin::BlankSheet);
+    crease_the_centre(&mut player);
+    aim_the_corner_fold(&mut player);
+    assert!(!player.can_press("fold-nearest"), "the line folds as it is");
+    tap(&mut player, "fold-nearest");
+    let says = |player: &Player| player.hint_line().iter().any(|line| line == text::NEAREST_NOT_NEEDED);
+    assert!(says(&player), "{:?}", player.hint_line());
     player.click_at(player.view().center());
-    assert!(!player.hint_line().iter().any(|line| line == text::MOVES_NEED_A_LINE), "the next press takes it away");
+    assert!(!says(&player), "the next press takes it away");
 
+    let mut player = Player::phone(Origin::Preset(Preset::ClassicDart));
     player.push("step-shape");
     player.push("bend-add");
     player.app.advance(0.5);
@@ -119,10 +123,12 @@ fn the_reason_of_a_grey_button_ends_when_it_is_no_longer_true() {
     assert!(!matches!(player.action(), Action::Choosing(_)), "the list is closed");
     assert!(!player.hint_line().iter().any(|line| line == text::LIST_OPEN), "{:?}", player.hint_line());
 
-    let mut player = Player::phone(Origin::Preset(Preset::ClassicDart));
-    let says = |player: &Player| player.hint_line().iter().any(|line| line == text::MOVES_NEED_A_LINE);
+    let says = |player: &Player| player.hint_line().iter().any(|line| line == text::NEAREST_NOT_NEEDED);
     for end in ["Escape", "undo", "a step change"] {
-        tap(&mut player, "fold-move");
+        let mut player = Player::phone(Origin::BlankSheet);
+        crease_the_centre(&mut player);
+        aim_the_corner_fold(&mut player);
+        tap(&mut player, "fold-nearest");
         assert!(says(&player), "{end}: {:?}", player.hint_line());
         match end {
             "Escape" => player.key(Key::Escape),

@@ -70,12 +70,13 @@ fn enter_folds_after_a_press_on_a_tool_and_escape_cancels() {
 }
 
 /// Rows 97 and 98: the tuck and the reverse folds are in sight from the
-/// start: "Tuck, reverse" stands in the top row, off until a line waits.
+/// start: "Other folds" stands in the top row, and since request 160 (D120)
+/// it is on before a line waits too.
 #[test]
 fn tuck_and_reverse_show_before_a_line_waits() {
     for mut player in players() {
-        let moves = player.app.control("fold-move").expect("“Tuck, reverse” shows on a blank sheet");
-        assert!(!moves.enabled, "it waits for a line");
+        let moves = player.app.control("fold-move").expect("“Other folds” shows on a blank sheet");
+        assert!(moves.enabled, "it opens without a line");
         assert!(player.app.shows_text(text::MOVES_BUTTON));
         crease_the_centre(&mut player);
         aim_the_corner_fold(&mut player);

@@ -64,6 +64,23 @@ fn a_finger_drags_a_corner_under_the_lens() {
     check(&mut player, "dragging", "phone");
 }
 
+/// A corner dragged onto the centre crease and held there (D121): the
+/// crease in yellow, the dots where the corner can land, the fold through
+/// the crease's end previewed with its mirror image, the hint line.
+#[test]
+fn a_corner_held_over_the_crease_previews_its_fold() {
+    for (mut player, device) in players(Origin::BlankSheet) {
+        crease_the_centre(&mut player);
+        player.tool(FoldTool::PointToPoint);
+        player.kind(Kind::Valley);
+        let (corner, onto) = (player.at(0.0, H), player.at(HALF, H - HALF));
+        player.down(corner);
+        player.to(corner + (onto - corner) * 0.5);
+        player.to(onto);
+        check(&mut player, "carry", device);
+    }
+}
+
 /// A fold whose mirror image is in its way: the line in red, the reason in
 /// its card and in the hint line.
 #[test]
@@ -178,12 +195,26 @@ fn the_lines_of_a_pair_wait_to_be_taken() {
     }
 }
 
-/// The list of the advanced tools, open (D112).
+/// The list of the advanced tools, open right under its button (D112,
+/// request 161), and on a phone the list of the tools under its button.
 #[test]
 fn the_advanced_tools_open_in_a_list() {
     let mut player = Player::desktop(Origin::BlankSheet);
     player.push("tool-advanced");
     check(&mut player, "advanced-open", "desktop");
+    let mut player = Player::phone(Origin::BlankSheet);
+    player.push("tool-menu");
+    check(&mut player, "tools-open", "phone");
+}
+
+/// "Other folds" on a fresh sheet: the list opens without a line, and each
+/// move says what it needs (D120).
+#[test]
+fn other_folds_open_on_a_fresh_sheet() {
+    for (mut player, device) in players(Origin::BlankSheet) {
+        player.push("fold-move");
+        check(&mut player, "other-folds-blank", device);
+    }
 }
 
 /// The Boomerang's squash previewed on its hinge (D113).

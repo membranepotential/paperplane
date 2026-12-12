@@ -16,6 +16,7 @@ use paper_fold::{
 };
 use paper_geom::{Angle, DVec2};
 
+use super::Way;
 use super::orient::{Folded, toward_the_thick_end};
 use super::propose::halves_lie_on_each_other;
 use super::reopen::{self, Opener};
@@ -142,6 +143,19 @@ pub fn rows(plane: &Plane) -> Vec<Entry> {
 /// The entry that holds the step at position `step`.
 pub fn entry_of(entries: &[Entry], step: usize) -> Option<usize> {
     entries.iter().position(|entry| entry.steps.contains(&step))
+}
+
+/// The number of steps shown after one step of the walk from `shown` steps
+/// the `way` given: a whole entry, so that the two folds of a mirrored pair
+/// are one press of an arrow key or of "Next" (D18 "Walking", request 159).
+/// Not more than `folded`, the steps that fold.
+pub fn walked(entries: &[Entry], shown: usize, way: Way, folded: usize) -> usize {
+    let entry = |step: usize| entry_of(entries, step).map(|at| &entries[at].steps);
+    let to = match way {
+        Way::Back => shown.checked_sub(1).map_or(0, |last| entry(last).map_or(last, |steps| steps.start)),
+        Way::Forward => entry(shown).map_or(shown + 1, |steps| steps.end),
+    };
+    to.min(folded)
 }
 
 /// An edit that goes on over several frames, such as a slider being
