@@ -209,6 +209,66 @@ fn a_squash_whose_spine_is_gone_opens_again_at_a_place_chosen() {
     assert_eq!(steps[14], last, "the step after it stays");
 }
 
+/// Review R32: a plain reverse fold whose place is gone says so in the
+/// words of a reverse fold, offers "Choose the place again", and its line
+/// waits again as the step stores it; "Fold" puts the new step in place of
+/// the old one, and the step after it stays. A4 folded in half, and the
+/// tip at the top of its keel reversed inside along a line built through
+/// two points of the paper, at a spine that names no fold (the numbers of
+/// `paper_fold`'s test of such a name).
+#[test]
+fn a_reverse_fold_whose_spine_is_gone_opens_again_at_a_place_chosen() {
+    let in_half = fold(free_mm(105.0, 0.0, 270.0), Direction::Valley);
+    let line = LineSpec::Through(mm(55.0, 250.0), mm(105.0, 200.0));
+    let way = paper_fold::ReverseWay::Inside;
+    let stale = Step::Reverse { line, way, flaps: FlapChoice::All, spine: Some(mm(50.0, 290.0)) };
+    let last = fold(free_mm(0.0, 20.0, 0.0), Direction::Valley);
+    let mut player = opened(Player::desktop(Origin::BlankSheet), Paper::A4_80, vec![in_half, stale, last.clone()]);
+    let said = "This reverse fold opened its tip at a fold that is no longer where it was: an earlier step changed. \
+                Choose the place again, or delete the step.";
+    assert!(player.hint_line().join(" ").contains(said), "{:?}", player.hint_line());
+    assert!(player.app.shows_text(said), "the step list says it too");
+    player.push("step-choose-place");
+    let Action::Line(Gesture::Proposed { draft, pick }) = player.action().clone() else { panic!() };
+    assert_eq!(draft.spec(), line, "the line waits as the step stores it");
+    assert_eq!(pick.how, Move::Reverse(paper_fold::ReverseWay::Inside));
+    player.push("fold-commit");
+    player.settle();
+    let steps = &player.program().steps;
+    assert_eq!(steps.len(), 3, "the reverse fold takes the place of the old one: {:?}", player.hint_line());
+    assert!(matches!(&steps[1], Step::Reverse { line: kept, .. } if *kept == line), "{:?}", steps[1]);
+    assert_eq!(steps[2], last, "the step after it stays");
+    assert!(player.plane().fold_failure().is_none(), "{:?}", player.plane().fold_failure());
+}
+
+/// Review R32: a reverse fold whose tip opens nowhere after an edit says
+/// to undo the change or delete the step, and offers no place to choose
+/// (the paper of `paper_fold`'s test of two flaps that no fold joins).
+#[test]
+fn a_reverse_fold_whose_tip_opens_nowhere_says_to_undo_or_delete() {
+    let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
+    let first = |line: LineSpec| Step::Fold { line, direction: Direction::Mountain, flaps: FlapChoice::Only(vec![0]) };
+    let onto = |moving: PaperPoint, target: PaperPoint| LineSpec::PointOnto { moving, target };
+    let steps = vec![
+        first(LineSpec::Through(at(0.105, 0.297), at(0.0, 0.1485))),
+        first(onto(at(0.0, 0.22275), at(0.0525, 0.297))),
+        fold(onto(at(0.0, 0.278435606060606), at(0.21, 0.06497537878787871)), Direction::Mountain),
+        Step::Reverse {
+            line: LineSpec::Through(at(0.1575, 0.297), at(0.0, 0.28771780303030303)),
+            way: paper_fold::ReverseWay::Outside,
+            flaps: FlapChoice::All,
+            spine: None,
+        },
+    ];
+    let player = opened(Player::desktop(Origin::BlankSheet), Paper::A4_80, steps);
+    let said = "This reverse fold opened its tip at a fold that is no longer where it was: an earlier step changed. \
+                Undo that change, or delete the step.";
+    assert!(player.hint_line().join(" ").contains(said), "{:?}", player.hint_line());
+    assert!(player.app.shows_text(said), "the step list says it too");
+    assert!(player.app.control("step-choose-place").is_none(), "no place to choose");
+    assert!(player.app.control("step-delete-failed").is_some(), "the step can be deleted");
+}
+
 /// Review R32: an inside reverse fold drawn freely from a point of the
 /// next fold's line, at a chosen spine, is no squash where it does not run
 /// halfway between that line and a fold of the paper. The Sky King's

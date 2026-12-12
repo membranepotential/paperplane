@@ -802,7 +802,7 @@ proptest! {
             let separated = candidates.iter().enumerate().all(|(i, a)| {
                 candidates[i + 1..].iter().all(|b| a.lands.0.distance(b.lands.0) > 1e-3)
             });
-            if !separated || near_an_end(&pair, &candidates) {
+            if !separated || near_an_end(&packet, &pair, &candidates) {
                 continue;
             }
             let moved = by_points(pair.pair(), jitter).unwrap();
@@ -812,6 +812,50 @@ proptest! {
             }
         }
     }
+
+    /// The same through the path every step takes, which reads each
+    /// segment in the pieces it lies in on the packet
+    /// (`aligned::solve::pieces`), on the flat sheet and on A4 folded along
+    /// `x = 0.15`, whose fold bends every segment that crosses it (review
+    /// R32: the test above builds each segment as one piece). Every point
+    /// of the pair moves by a tenth of a nanometre on the sheet.
+    #[test]
+    fn a_stored_line_is_stable_under_tiny_moves_of_its_pieces(
+        pairs in random_pairs(),
+        seed in 0.0..1000.0_f64,
+        folded in any::<bool>(),
+    ) {
+        let packet = if folded { folded_at_x_015() } else { a4() };
+        let jitter = |PaperPoint(point): PaperPoint| {
+            let phase = seed + point.x * 1e4 + point.y * 7e3;
+            PaperPoint(point + 1e-10 * DVec2::new(phase.sin(), phase.cos()))
+        };
+        for pair in pairs {
+            let Ok(candidates) = candidate_lines(&packet, &pair) else { continue };
+            let separated = candidates.iter().enumerate().all(|(i, a)| {
+                candidates[i + 1..].iter().all(|b| a.lands.0.distance(b.lands.0) > 1e-3)
+            });
+            if !separated || near_an_end(&packet, &pair, &candidates) {
+                continue;
+            }
+            let Some(moved) = pair.mapped(jitter) else { continue };
+            let moved = candidate_lines(&packet, &moved).unwrap();
+            for candidate in &candidates {
+                let line = nearest(&moved, candidate.lands).unwrap().line;
+                prop_assert!(apart(&line, &candidate.line) < 1e-6, "{pair:?} {candidate:?} {line:?}");
+            }
+        }
+    }
+}
+
+/// A4 with the part left of `x = 0.15` folded over to the right.
+fn folded_at_x_015() -> Packet {
+    let fold = Step::Fold {
+        line: LineSpec::Through(at(0.15, 0.297), at(0.15, 0.0)),
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    };
+    fold_step(&a4(), &fold).unwrap()
 }
 
 /// The number of lines of `incidence` and `other` that a scan of the
@@ -938,10 +982,9 @@ fn borderline(line: &Line2, packet: &Packet, alignment: &Alignment) -> bool {
 
 /// True if a candidate's landing, or the crossing of a line onto itself,
 /// lies near the end of its segment.
-fn near_an_end(pair: &Alignments, candidates: &[Candidate]) -> bool {
-    let packet = a4();
+fn near_an_end(packet: &Packet, pair: &Alignments, candidates: &[Candidate]) -> bool {
     let (first, second) = pair.alignments();
     candidates
         .iter()
-        .any(|candidate| borderline(&candidate.line, &packet, &first) || borderline(&candidate.line, &packet, &second))
+        .any(|candidate| borderline(&candidate.line, packet, &first) || borderline(&candidate.line, packet, &second))
 }
