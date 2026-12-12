@@ -19,7 +19,7 @@ No number of this tool is used in the flight model. The repairs are a step of [t
 
 ## What it computes
 
-- **The flow:** [WaterLily.jl](https://github.com/WaterLily-jl/WaterLily.jl) 1.12, an immersed-boundary solver on a fixed grid of square cells, with the boundary conditions of [BiotSavartBCs.jl](https://github.com/WaterLily-jl/BiotSavartBCs.jl) 1.2 (still fluid at infinity, computed from the vorticity inside the grid). `Manifest.toml` pins the versions, because `src/FlowSim.jl` calls internal functions of both.
+- **The flow:** the Julia package [WaterLily.jl](https://github.com/WaterLily-jl/WaterLily.jl) (package version 1.12.0), an immersed-boundary solver on a fixed grid of square cells, with the boundary conditions of [BiotSavartBCs.jl](https://github.com/WaterLily-jl/BiotSavartBCs.jl) (package version 1.2) (still fluid at infinity, computed from the vorticity inside the grid). `Manifest.toml` pins the versions, because `src/FlowSim.jl` calls internal functions of both.
 - **The frame:** the grid moves with the body's centre of mass and does not turn. The body turns in place. The far field moves at minus the body's velocity, and the frame's acceleration acts on the fluid as a uniform force.
 - **The body:** one of three.
   - A stiff section with three freedoms (`run_case`).
@@ -31,7 +31,7 @@ Units: lengths in chords `L`, speeds in `ut = sqrt(2 (m - m_displaced) g / (rho 
 
 ## Run
 
-Julia 1.13 and `uv` for the Python scripts. `gpu=true` needs an NVIDIA GPU. Measured speeds per cell and step: 45 to 75 ns on a GTX 1650 in two dimensions and 70 to 100 ns in three; on a rented machine with 64 processors 100 ns with 8 threads in two dimensions and about 300 ns with 16 threads in three (more threads do not help there).
+Julia 1.13 (every run of 2026-12-11 used Julia 1.13.4, on the laptop and on the rented machine; `Manifest.toml` pins it and the packages) and `uv` for the Python scripts. `gpu=true` needs an NVIDIA GPU. Measured speeds per cell and step: 45 to 75 ns on a GTX 1650 in two dimensions and 70 to 100 ns in three; on a rented machine with 64 processors 100 ns with 8 threads in two dimensions and about 300 ns with 16 threads in three (more threads do not help there).
 
 ```sh
 cd tools/flow-sim
