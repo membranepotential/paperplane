@@ -1,0 +1,44 @@
+window 780x1688 pixels
+control view at 0.0 60.0 390.0x624.0
+control step-fold at 12.0 8.0 71.3x44.0
+control step-shape at 83.3 8.0 71.3x44.0
+control step-throw at 154.7 8.0 71.3x44.0
+control app-menu at 334.0 8.0 44.0x44.0
+control sheet-grip at 12.0 656.0 366.0x44.0
+control tab-steps at 12.0 700.0 122.0x44.0
+control tab-pattern at 134.0 700.0 122.0x44.0
+control tab-balance at 256.0 700.0 122.0x44.0
+control undo at 234.0 8.0 44.0x44.0 disabled
+control redo at 282.0 8.0 44.0x44.0 disabled
+control tool-menu at 30.5 68.0 102.0x57.0 disabled
+control kind-menu at 136.5 68.0 78.0x57.0 disabled
+control fold-move at 218.5 68.0 88.0x57.0
+control fold-mirror at 310.5 68.0 49.0x57.0 disabled
+control move-choice-0 at 158.0 157.0 220.0x51.0 disabled
+control move-choice-1 at 158.0 208.0 220.0x51.0 disabled
+control move-choice-2 at 158.0 259.0 220.0x51.0 disabled
+control move-choice-3 at 158.0 310.0 220.0x51.0 disabled
+control move-choice-4 at 158.0 361.0 220.0x51.0 disabled
+text "1  Fold" at 25.6 22.0 size 13 B612 Bold colour #edf1e7ff
+text "2  Shape" at 91.9 22.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 162.4 22.0 size 13 Proportional colour #1f2a2eff
+text "Steps" at 56.4 714.0 size 13 B612 Bold colour #1f2a2eff
+text "Pattern" at 173.1 714.0 size 13 Proportional colour #5e6a6bff
+text "Balance" at 293.0 714.0 size 13 Proportional colour #5e6a6bff
+text "Point to point" at 38.9 108.0 size 11 Proportional colour #5e6a6bff
+text "Valley" at 153.7 108.0 size 11 Proportional colour #5e6a6bff
+text "Other folds" at 226.5 108.0 size 11 Proportional colour #edf1e7ff
+text "Mirror" at 318.5 108.0 size 11 Proportional colour #5e6a6bff
+text "Pick a point, then where it should land: the paper folds so that the first lands on the second." at 195.0 133.0 size 13 Proportional colour #1f2a2eff
+text "A blank sheet. Drag a corner onto another point." at 12.0 786.0 size 13 Proportional colour #1f2a2eff
+text "What a fold line can do" at 158.0 141.0 size 13 Proportional colour #5e6a6bff
+text "Plain fold" at 190.0 161.0 size 13 Proportional colour #5e6a6bff
+text "Every fold line makes it: draw one on the paper." at 190.0 177.0 size 11 Proportional colour #5e6a6bff
+text "Tuck" at 190.0 212.0 size 13 Proportional colour #5e6a6bff
+text "Draw a line across a flap with layers above it first." at 190.0 228.0 size 11 Proportional colour #5e6a6bff
+text "Inside reverse fold" at 190.0 263.0 size 13 Proportional colour #5e6a6bff
+text "Draw a line across a folded tip first." at 190.0 279.0 size 11 Proportional colour #5e6a6bff
+text "Outside reverse fold" at 190.0 314.0 size 13 Proportional colour #5e6a6bff
+text "Draw a line across a folded tip first." at 190.0 330.0 size 11 Proportional colour #5e6a6bff
+text "Squash" at 190.0 365.0 size 13 Proportional colour #5e6a6bff
+text "Draw a line across a flap folded in two first." at 190.0 381.0 size 11 Proportional colour #5e6a6bff

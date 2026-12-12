@@ -197,6 +197,35 @@ fn a_reverse_fold_the_wrong_way_is_refused_at_its_place() {
     }
 }
 
+/// Request 160: "Other folds" is never a dead end. On the Zip Dart before
+/// its reverse fold, with no line drawn, the button is on and opens the list:
+/// every move is greyed out with what it needs. A line across the folded
+/// tip then makes the inside reverse fold available in the same list. For a
+/// crease the list says to choose Valley or Mountain.
+#[test]
+fn other_folds_opens_without_a_line_and_says_what_each_needs() {
+    let mut player = zip_dart_after(Player::desktop(Origin::BlankSheet), 3);
+    assert!(player.can_press("fold-move"), "on while no line waits");
+    player.push("fold-move");
+    assert!(player.app.shows_text(text::MOVES_TITLE_NO_LINE), "the list opens");
+    for (index, how) in Move::ALL.iter().enumerate() {
+        let entry = player.app.control(&format!("move-choice-{index}")).expect("every move has its entry");
+        assert!(!entry.enabled, "{how:?} waits for a line");
+    }
+    assert!(player.app.shows_text("Draw a line across a folded tip first."));
+    player.key(egui::Key::Escape);
+    assert!(player.app.control("move-choice-0").is_none(), "Escape closes it");
+
+    player.draw_the_line_of(&zip_dart().steps[3]).expect("the line draws");
+    assert!(player.offers(INSIDE), "a line across the folded tip makes it");
+    assert!(player.app.shows_text(text::MOVES_TITLE));
+    player.key(egui::Key::Escape);
+
+    player.push("direction-crease");
+    player.push("fold-move");
+    assert!(player.app.shows_text("A crease moves no paper. Choose Valley or Mountain."));
+}
+
 /// On the flat sheet no paper lies above a flap and no flap is folded in
 /// two: the list greys out the tuck and the reverse folds with the reason,
 /// and a reverse fold that is asked for anyway is refused at its place.

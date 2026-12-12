@@ -720,3 +720,30 @@ fn compose(header: &RgbaImage, tiles: &[(RgbaImage, RgbaImage)]) -> RgbaImage {
     }
     RgbaImage::new(width, height, pixels).expect("four bytes per pixel")
 }
+
+/// Request 159: the classic dart opened from its page with "Fold it step by
+/// step" walks one row of the step list per press of an arrow key, so the
+/// two folds of a mirrored pair come with one press, and go back with one.
+#[test]
+fn folded_step_by_step_a_mirrored_pair_is_one_press() {
+    let mut app = desktop();
+    app.click(&card(DART)).expect("listed");
+    app.click("gallery-fold").expect("on the page");
+    let fold = |app: &Headless| {
+        let core = app.core().app();
+        (core.fold.progress.steps(core.plane.folded_steps()), core.fold.list_rows(&core.plane, true))
+    };
+    let (shown, rows) = fold(&app);
+    assert_eq!(shown, 0, "it opens at the bare sheet");
+    assert!(rows.iter().any(|row| row.steps.len() == 2), "the dart has mirrored pairs: {rows:?}");
+    for row in &rows {
+        app.key(Key::ArrowRight);
+        app.advance(1.0);
+        assert_eq!(fold(&app).0, row.steps.end, "one press shows the whole of row {}", row.number);
+    }
+    for row in rows.iter().rev() {
+        app.key(Key::ArrowLeft);
+        app.advance(1.0);
+        assert_eq!(fold(&app).0, row.steps.start, "one press takes back the whole of row {}", row.number);
+    }
+}

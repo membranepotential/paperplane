@@ -241,8 +241,10 @@ enum Menu {
     Kind(Option<Waiting>),
     /// The flaps that the line that waits can move.
     Flaps(Waiting),
-    /// What the line that waits does: a fold, a tuck or a reverse fold.
-    Moves(Waiting),
+    /// What the line that waits does: a fold, a tuck, a reverse fold or a
+    /// squash. Without a line, or for a crease, what each of them needs
+    /// (request 160).
+    Moves(Option<Waiting>),
     /// Shape step: the flaps the bend line that waits can move. The line
     /// waits behind the list.
     BendFlaps { draft: Draft, flaps: FlapPick },
@@ -253,8 +255,8 @@ impl Menu {
     fn waiting(&self) -> Option<Waiting> {
         match self {
             Menu::Tool | Menu::Advanced | Menu::BendFlaps { .. } => None,
-            Menu::Kind(waiting) => *waiting,
-            Menu::Flaps(waiting) | Menu::Moves(waiting) => Some(*waiting),
+            Menu::Kind(waiting) | Menu::Moves(waiting) => *waiting,
+            Menu::Flaps(waiting) => Some(*waiting),
         }
     }
 
@@ -652,10 +654,9 @@ impl FoldState {
                 self.turning = None;
             }
             Command::Walk(way) => {
-                let to = match way {
-                    Way::Back => shown.saturating_sub(1),
-                    Way::Forward => (shown + 1).min(folded),
-                };
+                // A whole row of the step list: both folds of a mirrored
+                // pair, which turn together.
+                let to = steps::walked(&self.insight.entries, shown, way, folded);
                 // A walk that goes nowhere does nothing, and a line that
                 // waits keeps the paper it was drawn on (D27 "Walking").
                 if to != shown && !self.action.holds_a_line() {
@@ -725,7 +726,7 @@ impl FoldState {
                 }
             }
             Command::Choose(how) => {
-                if let Action::Choosing(Menu::Moves(line)) = &mut self.action {
+                if let Action::Choosing(Menu::Moves(Some(line))) = &mut self.action {
                     line.pick = Pick::of(how);
                 }
             }

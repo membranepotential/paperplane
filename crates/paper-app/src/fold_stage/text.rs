@@ -81,11 +81,6 @@ pub const OTHER_SIDE_TIP: &str = "The paper on the other side of the line moves.
 /// The button of the list "What the line does" (D56, D89): named after the
 /// two moves a player looks for, not after the move the line makes.
 pub const MOVES_BUTTON: &str = "Other folds";
-/// Why the button of the moves is off.
-pub const MOVES_NEED_A_LINE: &str = "Choose a fold line first. This then makes it a tuck, which slides the flap \
-     under the layers above it, a reverse fold, which turns the tip of a flap folded in two inside out, or a \
-     squash, which opens a flap and presses it flat.";
-pub const MOVES_NEED_A_FOLD: &str = "A crease makes no tuck, reverse fold or squash. Choose Valley or Mountain.";
 pub const FLAPS: &str = "Flaps";
 /// Why "Flaps" is off.
 pub const ONE_FLAP: &str = "Only one flap lies on this side of the line.";
@@ -115,6 +110,9 @@ pub const TURN_OVER_TIP: &str = "Turns the paper over, to fold on its other side
 pub const TURNED_OVER: &str = "The paper is turned over: you see its underside.";
 pub const FLAPS_TITLE: &str = "The fold moves";
 pub const MOVES_TITLE: &str = "What the line does";
+/// The title of the list of moves while no line waits, or the line is a
+/// crease: each entry then says what it needs (request 160).
+pub const MOVES_TITLE_NO_LINE: &str = "What a fold line can do";
 /// After the hint of a tuck or reverse fold that waits: the preview cannot
 /// show paper under paper, so it draws the outline of that part dashed.
 pub const DASHED_UNDER: &str = "Dashed: under other paper.";
@@ -314,6 +312,15 @@ pub fn not_here(not: &NotHere, how: Move, kind: Kind) -> &'static str {
         (NotHere::NothingAbove, _) => "No layers lie above this flap here.",
         (NotHere::OtherWay, Move::Reverse(ReverseWay::Inside)) => "This line makes only the outside one.",
         (NotHere::OtherWay, _) => "This line makes only the inside one.",
+        // What each move needs, while no line waits (request 160).
+        (NotHere::NoLine, Move::Fold) => "Every fold line makes it: draw one on the paper.",
+        (NotHere::NoLine, Move::Tuck) if kind == Kind::Mountain => {
+            "Draw a line across a flap with layers behind it first."
+        }
+        (NotHere::NoLine, Move::Tuck) => "Draw a line across a flap with layers above it first.",
+        (NotHere::NoLine, Move::Reverse(_)) => "Draw a line across a folded tip first.",
+        (NotHere::NoLine, Move::Squash) => "Draw a line across a flap folded in two first.",
+        (NotHere::Crease, _) => "A crease moves no paper. Choose Valley or Mountain.",
         (NotHere::Refused(Why::Fold(FoldError::NoSpine { why, .. })), _) => match why {
             WhyNoSpine::NoFold => "Needs a flap folded in two, the line across its fold.",
             WhyNoSpine::Several => "The tip can open at more than one fold.",

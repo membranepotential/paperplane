@@ -23,7 +23,7 @@ use egui::{
     WidgetInfo,
 };
 
-use super::propose::{Move, NotHere, Offered, Pick};
+use super::propose::{Kind, Move, NotHere, Offered, Pick};
 use super::{Command, FoldState, Waiting, text, tools};
 use crate::ui::registry::{self, TestId};
 use crate::ui::{text as shell_text, theme, widgets};
@@ -102,23 +102,27 @@ const TEXT_INDENT: f32 = theme::SPACE_2 + theme::SPACE_6;
 
 /// The list for the line that waits, `line`, with the answer of the engine
 /// for each move, under the button `opener` and inside `within`; `arrow`
-/// is the arrow key pressed in this frame. Test names: `move-choice-N` in
+/// is the arrow key pressed in this frame. Without a line, `moves` says what
+/// each move needs, and the title says that the list is about a line to come
+/// (request 160). Test names: `move-choice-N` in
 /// the order of [`super::propose::Move::ALL`].
 pub fn show(
     ui: &mut Ui,
     within: Rect,
     state: &FoldState,
-    line: Waiting,
+    line: Option<Waiting>,
     opener: Rect,
     moves: &[Offered],
     arrow: Option<Key>,
 ) -> Picked {
+    let title =
+        if line.is_some() && state.kind != Kind::Crease { text::MOVES_TITLE } else { text::MOVES_TITLE_NO_LINE };
     // The card stands `SPACE_1` under its button and keeps `SPACE_3` around
     // its content; the overlay keeps `SPACE_4` free in the frame it is
     // given, whose foot is the foot of the view.
     let title_height = ui.ctx().fonts_mut(|fonts| {
         let font = TextStyle::Body.resolve(ui.style());
-        fonts.layout(text::MOVES_TITLE.to_owned(), font, theme::PENCIL, theme::MENU_WIDTH).size().y
+        fonts.layout(title.to_owned(), font, theme::PENCIL, theme::MENU_WIDTH).size().y
     });
     let entries_top = opener.bottom() + theme::SPACE_1 + theme::SPACE_3 + title_height;
     let room = within.bottom() - theme::SPACE_4 - theme::SPACE_3 - entries_top;
@@ -134,10 +138,10 @@ pub fn show(
     let (mut picked, list) =
         widgets::overlay_of_width(ui, "fold-moves", frame, Align2::LEFT_TOP, layout.width(), |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            widgets::note(ui, text::MOVES_TITLE);
+            widgets::note(ui, title);
             (moves_of(ui, state, line, moves, &layout), ui.min_rect().expand(theme::SPACE_3))
         });
-    if let (Some(arrow), None) = (arrow, &picked.command) {
+    if let (Some(arrow), None, Some(line)) = (arrow, &picked.command, line) {
         picked.command = next_move(moves, line.pick.how, layout.rows(moves.len()), arrow).map(Command::Choose);
     }
     let beside = tools::let_go_beside(ui, list, opener);
@@ -182,7 +186,7 @@ fn detail(state: &FoldState, how: Move, fits: &Result<(), NotHere>) -> &'static 
 /// The entries of the moves as `layout` places them. Where they are one
 /// line each, the second line of the entry under the pointer, or else of
 /// the move the line makes, goes to the hint line.
-fn moves_of(ui: &mut Ui, state: &FoldState, line: Waiting, moves: &[Offered], layout: &Layout) -> Picked {
+fn moves_of(ui: &mut Ui, state: &FoldState, line: Option<Waiting>, moves: &[Offered], layout: &Layout) -> Picked {
     let mut picked = Picked::default();
     let mut under_pointer = None;
     let mut selected = None;
@@ -191,7 +195,7 @@ fn moves_of(ui: &mut Ui, state: &FoldState, line: Waiting, moves: &[Offered], la
         for (offset, (how, fits)) in column.iter().enumerate() {
             let id = TestId::indexed("move-choice", first + offset);
             let detail = detail(state, *how, fits);
-            let checked = fits.is_ok() && line.pick.how == *how;
+            let checked = fits.is_ok() && line.is_some_and(|line| line.pick.how == *how);
             let response = entry(ui, id, text::move_name(*how), (!one_line).then_some(detail), checked, fits.is_ok());
             if response.clicked() {
                 picked.command = Some(Command::Move(*how));

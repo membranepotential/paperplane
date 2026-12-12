@@ -554,6 +554,20 @@ pub enum NotHere {
     /// A reverse fold whose line turns the tip the other way: the engine
     /// refuses it as paper through paper and makes the other way.
     OtherWay,
+    /// No fold line waits, so the engine has nothing to answer for: the
+    /// entry says what line the move needs (request 160).
+    NoLine,
+    /// The line makes a crease, which moves no paper.
+    Crease,
+}
+
+/// The list of moves where the engine has no fold to answer for: while no
+/// line waits, or while the kind of line is a crease. Every move is greyed
+/// out with what it needs, so that the list says what it holds and how to
+/// reach it.
+pub fn not_yet(kind: Kind) -> Vec<Offered> {
+    let not = if kind == Kind::Crease { NotHere::Crease } else { NotHere::NoLine };
+    Move::ALL.iter().map(|&how| (how, Err(not.clone()))).collect()
 }
 
 /// A move, and whether the screen offers it for a line.

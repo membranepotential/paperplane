@@ -178,12 +178,26 @@ fn the_lines_of_a_pair_wait_to_be_taken() {
     }
 }
 
-/// The list of the advanced tools, open (D112).
+/// The list of the advanced tools, open right under its button (D112,
+/// request 161), and on a phone the list of the tools under its button.
 #[test]
 fn the_advanced_tools_open_in_a_list() {
     let mut player = Player::desktop(Origin::BlankSheet);
     player.push("tool-advanced");
     check(&mut player, "advanced-open", "desktop");
+    let mut player = Player::phone(Origin::BlankSheet);
+    player.push("tool-menu");
+    check(&mut player, "tools-open", "phone");
+}
+
+/// "Other folds" on a fresh sheet: the list opens without a line, and each
+/// move says what it needs (D120).
+#[test]
+fn other_folds_open_on_a_fresh_sheet() {
+    for (mut player, device) in players(Origin::BlankSheet) {
+        player.push("fold-move");
+        check(&mut player, "other-folds-blank", device);
+    }
 }
 
 /// The Boomerang's squash previewed on its hinge (D113).
