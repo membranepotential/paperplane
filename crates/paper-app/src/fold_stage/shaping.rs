@@ -787,11 +787,14 @@ fn bending(
     {
         aim.lens(ui, pointer, picks.landmarks(), aimed, &lines);
     }
-    // The plane with the bend made, and the paper that bends as a ghost.
+    // The paper that bends as a ghost, and once the line waits the plane
+    // with the bend made. While a point is dragged the plane stays as the
+    // pointer meets it, so that the dots lie on the paper they stand for
+    // (R34).
     let shown = match &proposal {
         Some(Ok(offer)) => {
             scene.ghost = paper.map(|paper| bending_ghost(paper, &offer.shaped, pose));
-            Some(&offer.shaped)
+            if waits { Some(&offer.shaped) } else { paper }
         }
         _ => paper,
     };

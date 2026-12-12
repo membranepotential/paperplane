@@ -196,8 +196,14 @@ fn a_bend_line_is_marked_on_the_plane_in_its_shape() {
         let beside = text::bend_beside(finger);
         assert!(player.hint_line().contains(&beside), "{finger}: {:?}", player.hint_line());
 
-        player.click_at(player.at(0.04, 0.0));
-        player.click_at(player.at(0.0, 0.015));
+        // While the second point is dragged, the plane shows as the pointer
+        // meets it, so the dots lie on the paper they stand for (R34 7).
+        player.down(player.at(0.04, 0.0));
+        player.to(player.at(0.02, 0.008));
+        player.to(player.at(0.0, 0.015));
+        assert!(matches!(player.action(), Action::Bending(Bending { gesture: Gesture::Dragging { .. }, .. })));
+        assert_eq!(*shown(&player), *shaped, "{finger}: unbent while the point is dragged");
+        player.up(player.at(0.0, 0.015));
         let waits = "The corner bends on both wings. Not bent yet.";
         assert!(player.hint_line().iter().any(|line| line == waits), "{finger}: {:?}", player.hint_line());
         assert!(shown(&player).panels().len() > shaped.panels().len(), "{finger}: the preview shows the bend made");
