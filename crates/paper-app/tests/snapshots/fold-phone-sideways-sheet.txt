@@ -8,7 +8,7 @@ control sheet-grip at 536.0 346.0 296.0x44.0
 control tab-steps at 536.0 60.0 98.7x44.0
 control tab-pattern at 634.7 60.0 98.7x44.0
 control tab-balance at 733.3 60.0 98.7x44.0
-control sheet-body at 524.0 60.0 320.0x302.0
+control sheet-body at 524.0 60.0 320.0x286.0
 control undo at 688.0 8.0 44.0x44.0 disabled
 control redo at 736.0 8.0 44.0x44.0 disabled
 control fold-previous at 536.0 108.0 84.0x44.0
