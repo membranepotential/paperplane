@@ -713,6 +713,8 @@ struct Met {
     /// Squash folds that fold, and those of them that need a name.
     squashed: usize,
     squashed_by_name: usize,
+    /// Squash folds whose second step states the hinge as a free line.
+    squashed_on_a_free_hinge: usize,
     /// Squash folds that are refused after the flap was read, by the step
     /// that is refused and the reason.
     squash_refused: BTreeMap<String, usize>,
@@ -814,6 +816,7 @@ fn try_squash(
         let opened = fold_step(packet, &made.steps[0]).unwrap();
         check_packet(&opened).unwrap_or_else(|why| panic!("after {:?}: {why}", made.steps[0]));
         check_packet(&made.after).unwrap_or_else(|why| panic!("after {:?}: {why}", made.steps));
+        usize::from(made.steps[1].line() != hinge)
     };
     let mut refused = |error: &SquashError| {
         let step = |refused: &StepRefused| match refused {
@@ -823,18 +826,17 @@ fn try_squash(
         let kind = match error {
             SquashError::Flap(_) => return,
             SquashError::Open(refused) => format!("open: {}", step(refused)),
-            SquashError::HingeMoved { .. } => "the hinge moved".to_owned(),
             SquashError::Flatten { refused, .. } => format!("flatten: {}", step(refused)),
         };
         *met.squash_refused.entry(kind).or_default() += 1;
     };
     match squash(packet, hinge, flaps, direction, None) {
         Ok(made) => {
-            check(&made);
+            met.squashed_on_a_free_hinge += check(&made);
             met.squashed += 1;
             Some(made)
         }
-        Err(error @ (SquashError::Open(_) | SquashError::HingeMoved { .. } | SquashError::Flatten { .. })) => {
+        Err(error @ (SquashError::Open(_) | SquashError::Flatten { .. })) => {
             refused(&error);
             None
         }
@@ -843,7 +845,7 @@ fn try_squash(
             for spine in candidates {
                 match squash(packet, hinge, flaps, direction, Some(spine)) {
                     Ok(made) => {
-                        check(&made);
+                        met.squashed_on_a_free_hinge += check(&made);
                         met.squashed += 1;
                         met.squashed_by_name += 1;
                         first = first.or(Some(made));
@@ -917,9 +919,9 @@ fn named<const N: usize>(counts: [(&str, usize); N]) -> BTreeMap<String, usize> 
 fn random_reverse_folds_and_squashes_keep_the_paper_whole_and_fold_as_before() {
     use Against::{AsBefore, SidesLieInEachOther};
     let met = random_programs(150, 0x9E37_79B9_7F4A_7C15);
-    assert_eq!(met.against_the_old_rule, counted([(AsBefore, 62), (SidesLieInEachOther, 9)]));
+    assert_eq!(met.against_the_old_rule, counted([(AsBefore, 59), (SidesLieInEachOther, 8)]));
     let folds = (met.reversed, met.reversed_by_name, met.squashed, met.squashed_by_name);
-    assert_eq!(folds, (79, 14, 381, 65), "the reverse folds and squashes that fold");
+    assert_eq!(folds, (76, 14, 529, 106), "the reverse folds and squashes that fold");
 }
 
 /// The same on 1500 programs, with every count pinned. It is part of the
@@ -942,28 +944,29 @@ fn random_reverse_folds_and_squashes_keep_the_paper_whole_and_fold_as_before() {
 fn random_reverse_folds_and_squashes_in_1500_programs() {
     use Against::{AsBefore, NotJoined, OtherSideBelow, SidesLieInEachOther};
     let met = random_programs(1500, 0x9E37_79B9_7F4A_7C15);
-    let against = [(AsBefore, 581), (OtherSideBelow, 3), (SidesLieInEachOther, 61), (NotJoined, 2)];
+    let against = [(AsBefore, 589), (OtherSideBelow, 2), (SidesLieInEachOther, 51), (NotJoined, 2)];
     assert_eq!(met.against_the_old_rule, counted(against));
-    let fold = [(AsBefore, 254), (OtherSideBelow, 0), (SidesLieInEachOther, 0), (NotJoined, 0)];
+    let fold = [(AsBefore, 234), (OtherSideBelow, 0), (SidesLieInEachOther, 0), (NotJoined, 0)];
     assert_eq!(met.of_them_fold, counted(fold));
     let reversed = (met.reversed, met.reversed_only_now, met.reversed_beside_a_loose_layer, met.reversed_by_name);
-    assert_eq!(reversed, (851, 597, 244, 137), "the reverse folds that fold");
-    let refused = [("HeldShut", 334), ("LooseLayer", 64), ("NoFold", 819), ("Several", 743), ("SideNotHeld", 30)];
+    assert_eq!(reversed, (799, 565, 237, 128), "the reverse folds that fold");
+    let refused = [("HeldShut", 323), ("LooseLayer", 83), ("NoFold", 861), ("Several", 760), ("SideNotHeld", 40)];
     assert_eq!(met.refused, named(refused), "the reverse folds without a name that are refused for the spine");
-    let squashed = (met.squashed, met.squashed_by_name);
-    assert_eq!(squashed, (3553, 624), "the squash folds that fold");
+    let squashed = (met.squashed, met.squashed_by_name, met.squashed_on_a_free_hinge);
+    assert_eq!(squashed, (4942, 902, 1336), "the squash folds that fold");
     let squash_refused = [
-        ("flatten: Blocked", 156),
-        ("flatten: TooThick", 12),
+        ("flatten: Blocked", 183),
+        ("flatten: Sliver", 8),
+        ("flatten: TooThick", 20),
         ("flatten: no such flaps", 4),
-        ("open: Blocked", 177),
+        ("open: Blocked", 149),
         ("open: LineMissesPaper", 2),
-        ("open: NoSpine", 211),
-        ("open: PassesThrough", 1072),
-        ("open: Sliver", 6),
-        ("open: TooThick", 76),
-        ("open: no such flaps", 285),
-        ("the hinge moved", 1338),
+        ("open: NoSpine", 190),
+        ("open: PassesThrough", 1033),
+        ("open: Sliver", 5),
+        ("open: TooThick", 77),
+        ("open: WouldTear", 1),
+        ("open: no such flaps", 296),
     ];
     assert_eq!(met.squash_refused, named(squash_refused));
 }

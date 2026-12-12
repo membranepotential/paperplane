@@ -63,10 +63,6 @@ pub enum SquashError {
     /// that was passed in.
     #[error("the reverse fold that opens the flap: {0}")]
     Open(StepRefused),
-    /// The reverse fold moves paper that the construction of the hinge
-    /// stands on, so the fold over the hinge would lie elsewhere.
-    #[error("the reverse fold that opens the flap moves the hinge")]
-    HingeMoved { open: Box<Step> },
     /// The fold that lays one side over the hinge. Places are named on the
     /// packet after `open`.
     #[error("the fold over the hinge: {refused}")]
@@ -164,17 +160,29 @@ impl FlapAtHinge {
         LineSpec::Free { point: self.corner, direction: degrees_of(direction) }
     }
 
+    /// The hinge as a line that stands on nothing: where its construction
+    /// put it before the reverse fold, through the point next to the corner.
+    fn hinge_as_it_lay(&self) -> LineSpec {
+        let along = self.hinge.dir();
+        let point = self.hinge.point() + along * (self.corner - self.hinge.point()).dot(along);
+        LineSpec::Free { point, direction: degrees_of(along) }
+    }
+
     /// The two steps, folded.
+    ///
+    /// The fold over the hinge is read on the packet after the reverse
+    /// fold. If that fold moved paper that the construction of the hinge
+    /// stands on, the construction gives another line there, or none. The
+    /// fold then states the hinge as a free line where it lay.
     fn squash(&self, packet: &Packet, hinge: &LineSpec, direction: Direction) -> Result<SquashFold, SquashError> {
         let reverse =
             |flaps| Step::Reverse { line: self.halfway(), way: ReverseWay::Inside, flaps, spine: Some(self.spine) };
         let (open, opened) = make(packet, &self.halfway(), &self.flap, reverse).map_err(SquashError::Open)?;
         let still_there = constructed_line(opened.paper(), opened.facets(), hinge);
-        if !still_there.is_ok_and(|line| same_line(&line, &self.hinge)) {
-            return Err(SquashError::HingeMoved { open: Box::new(open) });
-        }
-        let over = |flaps| Step::Fold { line: *hinge, direction, flaps };
-        match make(&opened, hinge, &self.side, over) {
+        let hinge =
+            if still_there.is_ok_and(|line| same_line(&line, &self.hinge)) { *hinge } else { self.hinge_as_it_lay() };
+        let over = |flaps| Step::Fold { line: hinge, direction, flaps };
+        match make(&opened, &hinge, &self.side, over) {
             Ok((flatten, after)) => Ok(SquashFold { steps: [open, flatten], after }),
             Err(refused) => Err(SquashError::Flatten { open: Box::new(open), refused }),
         }

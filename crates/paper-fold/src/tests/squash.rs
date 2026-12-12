@@ -237,6 +237,38 @@ fn the_sky_king_squashes_with_its_hinge_four_millimetres_to_either_side() {
     nose_lies_on_the_hinge(&made, 170.55);
 }
 
+/// The breaking test for a hinge that the reverse fold moves (finding 3 of
+/// the review R26). The hinge is built by laying a point of the flap onto
+/// a point of the body. The reverse fold that opens the flap moves the
+/// first point, so the construction gives another line on the opened
+/// packet. The fold over the hinge then states the hinge as a free line
+/// where it lay, and the squash is the squash on that line.
+#[test]
+fn a_hinge_built_on_paper_that_the_reverse_fold_moves_is_stated_as_a_free_line() {
+    let v = DVec2::new(0.105, 0.2);
+    let in_half = folded(Paper::A4_80, &[fold(free(0.105, 0.0, 270.0), Direction::Valley)]);
+    // Two points of the lower layer that are mirror images in the line
+    // through `v` at 20 degrees, the first of them between that line and the keel.
+    let from_v = |degrees: f64| PaperPoint(v + 0.05 * DVec2::from_angle(degrees.to_radians()));
+    let hinge = LineSpec::PointOnto { moving: from_v(140.0), target: from_v(-100.0) };
+    let made = squash(&in_half, &hinge, &FlapChoice::All, Direction::Valley, None).unwrap();
+    let [open, flatten] = &made.steps;
+    let opened = folded_on(&in_half, open);
+    assert_eq!(folded_on(&opened, flatten), made.after, "the two steps give the packet of the squash");
+
+    // On the opened packet the construction turns the line about `v`, by 5 degrees.
+    let lay = Line2::new(v, DVec2::from_angle(20f64.to_radians())).unwrap();
+    let now = crate::resolve_line(&opened, &hinge).unwrap().constructed;
+    assert!(now.dir().perp_dot(lay.dir()).abs() > 0.05, "the construction still gives {now:?}");
+    let Step::Fold { line: LineSpec::Free { point, direction }, .. } = flatten else { panic!("{flatten:?}") };
+    assert!(lay.signed_distance(*point).abs() < 1e-12 && (direction.degrees() - 20.0).abs() < 1e-9, "{flatten:?}");
+    let on_the_free_line = squashed(&in_half, &free(v.x, v.y, 20.0), FlapChoice::All, Direction::Valley, None);
+    assert_eq!(made.after.facets().len(), on_the_free_line.after.facets().len());
+    for place in places(&made.after, DVec2::new(0.105, 0.297)) {
+        assert!(lay.signed_distance(place).abs() < 1e-9, "the tip of the spine lies at {place}");
+    }
+}
+
 /// Collins' Boomerang up to its squash fold (steps 6A and 6B): US Letter
 /// folded in half to 215.9 by 139.7 mm, the corner at the fold squashed
 /// on a slanted hinge from the fold to the far corner of the edge, with
