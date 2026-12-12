@@ -78,7 +78,7 @@ impl Move {
         match self {
             Move::Fold => Step::Fold { line, direction, flaps },
             Move::Tuck => Step::Tuck { line, direction, flaps },
-            Move::Reverse(way) => Step::Reverse { line, way, flaps },
+            Move::Reverse(way) => Step::Reverse { line, way, flaps, spine: None },
         }
     }
 
@@ -681,7 +681,7 @@ fn with_line(step: Step, line: LineSpec) -> Step {
         Step::Crease(_) => Step::Crease(line),
         Step::Fold { direction, flaps, .. } => Step::Fold { line, direction, flaps },
         Step::Tuck { direction, flaps, .. } => Step::Tuck { line, direction, flaps },
-        Step::Reverse { way, flaps, .. } => Step::Reverse { line, way, flaps },
+        Step::Reverse { way, flaps, spine, .. } => Step::Reverse { line, way, flaps, spine },
     }
 }
 

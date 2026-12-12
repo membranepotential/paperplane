@@ -1,13 +1,13 @@
 //! Text of the fold screen (D18 "Words").
 
-use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ReverseWay, ShapeError, ViewFrom};
+use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ReverseWay, ShapeError, ViewFrom, WhyNoSpine};
 
 use super::propose::{FlapRun, Kind, Move, NotHere, Why};
 use super::settle::Dropped;
 use super::shaping::BendWhy;
 use super::steps::{Held, Made, Role, Seen, What};
 use super::{FoldTab, FoldTool};
-use crate::ui::text::{fold_error, shape_error};
+use crate::ui::text::{fold_error, no_spine, shape_error};
 
 pub const CREASE_PATTERN: &str = "Crease pattern";
 pub const STEPS: &str = "Steps";
@@ -275,9 +275,13 @@ pub fn not_here(not: &NotHere, how: Move, kind: Kind) -> &'static str {
         (NotHere::NothingAbove, _) => "No layers lie above this flap here.",
         (NotHere::OtherWay, Move::Reverse(ReverseWay::Inside)) => "This line makes only the outside one.",
         (NotHere::OtherWay, _) => "This line makes only the inside one.",
-        (NotHere::Refused(Why::Fold(FoldError::NoSpine { .. })), _) => {
-            "Needs a flap folded in two, the line across its fold."
-        }
+        (NotHere::Refused(Why::Fold(FoldError::NoSpine { why, .. })), _) => match why {
+            WhyNoSpine::NoFold => "Needs a flap folded in two, the line across its fold.",
+            WhyNoSpine::Several => "The tip can open at more than one fold.",
+            WhyNoSpine::HeldShut => "A flap holds the tip shut.",
+            WhyNoSpine::LooseLayer => "A loose layer lies inside the tip.",
+            WhyNoSpine::SideNotHeld => "Part of the tip hangs on no paper beyond the line.",
+        },
         (NotHere::Refused(Why::Fold(FoldError::PassesThrough { .. })), Move::Tuck) => {
             "The flap would pass through paper."
         }
@@ -289,11 +293,10 @@ pub fn not_here(not: &NotHere, how: Move, kind: Kind) -> &'static str {
 }
 
 /// The words for the refusals that only a tuck or a reverse fold meets: a
-/// flap through paper, and a flap that is not folded in two (D44: the
-/// spine is the fold of such a flap).
+/// flap through paper, and a tip that does not open at one spine (D110).
 fn move_refused(error: &FoldError, how: Move) -> &'static str {
     match (error, how) {
-        (FoldError::NoSpine { .. }, _) => "A reverse fold needs a flap folded in two, with the line across its fold.",
+        (FoldError::NoSpine { why, .. }, _) => no_spine(*why),
         (_, Move::Tuck) => "To slide under the layers above, the flap would pass through the marked paper.",
         (_, Move::Reverse(_)) => "The tip would pass through the marked paper.",
         (_, Move::Fold) => fold_error(error),

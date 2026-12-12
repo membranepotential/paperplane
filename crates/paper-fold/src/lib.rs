@@ -25,6 +25,7 @@ pub mod probe;
 mod program;
 mod rules;
 mod shape;
+mod squash;
 mod step;
 #[cfg(test)]
 mod tests;
@@ -32,7 +33,7 @@ mod tests;
 pub use aligned::{Candidate, LANDING_TOLERANCE, Pick, candidate_lines, readings};
 pub use crease_pattern::{Crease, CreaseKind, Landmark, LandmarkKind};
 pub use cut::Flap;
-pub use error::{FoldError, FoldFailure, Unaligned};
+pub use error::{FoldError, FoldFailure, Unaligned, WhyNoSpine};
 pub use geometry::{EdgeKind, Panel, PanelError, PaperSide, PlaneGeometry};
 pub use mirror::{Asymmetry, NoPartner, PairError, PairFold, Symmetry, fold_pair, partner, partner_bend, symmetry};
 pub use packet::{Facet, Layer, Packet, ViewFrom};
@@ -46,6 +47,7 @@ pub use program::{
     Shape, Step, Up,
 };
 pub use shape::{ShapeError, shape};
+pub use squash::{SquashError, SquashFold, StepRefused, squash};
 pub use step::{
     BuildError, MovingPiece, Preview, ResolvedLine, build, flaps, fold, fold_step, preview_step, resolve_line,
 };

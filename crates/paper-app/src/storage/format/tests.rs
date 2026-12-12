@@ -189,7 +189,12 @@ pub(crate) fn program() -> impl Strategy<Value = FoldProgram> {
                 direction,
                 flaps
             }),
-            (line.clone(), way, flaps.clone()).prop_map(|(line, way, flaps)| Step::Reverse { line, way, flaps }),
+            (line.clone(), way, flaps.clone()).prop_map(|(line, way, flaps)| Step::Reverse {
+                line,
+                way,
+                flaps,
+                spine: None
+            }),
         ];
         let hinge = (0..12_usize, 0.0..=180.0_f64)
             .prop_map(|(step, angle)| HingeAngle { step, angle: Angle::from_degrees(angle) });

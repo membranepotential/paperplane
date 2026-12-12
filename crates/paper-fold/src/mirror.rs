@@ -8,14 +8,13 @@
 use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
 use crate::construction::constructed_line;
-use crate::cut::{Cut, Part, cut_bend, cut_for, flap_groups};
-use crate::detail::{FINEST_DETAIL, numbering_line};
+use crate::cut::{Cut, Part, cut_bend, cut_for, flaps_holding};
+use crate::detail::FINEST_DETAIL;
 use crate::guide::GuideLine;
 use crate::joined::joined_pairs;
-use crate::motion::{directions, halves};
+use crate::motion::{Ways, directions, halves};
 use crate::packet::{CreasePiece, StepRecord};
 use crate::paper::Paper;
-use crate::piece::cut;
 use crate::program::Motion;
 use crate::step::crease_of;
 use crate::{
@@ -166,8 +165,14 @@ fn search(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Search, N
             let crease = preview.after.fold_creases().last().flatten().map(|(_, crease)| crease).unwrap_or_default();
             let guides = GuideLine::all(&preview.after);
             let (paper, after) = (preview.after.paper(), preview.after.facets());
-            let made = Made { spec: step.line(), motion, moving, crease, paper, after, guides: &guides };
-            made.partner(&across, &symmetry).map(|(line, motion, flaps)| motion.step(line, flaps))
+            let spine = step.spine().map(|PaperPoint(point)| point);
+            let made = Made { spec: step.line(), motion, spine, moving, crease, paper, after, guides: &guides };
+            made.partner(&across, &symmetry).map(|(line, motion, flaps)| match motion.step(line, flaps) {
+                Step::Reverse { line, way, flaps, .. } => {
+                    Step::Reverse { line, way, flaps, spine: made.partner_spine(&across).map(PaperPoint) }
+                }
+                step => step,
+            })
         }
     };
     Ok(Search { after: preview.after, partner })
@@ -202,8 +207,9 @@ pub fn partner_bend(packet: &Packet, mirror: &MirrorLine, earlier: &[Bend], bend
     let moving = cut.moving.iter().map(|&piece| cut.pieces[piece].facet.outline.clone()).collect();
     let after = facets_of(parts);
     let motion = Motion::Fold(bend.direction);
-    let crease = crease_of_cut(&cut, motion).unwrap_or_default();
-    let made = Made { spec: &bend.line, motion, moving, crease: &crease, paper, after: &after, guides: &[] };
+    let crease = crease_of_cut(&cut, motion, None).unwrap_or_default();
+    let made =
+        Made { spec: &bend.line, motion, spine: None, moving, crease: &crease, paper, after: &after, guides: &[] };
     let (line, partner, flaps) = made.partner(&across, &symmetry)?;
     let direction = match partner {
         Motion::Fold(direction) | Motion::Tuck(direction) => direction,
@@ -256,6 +262,8 @@ fn alone(crease: &[CreasePiece], across: &Line2) -> Option<Alone> {
 struct Made<'a> {
     spec: &'a LineSpec,
     motion: Motion,
+    /// The point of the sheet by which a reverse fold names its spine.
+    spine: Option<DVec2>,
     /// The paper that it moves, on the sheet.
     moving: Vec<ConvexPolygon>,
     /// The crease that it makes.
@@ -269,6 +277,12 @@ struct Made<'a> {
 }
 
 impl Made<'_> {
+    /// The point by which the partner names its spine: the mirror image
+    /// of the point of this fold.
+    fn partner_spine(&self, across: &Line2) -> Option<DVec2> {
+        self.spine.map(|point| Isometry2::reflection(across).apply(point))
+    }
+
     /// The line, motion and flaps of the partner.
     fn partner(&self, across: &Line2, symmetry: &Isometry2) -> Result<(LineSpec, Motion, FlapChoice), NoPartner> {
         if let Some(alone) = alone(self.crease, across) {
@@ -286,27 +300,11 @@ impl Made<'_> {
             // The fold of the partner says why its line cannot be built.
             return Ok((spec, motion, FlapChoice::All));
         };
-        let numbered = numbering_line(self.after, constructed).line;
-        let pieces = cut(self.after, &numbered);
-        let groups = flap_groups(&pieces, &numbered);
-        let mut chosen = Vec::new();
-        for (index, group) in groups.iter().enumerate() {
-            let wanted = group.iter().filter(|&&piece| is_wanted(&pieces[piece].facet.outline)).count();
-            match wanted {
-                0 => {}
-                all if all == group.len() => chosen.push(index),
-                _ => return Err(NoPartner::NoSuchFlaps),
-            }
-        }
-        let flaps = match chosen.len() {
-            0 => return Err(NoPartner::NoSuchFlaps),
-            all if all == groups.len() => FlapChoice::All,
-            _ => FlapChoice::Only(chosen),
-        };
+        let flaps = flaps_holding(self.after, constructed, is_wanted).ok_or(NoPartner::NoSuchFlaps)?;
         // The construction is read on the packet after the first fold. If
         // that fold moved a point of it, the line lies elsewhere.
         if let Ok(cut) = cut_for(self.after, self.guides, constructed, &flaps)
-            && let Some(crease) = crease_of_cut(&cut, motion)
+            && let Some(crease) = crease_of_cut(&cut, motion, self.partner_spine(across))
             && !same_crease(&image_of(self.crease, across), &crease, true)
         {
             return Err(NoPartner::NotAMirrorImage);
@@ -359,12 +357,14 @@ pub fn fold_pair(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Pa
 
 /// The crease of a cut along the line of a fold or bend that moves its
 /// paper by `motion`. `None` if the paper cannot move so: the moved paper
-/// of a reverse fold has no spine.
-fn crease_of_cut(cut: &Cut, motion: Motion) -> Option<Vec<CreasePiece>> {
+/// of a reverse fold does not open at the spine that `spine` names, or at
+/// one place without a name. Also `None` if the tip of a reverse fold can
+/// open in several ways: only the fold itself tells which of them it takes.
+fn crease_of_cut(cut: &Cut, motion: Motion, spine: Option<DVec2>) -> Option<Vec<CreasePiece>> {
     let pieces: Vec<(&Facet, bool)> =
         cut.pieces.iter().enumerate().map(|(index, piece)| (&piece.facet, cut.moving.contains(&index))).collect();
     let joined = joined_pairs(pieces.iter().map(|(facet, _)| &facet.outline));
-    let halves = halves(&pieces, &joined, &cut.line, motion).ok()?;
+    let Ways::One(halves) = halves(&pieces, &joined, &cut.line, motion, spine).ok()? else { return None };
     let turns = directions(&halves, pieces.len());
     let turns: Vec<(&Facet, Option<Direction>)> =
         pieces.iter().zip(turns).map(|(&(facet, _), turn)| (facet, turn)).collect();
@@ -506,7 +506,7 @@ pub fn symmetry(program: &FoldProgram) -> Result<Symmetry, FoldFailure> {
         let motion = Motion::Fold(bend.direction);
         bends.push(cut_bend(packet.paper(), &facets, bend).ok().map(|(cut, parts)| {
             facets = facets_of(parts);
-            (motion, crease_of_cut(&cut, motion).unwrap_or_default())
+            (motion, crease_of_cut(&cut, motion, None).unwrap_or_default())
         }));
     }
     let bends: Vec<Option<(Motion, &[CreasePiece])>> =

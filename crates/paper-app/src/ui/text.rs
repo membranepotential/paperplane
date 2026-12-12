@@ -6,7 +6,7 @@
 //! as constants and small functions (D18 "Words"), and reads shared text
 //! from here.
 
-use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError};
+use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError, WhyNoSpine};
 
 use crate::graphics::Graphics;
 use crate::plane::{Changes, Origin, Source, Start};
@@ -299,10 +299,26 @@ pub fn fold_error(error: &FoldError) -> &'static str {
         }
         FoldError::TooManyFacets { .. } => "The paper has too many folds for one more.",
         FoldError::PassesThrough { .. } => "The paper would pass through the marked fold. Choose another line.",
-        FoldError::NoSpine { .. } => "Only a flap folded onto itself can be reversed: the line must cross its fold.",
+        FoldError::NoSpine { why, .. } => no_spine(*why),
         // Lines from two alignments (D108) come from files only; the fold
         // screen does not offer them yet.
         FoldError::Unaligned(_) => "The alignments of this line give no fold here.",
+    }
+}
+
+/// Why the tip of a reverse fold does not open, and what to do about it.
+/// The fold screen marks the place that the reason speaks of.
+pub fn no_spine(why: WhyNoSpine) -> &'static str {
+    match why {
+        WhyNoSpine::NoFold => "A reverse fold needs a flap folded in two, with the line across its fold.",
+        WhyNoSpine::Several => "This tip can open at more than one of its folds. Choose another line, or fewer flaps.",
+        WhyNoSpine::HeldShut => "The marked flap holds the tip shut. Unfold it first.",
+        WhyNoSpine::LooseLayer => {
+            "The marked layer lies loose inside the tip, and nothing says which side it goes with. Choose another line."
+        }
+        WhyNoSpine::SideNotHeld => {
+            "The marked part of the tip hangs on no paper beyond the line, so nothing turns it. Choose another line."
+        }
     }
 }
 
@@ -331,13 +347,36 @@ pub fn shape_error(error: &ShapeError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Changes, crashed, paragraphs, replace_plane};
+    use paper_fold::WhyNoSpine;
+
+    use super::{Changes, crashed, no_spine, paragraphs, replace_plane};
 
     /// The player reads what happened and what to do, in plain words and
     /// without the panic's own text.
     #[test]
     fn a_fault_of_the_program_says_what_happened_and_what_to_do() {
         assert_eq!(crashed(), "Paperplane stopped because of an error in the program. Start Paperplane again.");
+    }
+
+    /// A reverse fold whose tip does not open says why, not always that the
+    /// flap is not folded in two (review R26): a flap that holds the tip
+    /// shut is folded in two, and the line does cross its fold.
+    #[test]
+    fn a_tip_that_does_not_open_says_why_and_what_to_do() {
+        assert_eq!(no_spine(WhyNoSpine::HeldShut), "The marked flap holds the tip shut. Unfold it first.");
+        let whys = [
+            WhyNoSpine::NoFold,
+            WhyNoSpine::Several,
+            WhyNoSpine::HeldShut,
+            WhyNoSpine::LooseLayer,
+            WhyNoSpine::SideNotHeld,
+        ];
+        for (at, why) in whys.iter().enumerate() {
+            assert!(whys[..at].iter().all(|other| no_spine(*other) != no_spine(*why)), "{why:?} has its own words");
+        }
+        for why in &whys[1..] {
+            assert_eq!(no_spine(*why).matches(". ").count(), 1, "{why:?} says what is the case, then what to do");
+        }
     }
 
     #[test]

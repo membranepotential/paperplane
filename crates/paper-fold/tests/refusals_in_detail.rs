@@ -113,7 +113,12 @@ fn a_spine_held_by_a_reverse_fold_names_that_fold() {
     let packet = folded(&[
         Step::Crease(free(0.0, 0.05, 0.0)),
         valley(free(W / 2.0, 0.0, 270.0)),
-        Step::Reverse { line: free(W / 2.0, 0.2, 300.0), way: paper_fold::ReverseWay::Inside, flaps: FlapChoice::All },
+        Step::Reverse {
+            line: free(W / 2.0, 0.2, 300.0),
+            way: paper_fold::ReverseWay::Inside,
+            flaps: FlapChoice::All,
+            spine: None,
+        },
     ]);
     assert_eq!(shape(&packet, &opened(1)), Err(ShapeError::Locked { step: 1, by: Some(2) }));
 }
