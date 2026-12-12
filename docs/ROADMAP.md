@@ -53,11 +53,11 @@ State on 2026-12-12, morning, after bundle 5 and the fold bundle.
 - Since the flight bundle (2026-12-12): the mesh solved with exact angles is the tests' reference for bending (D105), and experiments E2, E3 and E4 are reported in [flight/next-model.md](flight/next-model.md); no flight changed. `tools/check` runs its tests side by side: 22 minutes on a quiet machine against 65 to 80 before ([request 147](REQUESTS.md)).
 - Checks: all ten parts of `tools/check` passed on each of the four merges, the last with 1,455 tests, 893 of them again on OpenGL, and the browser tests.
 
-**Built, but not on `main`:**
+**On `main`, but not repaired:**
 
 | Round | What it changes | State |
 |---|---|---|
-| The flow simulation (experiment E1) | A tool, `tools/flow-sim`, that computes the air around a falling plate section | Reviewed: three of its results hold, three do not, and the tool fails three checks. It needs repairs before it merges |
+| The flow simulation (experiment E1) | A tool, `tools/flow-sim`, that computes the air around a falling plate section | On `main` since 2026-12-12 as it was run, with its state in [its README](../tools/flow-sim/README.md): three of its results hold, three do not, and the tool fails three checks of its review. Its runs (3.2 GB) are in `tools/flow-sim/out/`, which git ignores; the key tables are in `tools/flow-sim/results/tables.txt`. The repairs come before any further run |
 
 No row of rank 1A is left in [the ranked list](WEAKNESSES.md); one row of rank 1C stays (how paper bends inside a part).
 
