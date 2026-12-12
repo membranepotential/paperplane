@@ -15,10 +15,10 @@ use std::collections::HashMap;
 
 use egui::{Pos2, Ui};
 use paper_fold::{Packet, Panel, PaperPoint, ViewFrom};
-use paper_geom::{ConvexPolygon, DVec2, DVec3, Line2};
+use paper_geom::{DVec2, DVec3, Line2};
 
 use super::gesture::Grip;
-use super::orient::Lay;
+use super::orient::Laid;
 use super::pick::Anchor;
 use crate::screen::{MarkKind, Ray, ViewInput};
 use crate::ui::pen::Pen;
@@ -35,9 +35,7 @@ const LINE_PIECES: usize = 32;
 
 /// A panel of the plane as the view shows it.
 struct Shown {
-    lay: Lay,
-    /// Its outline on the sheet.
-    paper: ConvexPolygon,
+    laid: Laid,
     /// A corner and the normal, in the world.
     corner: DVec3,
     normal: DVec3,
@@ -76,12 +74,7 @@ impl<'a> Aim<'a> {
         let panels = panels
             .iter()
             .filter_map(|panel| {
-                Some(Shown {
-                    lay: Lay::of(panel)?,
-                    paper: ConvexPolygon::new(panel.paper_points().to_vec()).ok()?,
-                    corner: spot + *panel.outline().first()?,
-                    normal: panel.normal(),
-                })
+                Some(Shown { laid: Laid::of(panel)?, corner: spot + *panel.outline().first()?, normal: panel.normal() })
             })
             .collect();
         Aim { packet, view, spot, panels, pointer, images: RefCell::default() }
@@ -94,8 +87,8 @@ impl<'a> Aim<'a> {
             .iter()
             .filter_map(|panel| {
                 let at = ray.hit_plane(panel.corner, panel.normal)?;
-                let paper = panel.lay.paper_of(at - self.spot);
-                panel.paper.contains(paper).then(|| ((at - ray.origin).dot(ray.direction), paper))
+                let paper = panel.laid.lay.paper_of(at - self.spot);
+                panel.laid.paper.contains(paper).then(|| ((at - ray.origin).dot(ray.direction), paper))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
@@ -112,7 +105,7 @@ impl<'a> Aim<'a> {
 
     /// Where a point of the sheet is in the world. `None` off the plane.
     pub fn world(&self, paper: DVec2) -> Option<DVec3> {
-        self.panels.iter().find(|panel| panel.paper.contains(paper)).map(|panel| self.spot + panel.lay.place(paper))
+        self.panels.iter().find_map(|panel| panel.laid.place(paper)).map(|at| self.spot + at)
     }
 
     /// Where a point of the world shows in the window, if the viewer sees it.
@@ -187,7 +180,7 @@ impl<'a> Aim<'a> {
             }
         };
         for panel in &self.panels {
-            for (from, to) in panel.paper.edges() {
+            for (from, to) in panel.laid.paper.edges() {
                 let ends = [self.world(from), self.world(to), self.world((from + to) / 2.0)];
                 if let [Some(from), Some(to), Some(middle)] = ends
                     && self.seen(middle).is_some()

@@ -305,10 +305,26 @@ pub fn orientation_of(folded: Folded<'_>, mirror: MirrorLine, hinges: &[HingeAng
 
 /// Where a point of the paper is on a shaped plane, in the plane's frame.
 pub fn on_plane(panels: &[Panel], point: DVec2) -> Option<DVec3> {
-    panels.iter().find_map(|panel| {
-        let on_it = ConvexPolygon::new(panel.paper_points().to_vec()).ok()?.contains(point);
-        on_it.then(|| Lay::of(panel)).flatten().map(|lay| lay.place(point))
-    })
+    panels.iter().filter_map(Laid::of).find_map(|laid| laid.place(point))
+}
+
+/// A panel of a shaped plane, ready to place points of the sheet on it:
+/// its placing and its outline on the sheet.
+pub struct Laid {
+    pub lay: Lay,
+    pub paper: ConvexPolygon,
+}
+
+impl Laid {
+    pub fn of(panel: &Panel) -> Option<Laid> {
+        Some(Laid { lay: Lay::of(panel)?, paper: ConvexPolygon::new(panel.paper_points().to_vec()).ok()? })
+    }
+
+    /// Where the point of the sheet `point` is, in the plane's frame, if
+    /// it lies on this panel.
+    pub fn place(&self, point: DVec2) -> Option<DVec3> {
+        self.paper.contains(point).then(|| self.lay.place(point))
+    }
 }
 
 #[cfg(test)]
