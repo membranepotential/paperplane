@@ -1174,6 +1174,31 @@ mod dialog {
         let _ = fs::remove_dir_all(&folder);
     }
 
+    /// A file the system does not let the program write where the player
+    /// chose is not written, and the player reads the storage layer's
+    /// sentence about it, with the folder they chose.
+    #[test]
+    #[cfg(unix)]
+    fn a_folder_the_program_may_not_write_to_says_so_with_that_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = fresh_folder("forbidden");
+        let locked = folder.join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        let dialog = ScriptedDialog::answering([Ok(Some(locked.join("Dart.paperplane")))]);
+        let (mut app, _log) = session(dialog, &folder);
+        menu(&mut app, "menu-save-file");
+        app.advance(0.1);
+        let locked_name = locked.display().to_string();
+        let sentence = format!(
+            "Paperplane could not save: it may not write to its folder {locked_name}. Check the folder's permissions."
+        );
+        assert_eq!(notice(&app), sentence);
+        assert!(files_in(&locked).is_empty());
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = fs::remove_dir_all(&folder);
+    }
+
     /// The open dialog's file opens as a dropped one does; "Cancel" opens
     /// nothing and is logged.
     #[test]
