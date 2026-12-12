@@ -2,7 +2,7 @@
 
 Takuo Toda's Zero Fighter flew 29.2 s in 2010, the time-aloft record ([records](../research/01-records.md#time-aloft)). Its twelve steps are published in Toda and Dewar, *Out of This World Paper Airplanes Kit* (Tuttle, 2018), with pictures and without numbers. This page says how the fold program folds it from an A5 sheet, which lengths are read from the pictures, what flight we expected of it and what the model flew, and how to fold it by hand on the fold screen. Written 2026-12-12.
 
-- The program is the preset `crates/paper-fold/presets/zero_fighter.ron`, "The Zero Fighter" in the gallery: 29 steps, every line made by a tool of the fold screen.
+- The program is `crates/paper-fold/tests/corpus/zero_fighter.ron`, a program of the fold program corpus: 29 steps, every line made by a tool of the fold screen. It is not in the gallery yet: the gallery preset, with its trim bends, is on the branch `zero-fighter-gallery` and waits there, because the renderer's mesh tests, the flight model's sideways and slider checks and the app's stored pictures fail with a ninth preset (see "Not merged" below).
 - The test `the_zero_fighter_has_the_shape_of_the_books_pictures` (`crates/paper-fold/tests/corpus.rs`) folds it to the end and checks the shape that the book's last pictures show.
 - What was read from the pictures, step by step, is in [research: books](../research/15-books.md#the-zero-fighter-the-fold-sequence).
 
@@ -54,7 +54,7 @@ Written 2026-12-12 before the plane was first flown in the model, so that the fl
 
 ## What the model flew
 
-Measured 2026-12-12, after the expectation above was written; all from 1.8 m.
+Measured 2026-12-12 on the branch `zero-fighter-gallery`, with the program as a preset and its trim bends (2° up, from the rear end of the wing fold to the front end of the fin's fold), after the expectation above was written; all from 1.8 m.
 
 | Flight | Glide ratio | Speed | Sink | Time aloft | Distance |
 |---|---|---|---|---|---|
@@ -66,17 +66,17 @@ Measured 2026-12-12, after the expectation above was written; all from 1.8 m.
 | Throw screen, a toss (5 m/s, 10° up) | | | | 2.05 s | 7.55 m, glided |
 | Throw screen, a firm throw (9 m/s, 10° up) | | | | 3.78 s | 14.01 m, stalled once and recovered |
 
-Every number lies inside the expectation; nothing contradicts it. The model calls the plane balanced (centre of mass at 39.3 % of the length, neutral point at 39.1 %), says it takes 2.9 to 5.9 m/s, and that a small error of the release dies down. Released 3° off at 10 and 15 m/s, faster than it takes, it lands 31 % and 19 % of its distance beside the line; `corpus_flights.rs` lists both. Without the bend it glides at 6.3 m/s with a glide ratio of 3.00, which is outside the expectation: the up-bend is needed.
+Every number lies inside the expectation; nothing contradicts it. The model calls the plane balanced (centre of mass at 39.3 % of the length, neutral point at 39.1 %), says it takes 2.9 to 5.9 m/s, and that a small error of the release dies down. Released 3° off at 10 and 15 m/s, faster than it takes, it lands 31 % and 19 % of its distance beside the line. Without the bend it glides at 6.3 m/s with a glide ratio of 3.00, which is outside the expectation: the up-bend is needed.
 
 ## Fold it by hand on the fold screen
 
-The test `the_zero_fighter_folds_by_its_list_of_clicks` (`crates/paper-app/src/fold_stage/tests/zero_fighter.rs`) does items 3 to 18 through the screen and gets the preset's paper after each (2026-12-12). **The screen refuses item 19**, the tuck of step 9.2: the list of moves offers a tuck only for the flaps that a plain fold on the line can move, and a plain valley fold there moves all flaps or none, so "Flaps" stays off, and a tuck of all flaps has nothing above it. The engine folds the step; the screen cannot yet. Items 20 to 27 are written from the program and not tried on the screen.
+The test `the_zero_fighter_folds_by_its_list_of_clicks` (`crates/paper-app/src/fold_stage/tests/zero_fighter.rs`) does items 3 to 18 through the screen and gets the corpus program's paper after each (2026-12-12). The test starts from a bare A5 sheet that it opens itself. **The screen refuses item 19**, the tuck of step 9.2: the list of moves offers a tuck only for the flaps that a plain fold on the line can move, and a plain valley fold there moves all flaps or none, so "Flaps" stays off, and a tuck of all flaps has nothing above it. The engine folds the step; the screen cannot yet. Items 20 to 27 are written from the program and not tried on the screen.
 
 A measured point: press on an edge where no mark is. The card shows the distance from the mark where the yellow line starts, and the measure counts from the nearest mark on that edge, not from the corner of the paper. The numbers below are for the marks the screen shows at that moment.
 
 With a mouse and a keyboard. The keys: 1 "Point to point", 2 "Edge to edge", 3 "Two points", 4 "Align"; V valley, M mountain, C crease; T opens "Other folds"; Enter folds the line that waits. "Other side" makes the other part of the paper move. After each step, compare the view with the step's picture in the book. The plane is mirror-symmetric, but every line is folded on its own: the pairs of the program are two steps each.
 
-1. In the gallery, open the page of "The Zero Fighter" and press "Fold it step by step". The bare A5 sheet shows, with the book's steps in the list. A fold made here replaces them.
+1. Open a bare A5 sheet. **Not possible yet on this branch**: the gallery offers a blank A4 sheet only. With the gallery preset (branch `zero-fighter-gallery`): open the page of "The Zero Fighter" and press "Fold it step by step"; a fold made there replaces the book's steps.
 2. Switch "Mirror" off (the right end of the top row).
 3. Centre line: press 3 and C, click the middle of the bottom edge and the middle of the top edge, press Enter.
 4. Line 1, left: press 2 and V, drag the left half of the bottom edge onto the centre crease, press Enter.
@@ -94,7 +94,7 @@ With a mouse and a keyboard. The keys: 1 "Point to point", 2 "Edge to edge", 3 "
 16. Line 7: press C. Press on the keel (the right edge) near the nose where no mark is; the card shows a distance: type 12 (mm from the nose). Press on the slanted nose edge where no mark is and type 16.971 (12 mm × √2: the edge runs at 45°). Press Enter.
 17. Line 8: press 3 (C is still on). Press on the nose edge halfway between the nose and line 7, between the two marks there, and type 8.485 (6 mm × √2, from the nose). Press on the tail edge (the top edge) about 10 mm from the keel and type 6. Press Enter. The middle of a folded edge is no mark, so "Align" cannot take it.
 18. Step 9.1, the squash: press V. Click the end of line 7 on the keel. Press on the nose edge about 3 mm below the mark that lies 7.75 mm above line 7, and type 10.96 (7.75 mm × √2): the card counts from that mark, and the point lands on the end of line 7, which is no mark. Press T and choose "Squash". If yellow dots mark several places where the nose can open, choose the dot on the keel. Press Enter. The nose is now a small diamond on line 7; the list shows two steps.
-19. Step 9.2: click the bottom corner and the top corner of the diamond. If the keel side moves, press "Other side". Press "Flaps" and choose the top flap alone, then press T and choose "Tuck". Press Enter. **Refused today:** "Flaps" stays off and "Tuck" says "No layers lie above this flap here." To go on, open the preset with "Open this plane" and walk its steps instead.
+19. Step 9.2: click the bottom corner and the top corner of the diamond. If the keel side moves, press "Other side". Press "Flaps" and choose the top flap alone, then press T and choose "Tuck". Press Enter. **Refused today:** "Flaps" stays off and "Tuck" says "No layers lie above this flap here." The engine folds the step.
 20. Step 9.3: press M, click the left and the right corner of the diamond (the two ends of line 7). The half below moves; press Enter.
 21. Line 10: press 4 and C. Click the top corner of the lock, then the crease of line 7 along the top of the lock. Press Enter.
 22. Line 11: press 3. Click the end of line 10 on the tail edge (the top edge). Press on the keel near the tail where no mark is and type 12 (mm from the tail corner). Press Enter.
@@ -102,4 +102,15 @@ With a mouse and a keyboard. The keys: 1 "Point to point", 2 "Edge to edge", 3 "
 24. The upper wing: press V, click the two ends of the crease of line 10 (at the lock and at the tail). If the keel moves, press "Other side". Press "Flaps" and choose the top flap alone. Press Enter.
 25. The lower wing: press M, click the same two points, "Other side" if the keel moves, press Enter.
 26. The fins: click the trailing edge (the top edge) near the wing tip where no mark is and type 6 (mm from the tip corner); click the slanted leading edge near the tip and type 8.485 (6 mm × √2). The fin moves. Press "Flaps" and choose the top flap alone, press Enter. Then press M, draw the same line again and press Enter: the lower wing's fin goes behind.
-27. Press "2 Shape". Open the two wing folds to 90° and the two fins to 90°. The preset also bends the rear of each wing up by 2°, from the rear end of the wing fold to the front end of the fin's fold.
+27. Press "2 Shape". Open the two wing folds to 90° and the two fins to 90°. The gallery preset also bends the rear of each wing up by 2°, from the rear end of the wing fold to the front end of the fin's fold.
+
+## Not merged
+
+The gallery preset (branch `zero-fighter-gallery`, 2026-12-12) folds, shapes and flies as above, but with it 16 tests fail that iterate over every preset:
+
+- `paper-render` mesh tests (six): a fold pressed flat opens, a fold lies 1 mm off, a face in the open is shaded as a fold, a stack reaches 5.6 mm past its test point, a followed mesh differs from one built afresh at step 27, and the keel's layers are not measured. The renderer has not met a squashed nose lock and a reversed rudder before.
+- `paper-flight`: a clean throw drifts 1.85 mm sideways in half a second (the lock lies to one side); the wing sliders move the loads with a jump at 63° to 64°; three structure tests and `paper-cli` count eight presets; the generalisation page lacks the plane's row.
+- `paper-app`: two stored pictures of the gallery and a shell test that looks for the ninth card's name below the window.
+
+The counts, the row and the pictures are routine; the renderer's six and the flight model's two are open work in code this round did not own.
+

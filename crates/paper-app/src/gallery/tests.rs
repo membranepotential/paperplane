@@ -104,15 +104,12 @@ fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
     let mut app = desktop();
     let grid = app.core().layout().expect("a frame ran").content;
     for origin in Origin::all() {
-        // A group may hold more cards than the window shows at once, and a
-        // card cut by the bottom of the window shows its frame but not its
-        // name.
-        let name = shell_text::origin_name(origin);
-        if !app.is_visible(&card(origin)) || !app.shows_text(name) {
+        // A group may hold more cards than the window shows at once.
+        if !app.is_visible(&card(origin)) {
             app.scroll(grid.center(), -4000.0);
         }
         assert!(app.is_visible(&card(origin)), "{} has a card", origin.id());
-        assert!(app.shows_text(name), "{} shows its name", origin.id());
+        assert!(app.shows_text(shell_text::origin_name(origin)), "{} shows its name", origin.id());
         app.scroll(grid.center(), 4000.0);
     }
     let entry = Entry::of_origin(SUZANNE);
@@ -135,17 +132,8 @@ fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
     let second = app.control(&card(Origin::Preset(Preset::HeavyNosed))).expect("listed").rect;
     assert!((first.top() - second.top()).abs() < 1.0, "two cards to a row on a phone");
     assert!(first.height() >= 44.0 && first.width() > 150.0, "cards are touch targets: {first:?}");
-    // The last preset is a glider, and gliders come last: its card ends the
-    // page.
-    let last = card(Origin::Preset(*Preset::ALL.last().expect("cards show")));
-    // The last card that does not show: with more cards than two windows
-    // hold, one in the middle shows neither at the top nor at the bottom.
-    let unseen = Preset::ALL
-        .into_iter()
-        .map(Origin::Preset)
-        .filter(|origin| !app.is_visible(&card(*origin)))
-        .last()
-        .expect("the phone's page scrolls");
+    let last = card(*cards_in_order(&app).last().expect("cards show"));
+    let unseen = Origin::all().find(|origin| !app.is_visible(&card(*origin))).expect("the phone's page scrolls");
     app.scroll(first.center(), -4000.0);
     assert!(app.is_visible(&card(unseen)) && app.is_visible(&last), "and the last card comes into view");
 }

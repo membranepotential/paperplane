@@ -10,8 +10,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use paper_fold::{
-    FoldError, FoldFailure, FoldProgram, Panel, PaperError, ParseError, PlaneGeometry, Preset, ProgramError, Shape,
-    ShapeError, Unaligned, fold, parse_program, shape,
+    FoldError, FoldFailure, FoldProgram, Panel, PaperError, ParseError, PlaneGeometry, ProgramError, ShapeError,
+    Unaligned, fold, parse_program, shape,
 };
 use paper_geom::DVec3;
 use serde::Deserialize;
@@ -324,13 +324,12 @@ fn check(path: &Path, expect: &Expectation) -> Result<(), String> {
 /// book's pictures of steps 9 to 12 show (Toda and Dewar, "The Zero
 /// Fighter"; the steps are in `docs/folding/zero-fighter.md`). Lengths in
 /// millimetres in the plane frame: `x` to the nose, `y` up, `z` to the
-/// right wing. The shape is the preset's without its trim bends, which the
-/// book leaves to the thrower.
+/// right wing.
 #[test]
 fn the_zero_fighter_has_the_shape_of_the_books_pictures() {
-    let program = Preset::ZeroFighter.program();
-    let unbent = Shape { bends: Vec::new(), ..program.shape.clone() };
-    let plane = shape(&fold(&program).expect("folds"), &unbent).expect("shapes");
+    let text = std::fs::read_to_string(crate_root().join("tests/corpus/zero_fighter.ron")).expect("readable");
+    let program = parse_program(&text).expect("a fold program");
+    let plane = shape(&fold(&program).expect("folds"), &program.shape).expect("shapes");
     let mm = |corner: &DVec3| *corner * 1000.0;
     let upright = |panel: &Panel| panel.normal().z.abs() > 0.99;
     let all: Vec<DVec3> = corners(&plane).map(|corner| corner * 1000.0).collect();

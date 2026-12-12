@@ -414,7 +414,6 @@ A point within 0.01 mm of a corner means the corner. A line that passes a corner
 | `TheChamp` | `the_champ` | Glider | US Letter, 90 g/m² |
 | `Suzanne` | `suzanne` | Glider | A4, 100 g/m² |
 | `FrontFour` | `front_four` | Glider | US Letter, 80 g/m² |
-| `ZeroFighter` | `zero_fighter` | Glider | A5, 80 g/m² |
 
 `Preset::program()` returns the fold program, `name()` and `description()` the texts for the player, `paper()` the sheet, and `Preset::from_id` finds a preset by its file name.
 

@@ -1,4 +1,4 @@
-//! The Zero Fighter folded as `docs/folding/zero-fighter.md` lists it, "Fold
+//! The Zero Fighter of the fold program corpus folded as `docs/folding/zero-fighter.md` lists it, "Fold
 //! it by hand on the fold screen": from the bare A5 sheet, with the tools,
 //! keys and clicks the list names, and compared with the preset's program
 //! after every item of the list. The screen makes items 3 to 18, through
@@ -10,7 +10,7 @@
 //! gives them, and presses where it lies in the view.
 
 use egui::{Key, Pos2};
-use paper_fold::{FoldProgram, PaperPoint, Preset, preview_step};
+use paper_fold::{FoldProgram, PaperPoint, parse_program, preview_step};
 use paper_geom::DVec2;
 
 use super::{Player, same_packet};
@@ -95,7 +95,8 @@ fn folded_as_the_preset(player: &Player, program: &FoldProgram, steps: usize, it
 
 #[test]
 fn the_zero_fighter_folds_by_its_list_of_clicks() {
-    let program = Preset::ZeroFighter.program();
+    let program = parse_program(include_str!("../../../../paper-fold/tests/corpus/zero_fighter.ron"))
+        .expect("the Zero Fighter reads");
     let mut sheet = first(&program, 0);
     sheet.shape.bends.clear();
     let mut player = Player::desktop(Origin::BlankSheet);

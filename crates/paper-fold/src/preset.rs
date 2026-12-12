@@ -65,7 +65,6 @@ presets! {
     TheChamp, "the_champ", Glider, "The Champ", "Ken Blackburn's time-aloft glider: a wide wing behind a nose rolled up eight times.";
     Suzanne, "suzanne", Glider, "Suzanne", "John Collins' glider of the 2012 distance record, 69.14 m.";
     FrontFour, "front_four", Glider, "Front Four", "A short, wide glider with upright winglets; it flies erratically.";
-    ZeroFighter, "zero_fighter", Glider, "The Zero Fighter", "Takuo Toda's glider of the 2010 time-aloft record, 29.2 s, folded from A5 with a locked nose and wing tip fins.";
 }
 
 impl Preset {

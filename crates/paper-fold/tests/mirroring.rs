@@ -36,22 +36,11 @@ fn same_packet(a: &Packet, b: &Packet) -> bool {
         })
 }
 
-/// The presets whose folds are not mirror images of each other, with the
-/// first step that has no partner. The Zero Fighter's nose lock lays the
-/// diamond of its squash fold to one side (step 19, book step 9.1) and
-/// tucks one flap over the other, as the book does; its plane is symmetric
-/// in shape (the corpus checks that), not in the order of its layers.
-const ONE_SIDED: [(Preset, usize); 1] = [(Preset::ZeroFighter, 19)];
-
 #[test]
 fn every_preset_is_symmetric() {
     for preset in Preset::ALL {
         let program = preset.program();
         let found = symmetry(&program).unwrap();
-        if let Some(&(_, step)) = ONE_SIDED.iter().find(|(one_sided, _)| *one_sided == preset) {
-            assert_eq!(found.broken, Some(Asymmetry::Step { step }), "{}", preset.id());
-            continue;
-        }
         assert_eq!(found.broken, None, "{}: pairs {:?}", preset.id(), found.pairs);
         // Every hinge of the shape belongs to a pair, and the pair has one angle.
         for hinge in &program.shape.hinges {
@@ -113,7 +102,7 @@ fn the_presets_fold_one_side_at_a_time() {
     // The fold screen with "Mirror" on: the player makes the first fold of
     // each pair, the engine adds its partner. That gives the packet of the
     // preset, whose file lists both folds of every pair one after the other.
-    for preset in Preset::ALL.into_iter().filter(|preset| ONE_SIDED.iter().all(|(one_sided, _)| one_sided != preset)) {
+    for preset in Preset::ALL {
         let program = preset.program();
         let pairs = symmetry(&program).unwrap().pairs;
         if pairs.iter().any(|&(first, second)| second != first + 1) {

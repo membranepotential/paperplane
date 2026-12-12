@@ -242,7 +242,7 @@ Options:
       --preset <PRESET>
           Take this plane that ships with the game, folded from its fold program, instead of a hand-made one
 
-          [possible values: classic_dart, nakamura_lock, the_stable, the_basic, heavy_nosed, the_champ, suzanne, front_four, zero_fighter]
+          [possible values: classic_dart, nakamura_lock, the_stable, the_basic, heavy_nosed, the_champ, suzanne, front_four]
 
       --folds <FOLDS>
           How often the leading edge of the weighted plate is folded over, 0 to 100
@@ -314,7 +314,7 @@ Options:
 | Option | Unit | Default | Allowed | Notes |
 | --- | --- | --- | --- | --- |
 | `--plane` | | `dart` | `flat-sheet`, `weighted-plate`, `dart` | The fixture planes of `paper-fold`. All are made from A4 paper of 80 g/m² |
-| `--preset` | | none | `classic_dart`, `nakamura_lock`, `the_stable`, `the_basic`, `heavy_nosed`, `the_champ`, `suzanne`, `front_four`, `zero_fighter` | A plane that ships with the game, folded from its fold program, named after its file. Not with `--plane`, `--folds` or `--program` |
+| `--preset` | | none | `classic_dart`, `nakamura_lock`, `the_stable`, `the_basic`, `heavy_nosed`, `the_champ`, `suzanne`, `front_four` | A plane that ships with the game, folded from its fold program, named after its file. Not with `--plane`, `--folds` or `--program` |
 | `--folds` | count | 12 | 0 to 100 | Only for `weighted-plate`. Each fold adds a layer to the leading edge and moves the centre of mass forward. With 0 folds the plate tumbles, with 12 it glides, with 24 it dives |
 | `--speed` | m/s | 5 | 0 to 60 | |
 | `--elevation` | degrees | 0 | any finite angle | Negative values throw downward |

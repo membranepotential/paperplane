@@ -196,10 +196,7 @@ const KNOWN_ROLLED_OFF: &[Known] = &[
 /// [`KNOWN_ROLLED_OFF`]. `the_champ` at 10 m/s banks by 29° and lands 1.60 m
 /// beside the line after 12.56 m, inside this rule. `the_stable` rolls off
 /// at 5 m/s too and passes this rule there: it comes down short, 0.35 m
-/// beside the line after 3.89 m. `zero_fighter`, measured 2026-12-12 when
-/// it became a preset, lands 0.311 and 0.187 of the distance beside the
-/// line at 10 and 15 m/s, both faster than the 2.9 to 5.9 m/s it takes; it
-/// banks by less than 30° and passes at 5 m/s.
+/// beside the line after 3.89 m.
 ///
 /// The measure: the distance beside the line as a share of the distance
 /// flown; higher is worse.
@@ -215,8 +212,6 @@ const KNOWN_NOT_STRAIGHT: &[Known] = &[
     ("the_champ@15 sloppy", 0.85),
     ("the_stable@10 sloppy", 0.19),
     ("the_stable@15 sloppy", 0.20),
-    ("zero_fighter@10 sloppy", 0.35),
-    ("zero_fighter@15 sloppy", 0.21),
 ];
 
 /// The guard on the power of the air loads (the doc, D11) scales them down

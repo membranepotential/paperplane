@@ -3,9 +3,8 @@
 // Paper: A5, 80 g/m², portrait, the face down. Toda names A5, "slightly
 // smaller"; the weight of the paper is our choice.
 // Source: Takuo Toda and Andrew Dewar, "Out of This World Paper Airplanes
-// Kit" (Tuttle, 2018, ISBN 978-0-8048-4637-0), "The Zero Fighter", twelve
-// numbered steps with pictures. The steps below are in our words;
-// docs/folding/zero-fighter.md
+// Kit" (Tuttle, 2018), "The Zero Fighter", twelve numbered steps with
+// pictures. The steps below are in our words; docs/folding/zero-fighter.md
 // lists them as clicks of the fold screen, docs/research/15-books.md what
 // was read from the pictures.
 //
@@ -253,28 +252,7 @@
             (step: 27, angle: 90.0),
             (step: 28, angle: 90.0),
         ],
-        // "Bend the rear edges up a little": the book gives no angle and no
-        // width. We trim by the rule of The Champ: a wedge bent up at the
-        // rear of each wing, and of the angles in steps of 2° the one with
-        // the best glide ratio, 2°; the rear corner of the wing then lies
-        // 1.5 mm higher. The wedge runs from the rear end of the wing fold
-        // to the front end of the fin's fold, because a bend may not cross
-        // the opened fold of a fin. The numbers of the flight model are in
-        // docs/flight/README.md, "The trim of the presets".
-        bends: [
-            (
-                line: Through(((0.068, 0.21)), ((0.006, 0.14975))),
-                direction: Valley,
-                angle: 2.0,
-                flaps: Only([0]),
-            ),
-            (
-                line: Through(((0.08, 0.21)), ((0.142, 0.14975))),
-                direction: Mountain,
-                angle: 2.0,
-                flaps: Only([1]),
-            ),
-        ],
+        bends: [],
         // The axis runs along the wing fold toward the nose. The keel lies
         // left of it on the packet and hangs below the wings, so up points
         // to the right.
