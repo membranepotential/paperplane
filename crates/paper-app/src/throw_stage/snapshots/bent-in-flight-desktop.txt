@@ -56,7 +56,7 @@ text "5.9 m" at 1260.0 295.0 size 13 Monospace colour #1f2a2eff
 text "Time" at 1012.0 335.0 size 13 Proportional colour #5e6a6bff
 text "0.4 s" at 1260.0 335.0 size 13 Monospace colour #1f2a2eff
 text "Speed" at 1012.0 375.0 size 13 Proportional colour #5e6a6bff
-text "11.9 m/s" at 1260.0 375.0 size 13 Monospace colour #1f2a2eff
+text "11.8 m/s" at 1260.0 375.0 size 13 Monospace colour #1f2a2eff
 text "Angle of attack" at 1012.0 415.0 size 13 Proportional colour #5e6a6bff
 text "4°" at 1260.0 415.0 size 13 Monospace colour #1f2a2eff
 text "stall" at 1114.2 465.0 size 11 Proportional colour #5e6a6bff
