@@ -132,8 +132,7 @@ pub fn fold_problem(state: &FoldState, plane: &Plane) -> Option<String> {
         Some(FoldFailure::Step { step, error }) if !unreadable => {
             let entries = &state.insight.entries;
             let at = entry_of(entries, *step);
-            let next = at.map_or(*step + 1, |at| entries[at].steps.end);
-            let opener = reopen::opener(plane, *step, next);
+            let opener = reopen::opener(plane, *step);
             Some(text::cannot_fold(at.map_or(*step, |at| at) + 1, error, opener))
         }
         Some(_) => shell_text::plane_problem(plane, |step| state.row_of_step(step)),

@@ -267,6 +267,50 @@ fn a_squash_chosen_again_keeps_its_built_hinge() {
     assert_eq!(*player.program(), expected, "the edit leaves the built hinge as it is");
 }
 
+/// Review R32, not checked there: with "Mirror" on, the boomerang's
+/// squash is made with its mirror image, four steps. With the spines of
+/// both reverse folds then off every fold, as an edit of an earlier step
+/// leaves them, "Choose the place again" puts the four steps in place of
+/// the old ones, as the squash made anew with Mirror on makes them, and
+/// the step after them stays.
+#[test]
+fn a_mirrored_squash_whose_spine_is_gone_is_chosen_again_with_its_mirror_image() {
+    let mut player = boomerang_hinge(Player::desktop(Origin::BlankSheet));
+    player.mirror(true);
+    player.choose_move(Move::Squash).expect("squash listed");
+    player.push("fold-commit");
+    player.settle();
+    let made = player.program().steps.clone();
+    assert_eq!(made.len(), 5, "the fold in half, and the squash with its mirror image: {:?}", player.hint_line());
+    let stale = |step: &Step, x: f64| match step.clone() {
+        Step::Reverse { line, way, flaps, .. } => Step::Reverse { line, way, flaps, spine: Some(mm(x, 1.0)) },
+        other => panic!("{other:?}"),
+    };
+    let width = made_paper(&player).size.width * 1000.0;
+    let last = fold(free_mm(0.0, 20.0, 0.0), Direction::Valley);
+    let mut steps = made.clone();
+    steps[1] = stale(&made[1], 1.0);
+    steps[2] = stale(&made[2], width - 1.0);
+    steps.push(last.clone());
+    let paper = made_paper(&player);
+    let mut player = opened(Player::desktop(Origin::BlankSheet), paper, steps);
+    player.mirror(true);
+    let said = "This step opens the flap of a squash, at a fold that is no longer where it was: an earlier step \
+                changed. Choose the place again, or delete the step.";
+    assert!(player.hint_line().join(" ").contains(said), "{:?}", player.hint_line());
+    player.push("step-choose-place");
+    player.push("fold-commit");
+    player.settle();
+    let steps = &player.program().steps;
+    assert_eq!(steps[..5], made[..], "the squash and its mirror image, as made anew: {:?}", player.hint_line());
+    assert_eq!(steps[5..], [last], "the step after them stays");
+}
+
+/// The paper of the program open.
+fn made_paper(player: &Player) -> Paper {
+    player.program().paper
+}
+
 /// A sentence of a refused spine that says "marked" has its mark (D113):
 /// a sheet folded in half with the free corner of both layers folded
 /// over, whose tip the corner holds shut (the paper of `paper_fold`'s

@@ -711,9 +711,7 @@ impl FoldState {
                 }
             }
             Command::Reopen(step) => {
-                let entries = &self.insight.entries;
-                let at = entries.iter().position(|entry| entry.steps.start == step);
-                if let Some(again) = at.and_then(|at| reopen::waiting_again(plane, &entries[at], entries.get(at + 1))) {
+                if let Some(again) = reopen::waiting_again(plane, step, self.mirror) {
                     self.progress = Progress::at(step, folded);
                     self.turning = None;
                     self.kind = match again.hinge.map(|stored| Seen::from_stored(stored, self.side).direction()) {

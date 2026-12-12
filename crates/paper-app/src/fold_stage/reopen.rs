@@ -7,7 +7,8 @@
 //! place of the old ones; the later steps stay.
 
 use paper_fold::{
-    Direction, FoldError, FoldFailure, LineSpec, Packet, PaperPoint, ReverseWay, Step, WhyNoSpine, resolve_line,
+    Direction, FoldError, FoldFailure, LineSpec, Packet, PaperPoint, ReverseWay, Step, WhyNoSpine, partner,
+    resolve_line,
 };
 use paper_geom::{DVec2, Line2};
 
@@ -29,23 +30,61 @@ pub enum Opener {
 /// Points this close to a line lie on it, in metres.
 const ON_THE_LINE: f64 = 1e-6;
 
-/// What the step at `step` opens, if it opens a tip. `next` is the first
-/// step after its row: a squash's first step is followed by the fold over
-/// its hinge, and the squash drew its line freely from the corner where
-/// the spine meets the hinge (`paper_fold::squash`).
-pub fn opener(plane: &Plane, step: usize, next: usize) -> Option<Opener> {
+/// What the step at `step` opens, if it opens a tip.
+pub fn opener(plane: &Plane, step: usize) -> Option<Opener> {
+    let Step::Reverse { .. } = plane.program().steps.get(step)? else { return None };
+    Some(if squash_hinge(plane, step).is_some() { Opener::Squash } else { Opener::Reverse })
+}
+
+/// The position of the fold over the hinge, if the reverse fold at `step`
+/// opens the flap of a squash: the squash drew its line freely from the
+/// corner where the spine meets the hinge (`paper_fold::squash`), and the
+/// fold over the hinge comes next, or after the reverse fold's mirror image
+/// where "Mirror" made one.
+fn squash_hinge(plane: &Plane, step: usize) -> Option<usize> {
     let steps = &plane.program().steps;
-    let Step::Reverse { line, way, spine, .. } = steps.get(step)? else { return None };
-    let packet = plane.packet_after(step);
-    let squash = match (line, way, spine, steps.get(next)) {
-        (LineSpec::Free { point, .. }, ReverseWay::Inside, Some(_), Some(Step::Fold { line: hinge, .. }))
-            if packet.step_count() == step =>
-        {
-            resolve_line(packet, hinge).is_ok_and(|hinge| hinge.line.signed_distance(*point).abs() < ON_THE_LINE)
-        }
-        _ => false,
+    let Step::Reverse { line: LineSpec::Free { point, .. }, way: ReverseWay::Inside, spine: Some(_), .. } =
+        steps.get(step)?
+    else {
+        return None;
     };
-    Some(if squash { Opener::Squash } else { Opener::Reverse })
+    let packet = plane.packet_after(step);
+    if packet.step_count() != step {
+        return None;
+    }
+    let at = step + 1 + usize::from(mirror_image_follows(plane, step));
+    let Step::Fold { line: hinge, .. } = steps.get(at)? else { return None };
+    let hinge = resolve_line(packet, hinge).ok()?.line;
+    (hinge.signed_distance(*point).abs() < ON_THE_LINE).then_some(at)
+}
+
+/// True if the step after the reverse fold at `step` is its mirror image,
+/// made with it while "Mirror" was on (D19). The program does not fold
+/// past a step whose place is gone, so the step list has no pairs there;
+/// the engine's partner of the step at a spine where its tip opens now, or
+/// at its own, says it instead. The spine of the image is not compared: it
+/// is the mirror image of the step's own, which may be gone.
+fn mirror_image_follows(plane: &Plane, step: usize) -> bool {
+    let program = plane.program();
+    let (Some(Step::Reverse { line, way, flaps, spine }), Some(Step::Reverse { line: next, way: its_way, .. })) =
+        (program.steps.get(step), program.steps.get(step + 1))
+    else {
+        return false;
+    };
+    let packet = plane.packet_after(step);
+    if packet.step_count() != step || way != its_way {
+        return false;
+    }
+    let now = match plane.fold_failure() {
+        Some(FoldFailure::Step { step: failed, error: FoldError::NoSpine { candidates, .. } }) if *failed == step => {
+            candidates.as_slice()
+        }
+        _ => &[],
+    };
+    spine.iter().chain(now).any(|&spine| {
+        let at = Step::Reverse { line: *line, way: *way, flaps: flaps.clone(), spine: Some(spine) };
+        partner(packet, &program.mirror, &at).is_ok_and(|image| image.line() == next)
+    })
 }
 
 /// The number of places where the tip of a step of `entry` opens now, if
@@ -69,26 +108,27 @@ pub struct Again {
     pub hinge: Option<Direction>,
 }
 
-/// The line of the reverse fold, or the hinge of the squash, at the start
-/// of `entry` as it waits again on the paper before it, to be folded in
-/// place of the steps it made: those of `entry`, and for a squash also
-/// those of the row of the fold over the hinge, `next`. `None` if the step
-/// opens no tip or its line is not on the paper.
-pub fn waiting_again(plane: &Plane, entry: &Entry, next: Option<&Entry>) -> Option<Again> {
-    let step = entry.steps.start;
+/// The line of the reverse fold at `step`, or the hinge of the squash it
+/// opens, as it waits again on the paper before it, to be folded in place
+/// of the steps it made: the reverse fold, and for a squash the fold over
+/// the hinge. With `mirror` on, the line is folded with its mirror image,
+/// so it takes the place of the mirror images that follow those steps too.
+/// `None` if the step opens no tip or its line is not on the paper.
+pub fn waiting_again(plane: &Plane, step: usize, mirror: bool) -> Option<Again> {
     let steps = &plane.program().steps;
     let Step::Reverse { line, way, .. } = steps.get(step)? else { return None };
     let packet = plane.packet_after(step);
     if packet.step_count() != step {
         return None;
     }
+    let images = usize::from(mirror && mirror_image_follows(plane, step));
     // A squash is drawn on its hinge, the line of the fold after it.
-    let (how, line, end, hinge) = match (opener(plane, step, entry.steps.end)?, next) {
-        (Opener::Squash, Some(next)) => match steps.get(next.steps.start)? {
-            Step::Fold { line, direction, .. } => (Move::Squash, line, next.steps.end, Some(*direction)),
+    let (how, line, end, hinge) = match squash_hinge(plane, step) {
+        Some(at) => match steps.get(at)? {
+            Step::Fold { line, direction, .. } => (Move::Squash, line, at + 1 + images, Some(*direction)),
             _ => return None,
         },
-        _ => (Move::Reverse(*way), line, entry.steps.end, None),
+        None => (Move::Reverse(*way), line, step + 1 + images, None),
     };
     let resolved = resolve_line(packet, line).ok()?.line;
     let draft = stored(packet, *line, resolved)?;

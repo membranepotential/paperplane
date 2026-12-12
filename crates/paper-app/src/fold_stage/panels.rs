@@ -84,7 +84,7 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) 
             command = edit_buttons(ui, entry, state.sight.turns, side).or(command);
         }
         if let Some((step, error)) = fails {
-            let opener = reopen::opener(plane, step, entry.steps.end);
+            let opener = reopen::opener(plane, step);
             widgets::verdict(ui, &text::stale_step(error, opener), Tone::Problem);
             // An aligned line whose landing moved is chosen again (D112).
             let again = matches!(error, FoldError::Unaligned(Unaligned::NoneNear { .. } | Unaligned::TwoNear));
