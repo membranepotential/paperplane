@@ -23,7 +23,8 @@ runs COMMAND in the same relative folder with the slot's own build folder,
 streams its output and exits with its exit code. The job runs detached on
 the box, so a dropped connection does not end it; `log JOB --follow`
 attaches again. Exit 75: no box is up or ready (use a local slot). Exit 76:
-another job holds the slot.
+another job holds the slot. The copy has no `.git`, so a command that asks
+git (`tools/check --changed`) runs locally; name the checks instead.
 
 What survives the box: its disk is deleted with it, but job logs and every
 `--pull` path are saved to the S3 bucket `paperplane-box-<account>` (Paris):
