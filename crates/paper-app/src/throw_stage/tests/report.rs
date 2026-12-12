@@ -267,9 +267,9 @@ fn the_speed_slider_marks_the_speeds_the_plane_takes_and_one_line_explains_them(
     }
 }
 
-/// A plane that rears up only above the slider's top: the slider leaves
+/// A plane that goes over the top only above the slider's top: the slider leaves
 /// that mark off, and the line under it names no speed the slider cannot
-/// set, but the top speed, where the plane still does not rear up.
+/// set, but the top speed, up to which the plane does not loop.
 #[test]
 fn the_line_under_the_slider_names_no_speed_above_its_top() {
     let mut player = with_a_band(false);
@@ -293,7 +293,10 @@ fn the_line_under_the_slider_names_no_speed_above_its_top() {
         .expect("the line under the slider shows");
     let named = |speed: f64| line.contains(&Unit::MetresPerSecond.format(speed));
     assert!(!named(speeds.loops_above), "no speed above the top: {line}");
-    assert!(named(FASTEST) && line.contains("does not rear up"), "the top speed instead: {line}");
+    assert!(
+        named(FASTEST) && line.ends_with("does not loop.") && !line.contains("rear up"),
+        "the top speed instead: {line}"
+    );
 }
 
 /// A plane that glides at no speed has no band and no mark. The panel says
