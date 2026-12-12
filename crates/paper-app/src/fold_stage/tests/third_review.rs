@@ -344,6 +344,26 @@ fn behind_the_list_of_a_bend_mirror_and_other_side_do_nothing() {
     assert!(!matches!(player.action(), Action::Choosing(_)), "another step: {:?}", player.action());
 }
 
+/// D88: a button that is off takes the press and does nothing; the view
+/// under it gets no press and no drag (`ui::widgets::free`). A drag that
+/// starts on "Nearest fold", which is off while the line that waits
+/// folds, turns nothing and starts no gesture.
+#[test]
+fn a_drag_from_a_button_that_is_off_turns_nothing() {
+    let mut player = Player::phone(Origin::BlankSheet);
+    crease_the_centre(&mut player);
+    aim_the_corner_fold(&mut player);
+    let waiting = player.waiting().expect("the corner fold waits");
+    let off = player.app.control("fold-nearest").expect("the line's row shows Nearest fold");
+    assert!(!off.enabled, "a line that folds needs no other");
+    let (camera, action) = (player.app.core().camera(), player.action().clone());
+    let at = off.rect.center();
+    player.drag(at, at + egui::vec2(-60.0, 200.0));
+    assert_eq!(player.app.core().camera(), camera, "the view does not turn");
+    assert_eq!(*player.action(), action, "no gesture starts");
+    assert_eq!(player.waiting(), Some(waiting), "the line waits as it was");
+}
+
 /// Row 100: while the crease pattern lies large over the view, the keys of
 /// the step do nothing but Escape, which closes it: Enter folds no line
 /// that the pattern hides, in the Fold and in the Shape step.
