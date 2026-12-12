@@ -581,6 +581,14 @@ impl Simulation {
         // The force is linear in `p`, so the share kept scales `p`; where the
         // guard keeps all of it, the sum is the one of D103 to the last bit.
         let turning_kept = kept(-omega.cross(air_momentum).dot(v), power((force, torque), flow));
+        // The probe of the thrown sheet, in tests only (`aero/probe.rs`):
+        // the force of D103 without the guard, or no such force.
+        #[cfg(test)]
+        let turning_kept = match crate::aero::probe::terms() {
+            terms if !terms.turning_force => 0.0,
+            terms if !terms.guard => 1.0,
+            _ => turning_kept,
+        };
         let force = force + gravity - omega.cross(v * self.model.mass() + air_momentum * turning_kept);
         let torque = torque - omega.cross(self.model.inertia() * omega);
         // Experiment E4, in tests only (`aero/probe.rs`): Munk's moment and

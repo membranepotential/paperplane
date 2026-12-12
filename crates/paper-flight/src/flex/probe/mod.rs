@@ -33,6 +33,8 @@
 //!   moment of the tab.
 //! - [`chordwise`]: corrections by thin aerofoil theory for the bending
 //!   inside a strip's chord.
+//! - [`thrown_sheet`]: the owner's throws of a blank sheet on 2026-12-12,
+//!   in numbers (`docs/flight/blank-sheet.md`).
 
 mod candidate;
 mod chordwise;
@@ -45,6 +47,7 @@ mod held;
 mod release;
 mod release_load;
 mod sheet;
+mod thrown_sheet;
 
 use std::sync::Arc;
 

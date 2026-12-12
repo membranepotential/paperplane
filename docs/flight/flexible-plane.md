@@ -68,7 +68,7 @@ Related:
 - Contact between layers. Layers that lie on each other are tied together along their normal, so they neither pass through each other nor lift off. A keel that gapes open in flight is not modelled.
 - Springback. The stiff shape is the rest shape: the shaping sliders describe the plane as it lies free on the table, as [crease springs](../folding/README.md#crease-springs) already says. A fold that slowly opens after the release is not modelled.
 - Flutter of a free edge at high speed. The modes above 250 Hz are dropped, and the air model has no unsteady part that could feed a flutter.
-- Large bending inside one panel. The display moves every panel as a flat piece.
+- Large bending inside one panel. The display moves every panel as a flat piece, and the result card counts only the turn of a part at its fold. A blank sheet is one panel without a fold: thrown at 14 m/s the model bends it by up to 161 mm, the card says 0.0° and the picture is flat. It can also never fold up, because folding up is read at fold lines (D49). The numbers, and what a builder must change, are on [the blank sheet](blank-sheet.md#question-3-why-no-bend-is-seen).
 - A crease that runs across a strip of the flight model, such as a trailing edge bent up: the air does not see it. A strip moves up and down, rolls and yaws with the paper under it, but it never pitches with the bending ([D60](#d60-strips-do-not-pitch-with-the-bending)). The trailing edge pressed flatter, the lengthwise bend of a wing and a separate surface that twists are therefore invisible to the air.
 - The change of the moments of inertia by bending. The modes do not move the centre of mass, and the moments of inertia change with the square of the bending only.
 

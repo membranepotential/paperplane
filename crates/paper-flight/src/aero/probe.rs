@@ -34,6 +34,9 @@
 //! | `centred`, `munk`, `paper-damping`, joined by commas | the parts singly |
 //!
 //! The flights that use it are in `sim/probe.rs`.
+//!
+//! A second switch of the same kind, [`Terms`], takes single terms out of
+//! the model for the probe of the thrown sheet.
 
 use std::f64::consts::PI;
 use std::sync::OnceLock;
@@ -159,6 +162,58 @@ pub(crate) fn moment() -> Moment {
     *MOMENT.get_or_init(|| Moment::named(&std::env::var("E4_MOMENT").unwrap_or_default()))
 }
 
+/// The terms of the model that the probe of the thrown sheet can leave out
+/// (`flex/probe/thrown_sheet.rs`, `docs/flight/blank-sheet.md`): each is in
+/// the model while its field is true. Test code only, like [`Moment`]: one
+/// switch for the whole test process, the environment variable
+/// `SHEET_TERMS`, read once.
+///
+/// | `SHEET_TERMS` | what the flight lacks |
+/// |---|---|
+/// | unset or empty | nothing: the program |
+/// | `no-lattice-turning` | the lattice sees the air of a sheet that does not turn, so attached flow neither damps nor drives a turn |
+/// | `no-turning-force` | the force of the turning air (D103) |
+/// | `no-guard` | the guard on the power of the air loads: on the strips of a stiff flight and on the force of D103. The strips of a bending flight keep theirs (`flex/air.rs`) |
+///
+/// Several names are joined by commas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Terms {
+    pub lattice_turning: bool,
+    pub turning_force: bool,
+    pub guard: bool,
+}
+
+impl Terms {
+    const PROGRAM: Terms = Terms { lattice_turning: true, turning_force: true, guard: true };
+
+    /// The terms that are left once those of `names` are taken out.
+    fn without(names: &str) -> Terms {
+        names.split(',').map(str::trim).filter(|name| !name.is_empty()).fold(Terms::PROGRAM, |terms, name| match name {
+            "no-lattice-turning" => Terms { lattice_turning: false, ..terms },
+            "no-turning-force" => Terms { turning_force: false, ..terms },
+            "no-guard" => Terms { guard: false, ..terms },
+            other => panic!("SHEET_TERMS: no term is called {other:?}"),
+        })
+    }
+
+    /// In words, for the head of a table.
+    pub(crate) fn label(self) -> String {
+        let parts = [
+            (self.lattice_turning, "the lattice's answer to turning"),
+            (self.turning_force, "the force of the turning air"),
+            (self.guard, "the guard on the power of the air loads"),
+        ];
+        let left_out: Vec<&str> = parts.iter().filter(|(kept, _)| !kept).map(|(_, name)| *name).collect();
+        if left_out.is_empty() { "the program".to_owned() } else { format!("without {}", left_out.join(", ")) }
+    }
+}
+
+/// The terms of this test process: `SHEET_TERMS`, read once.
+pub(crate) fn terms() -> Terms {
+    static TERMS: OnceLock<Terms> = OnceLock::new();
+    *TERMS.get_or_init(|| Terms::without(&std::env::var("SHEET_TERMS").unwrap_or_default()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,5 +226,15 @@ mod tests {
         assert_eq!(Moment::named("paper"), paper);
         assert_eq!(Moment::named("centred, munk,paper-damping"), paper);
         assert_eq!(Moment::named("centred"), Moment { centred: true, ..Moment::PROGRAM });
+    }
+
+    #[test]
+    fn the_names_take_terms_out() {
+        assert_eq!(Terms::without(""), Terms::PROGRAM);
+        assert_eq!(Terms::PROGRAM.label(), "the program");
+        let bare = Terms::without("no-lattice-turning, no-turning-force,no-guard");
+        assert_eq!(bare, Terms { lattice_turning: false, turning_force: false, guard: false });
+        assert_eq!(Terms::without("no-guard"), Terms { guard: false, ..Terms::PROGRAM });
+        assert_eq!(Terms::without("no-guard").label(), "without the guard on the power of the air loads");
     }
 }
