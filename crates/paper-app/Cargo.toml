@@ -45,6 +45,12 @@ pollster = "1.0.3"
 # Reads the reference pictures of the snapshot tests (`golden`), which the
 # screens' own tests use. The same version as paper-render.
 png = "0.18.1"
+# The system's file dialog for "Save to a file" and "Open a file" (D127).
+# On Linux only the desktop portal backend (`xdg-portal`, through libdbus,
+# with zenity as rfd's own fallback): no GTK in the build. `wayland` lets
+# the portal place the dialog over the window on Wayland; its crates are
+# winit's already.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Without the default clipboard support: its crate has no browser backend.

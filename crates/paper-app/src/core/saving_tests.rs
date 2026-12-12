@@ -14,14 +14,20 @@ use crate::state::KeepWork;
 use crate::storage::store::{Ids, SharedStore};
 use crate::storage::text::Place;
 use crate::storage::{
-    Key as StoreKey, Library, MemoryFiles, MemoryStore, Picked, PlaneFile, PlaneId, PlaneName, Store, StoreError,
+    Files, Key as StoreKey, Library, MemoryFiles, MemoryStore, Picked, PlaneFile, PlaneId, PlaneName, Store, StoreError,
 };
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
 const PHONE: [f32; 2] = [390.0, 844.0];
 
 /// The program with `app` on memory storage, in a window of `size`.
-fn with_storage(app: App, store: impl Store + 'static, files: MemoryFiles, restore: bool, size: [f32; 2]) -> Headless {
+fn with_storage(
+    app: App,
+    store: impl Store + 'static,
+    files: impl Files + 'static,
+    restore: bool,
+    size: [f32; 2],
+) -> Headless {
     let keep = if restore { KeepWork::Restore } else { KeepWork::Never };
     let mut core = Core::new(app);
     let storage = Storage {
@@ -216,29 +222,37 @@ fn a_saved_plane_duplicates_deletes_and_opens_after_the_question() {
     assert_eq!(app.core().app().plane_name(), "My plane, changed", "the plane in work stays, unsaved");
 }
 
+/// Where no file dialog can be shown (D127), plane files go out into the
+/// folder of plane files and come in from its list, and the player reads
+/// that no dialog opened.
 #[test]
-fn plane_files_go_out_and_come_in() {
+fn without_a_file_dialog_plane_files_go_out_and_come_in_through_the_folder() {
     let dart = App::new(Origin::Preset(Preset::ClassicDart)).file_of_plane();
     let files = MemoryFiles::listing(&[(dart.file_name.as_str(), dart.text.as_str())]);
     let mut app = with_storage(App::start(), MemoryStore::default(), files, false, DESKTOP);
     app.click("gallery-open-file").unwrap();
     app.advance(0.1);
-    assert!(app.shows_text("Plane files in the memory:"));
+    assert!(app.shows_text("Paperplane could not open a file dialog here. Plane files in the memory:"));
     app.click("open-file-0").unwrap();
     assert_eq!(notice(&app), "Added “Classic dart” to My planes.");
     assert_eq!(app.step(), Some(Step::Fold), "the file opened");
     assert!(!app.is_visible("open-file-0"));
 
     menu(&mut app, "menu-save-file");
-    assert_eq!(notice(&app), "Wrote “Classic dart.paperplane” to the folder the memory.");
+    let wrote = "Paperplane could not open a file dialog here, so it wrote “Classic dart.paperplane” to the folder \
+                 the memory.";
+    assert_eq!(notice(&app), wrote);
     assert!(app.is_visible("saving-notice-action"), "Show the folder");
+    app.advance(saving::CONFIRMATION_SECONDS + 1.0);
+    assert!(app.is_visible("saving-notice"), "the player reads it until they dismiss it");
     app.click("saving-notice-dismiss").unwrap();
     assert!(!app.is_visible("saving-notice"));
 
     // Natively, an empty folder says where to put files.
     let mut empty = desktop(App::start());
     empty.click("gallery-open-file").unwrap();
-    assert!(notice(&empty).starts_with("No plane files in the memory."), "{}", notice(&empty));
+    let none = "Paperplane could not open a file dialog here, and the memory holds no plane files.";
+    assert!(notice(&empty).starts_with(none), "{}", notice(&empty));
 }
 
 #[test]
@@ -1070,4 +1084,170 @@ fn quit_keeps_the_plane_in_work_first_and_asks_again_if_it_cannot() {
     quit(&mut app);
     app.click("quit-unkept-confirm").unwrap();
     assert!(app.core().quits(), "Quit anyway quits");
+}
+
+/// D127: natively "Save to a file" and "Open a file" go through the
+/// system's file dialog. A scripted dialog answers here, in the frame after
+/// the one that asked, as the system's does once the player closes it.
+#[cfg(not(target_arch = "wasm32"))]
+mod dialog {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+    use crate::journal::event::{Answer, Entry, Event as Logged, ShelfAction};
+    use crate::journal::feed::Opening;
+    use crate::journal::replay::{Check, Played, Replay};
+    use crate::journal::time::Wall;
+    use crate::journal::{About, Journal, MemoryLog, MemorySink, Mode, Recorder};
+    use crate::storage::dialog::{Asked, DialogFiles, NoDialog, ScriptedDialog};
+    use crate::storage::folder::SharedFolder;
+
+    /// A new empty folder for one test, under the system's temporary folder.
+    fn fresh_folder(test: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("paperplane-dialog-{test}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).expect("the temporary folder is writable");
+        folder
+    }
+
+    /// A recorded session of the classic dart on the Fold step, whose plane
+    /// files go through `dialog`, with the folder of plane files `shared`
+    /// in `folder`, which does not exist yet.
+    fn session(dialog: ScriptedDialog, folder: &Path) -> (Headless, MemoryLog) {
+        let (sink, log) = MemorySink::new();
+        let journal = Journal::new(sink, About::now(Mode::Full, "test".into(), Wall::UTC));
+        let opening = Opening::classic_dart();
+        let mut core = opening.core().expect("the program opens");
+        let mut recorder = Recorder::new(journal);
+        recorder.open(&opening, &core);
+        let files = DialogFiles::new(Box::new(dialog), SharedFolder::at(folder.join("Paperplane")));
+        let (store, files) = (Box::new(MemoryStore::default()), Box::new(files));
+        recorder.attach_storage(&mut core, store, files, Place::Folder("/data".into()), 42, KeepWork::Never);
+        (Headless::recorded(core, recorder, DESKTOP[0], DESKTOP[1]), log)
+    }
+
+    fn answered(entries: &[Entry], dialog: &str) -> Vec<Answer> {
+        let answers = entries.iter().filter_map(|entry| match entry.event() {
+            Logged::Answered { dialog: name, answer } if name == dialog => Some(*answer),
+            _ => None,
+        });
+        answers.collect()
+    }
+
+    fn files_in(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> =
+            fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into()).collect();
+        names.sort();
+        names
+    }
+
+    /// The save dialog proposes the plane's name with the file ending,
+    /// starts in the documents folder while the folder of plane files does
+    /// not exist, and the file is written where the player chose, with the
+    /// plane's text; then "Cancel" writes nothing, and the log has both.
+    #[test]
+    fn the_save_dialog_writes_the_file_where_the_player_chose_and_cancel_writes_nothing() {
+        let folder = fresh_folder("save");
+        let chosen = folder.join("Sunday dart.paperplane");
+        let dialog = ScriptedDialog::answering([Ok(Some(chosen.clone())), Ok(None)]);
+        let asked = std::rc::Rc::clone(&dialog.asked);
+        let (mut app, log) = session(dialog, &folder);
+        let text = app.core().app().file_of_plane().text;
+
+        menu(&mut app, "menu-save-file");
+        app.advance(0.1);
+        assert_eq!(fs::read_to_string(&chosen).expect("the file is written"), text);
+        let folder_name = folder.display().to_string();
+        assert_eq!(notice(&app), format!("Wrote “Sunday dart.paperplane” to the folder {folder_name}."));
+        let proposed = Asked::Save { file_name: "Classic dart.paperplane".into(), folder: folder.clone() };
+        assert_eq!(asked.borrow().as_slice(), [proposed]);
+
+        app.click("saving-notice-dismiss").unwrap();
+        menu(&mut app, "menu-save-file");
+        app.advance(0.1);
+        assert_eq!(files_in(&folder), ["Sunday dart.paperplane"], "Cancel writes nothing");
+        assert_eq!(notice(&app), "", "Cancel says nothing");
+
+        let entries = log.entries();
+        assert_eq!(answered(&entries, "save-file-dialog"), [Answer::Confirm, Answer::Cancel]);
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    /// The open dialog's file opens as a dropped one does; "Cancel" opens
+    /// nothing and is logged.
+    #[test]
+    fn the_open_dialog_reads_the_file_the_player_chose() {
+        let folder = fresh_folder("open");
+        let glider = folder.join("Glider.paperplane");
+        let dart = App::new(Origin::Preset(Preset::ClassicDart)).file_of_plane();
+        fs::write(&glider, &dart.text).unwrap();
+        let (mut app, log) = session(ScriptedDialog::answering([Ok(None), Ok(Some(glider))]), &folder);
+        menu(&mut app, "menu-gallery");
+
+        app.click("gallery-open-file").unwrap();
+        app.advance(0.1);
+        assert!(saved_ids(&app).is_empty(), "Cancel opens nothing");
+        app.click("gallery-open-file").unwrap();
+        app.advance(0.1);
+        assert_eq!(notice(&app), "Added “Classic dart” to My planes.");
+        assert_eq!(app.step(), Some(Step::Fold), "the file opened");
+        assert_eq!(saved_ids(&app).len(), 1);
+
+        let entries = log.entries();
+        assert_eq!(answered(&entries, "open-file-dialog"), [Answer::Cancel]);
+        let opened = |entry: &Entry| matches!(entry.event(), Logged::Shelf { action: ShelfAction::OpenFile { name } } if name == "Glider.paperplane");
+        assert!(entries.iter().any(opened), "the file picked is logged as opened");
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    /// Where no dialog can be shown, the file goes into the folder of plane
+    /// files as before, and the player reads so.
+    #[test]
+    fn without_a_dialog_the_file_goes_into_the_folder_of_plane_files() {
+        let folder = fresh_folder("none");
+        let (mut app, _log) = session(ScriptedDialog::answering([Err(NoDialog)]), &folder);
+        menu(&mut app, "menu-save-file");
+        let shared = folder.join("Paperplane");
+        assert_eq!(files_in(&shared), ["Classic dart.paperplane"]);
+        assert!(
+            notice(&app).starts_with("Paperplane could not open a file dialog here, so it wrote"),
+            "{}",
+            notice(&app)
+        );
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    /// A replay of a session that saved through the dialog and cancelled
+    /// it plays the dialog's answers from the record: it asks no dialog,
+    /// touches no file, and does what the session did.
+    #[test]
+    fn a_replay_of_a_save_through_the_dialog_opens_no_dialog() {
+        let folder = fresh_folder("replay");
+        let chosen = folder.join("Sunday dart.paperplane");
+        let dialog = ScriptedDialog::answering([Ok(Some(chosen.clone())), Ok(None)]);
+        let asked = std::rc::Rc::clone(&dialog.asked);
+        let (mut app, log) = session(dialog, &folder);
+        menu(&mut app, "menu-save-file");
+        app.advance(0.1);
+        menu(&mut app, "menu-save-file");
+        app.advance(0.1);
+        app.journal().flush();
+        assert_eq!(asked.borrow().len(), 2);
+        fs::remove_file(&chosen).unwrap();
+
+        let (mut check, journal) = Check::new(&log.entries(), &[]);
+        let mut replay = Replay::recorded(log.feeds(), journal, check.format()).expect("the record has its opening");
+        while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
+            check.after(&replay, &played);
+            if let Played::Frame { output, .. } = &mut played {
+                output.ui.textures_delta.clear();
+            }
+        }
+        assert_eq!(check.divergence(), None, "the replay does what the session did");
+        assert!(replay.misses().is_empty(), "every answer is on record: {:?}", replay.misses());
+        assert_eq!(asked.borrow().len(), 2, "the replay asked no dialog");
+        assert!(files_in(&folder).is_empty(), "the replay wrote no file");
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

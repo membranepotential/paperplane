@@ -19,8 +19,13 @@ pub const SAVE_TO_FILE: &str = "Save to a file";
 pub const OPEN_FILE: &str = "Open a file";
 pub const CANCEL: &str = "Cancel";
 
-/// The button of the notice after "Save to a file" natively.
+/// The button of the notice after "Save to a file" natively, where no file
+/// dialog could be shown.
 pub const SHOW_FOLDER: &str = "Show the folder";
+
+/// The start of every sentence natively where no file dialog can be shown
+/// (D127): the player chose a dialog and gets the folder of plane files.
+const NO_DIALOG: &str = "Paperplane could not open a file dialog here";
 
 /// The name dialog (D87): the first "Save" of a plane into My planes, "Save
 /// as a copy", and "Rename" of a saved plane, on its page and in the menu.
@@ -39,9 +44,10 @@ pub const fn name_problem(problem: NameProblem) -> &'static str {
     }
 }
 
-/// Natively, over the list of plane files "Open a file" offers.
+/// Natively, over the list of plane files "Open a file" offers where no
+/// file dialog can be shown.
 pub fn files_in(folder: &str) -> String {
-    format!("Plane files in {folder}:")
+    format!("{NO_DIALOG}. Plane files in {folder}:")
 }
 
 /// Where texts are kept, as the player may read it: the folder natively,
@@ -308,9 +314,16 @@ pub fn added(name: &PlaneName) -> String {
     format!("Added “{name}” to My planes.")
 }
 
-/// After "Save to a file" natively.
+/// After "Save to a file" natively, in the folder the player chose in the
+/// save dialog.
 pub fn wrote_file(file: &str, folder: &str) -> String {
     format!("Wrote “{file}” to the folder {folder}.")
+}
+
+/// After "Save to a file" natively where no file dialog can be shown: the
+/// file went into the folder of plane files.
+pub fn wrote_file_without_dialog(file: &str, folder: &str) -> String {
+    format!("{NO_DIALOG}, so it wrote “{file}” to the folder {folder}.")
 }
 
 /// A plane file dropped or picked while a question, the menu or a panel is
@@ -319,9 +332,12 @@ pub fn not_while_open(file: &str) -> String {
     format!("“{file}” did not open while a question, the menu or a panel is open. Close it, then open the file again.")
 }
 
-/// Natively, "Open a file" with no plane file in the folder.
+/// Natively, "Open a file" where no file dialog can be shown and the folder
+/// of plane files has none.
 pub fn no_files(folder: &str) -> String {
-    format!("No plane files in {folder}. Put a .{EXTENSION} file there, or drop one onto the window.")
+    format!(
+        "{NO_DIALOG}, and {folder} holds no plane files. Put a .{EXTENSION} file there, or drop one onto the window."
+    )
 }
 
 /// The question before the saved plane `name` is deleted.

@@ -16,7 +16,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use super::files::{Files, Given, Listed, Offered, Picked};
+use super::files::{Answered, Files, Given, Listed, Offered};
 use super::format::{EXTENSION, MAX_BYTES, ReadError};
 use super::library::{OpenError, Outgoing};
 use super::store::{Key, PlaneId, SET_ASIDE_FILE, Store, StoreError};
@@ -254,8 +254,8 @@ impl Store for FolderStore {
     }
 }
 
-/// The folder of plane files to share natively: "Save to a file" writes
-/// there, "Open a file" lists it.
+/// The folder of plane files natively: where no file dialog can be shown,
+/// "Save to a file" writes there and "Open a file" lists it (D127).
 #[derive(Debug, Clone)]
 pub struct SharedFolder {
     folder: PathBuf,
@@ -350,9 +350,9 @@ impl Files for SharedFolder {
         read_file(file.path())
     }
 
-    /// Natively files come in by being dropped onto the window, which the
-    /// window hands to the core itself.
-    fn take_picked(&mut self) -> Vec<Picked> {
+    /// The folder has no dialog. Files dropped onto the window come in
+    /// through the window, which hands them to the core itself.
+    fn take_answered(&mut self) -> Vec<Answered> {
         Vec::new()
     }
 

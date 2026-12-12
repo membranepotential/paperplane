@@ -23,7 +23,7 @@ Decision on this page:
 - [D114: A bend line is marked on the shaped plane](#d114-a-bend-line-is-marked-on-the-shaped-plane)
 - [D115: Arrows for weight, lift and drag show why the plane flies as it does](#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does) (not built)
 
-Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52, D87).
+Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52, D87, D127).
 
 Related: the look of the 3D scene is [rendering, D14](../rendering/README.md#d14-stylized-papercraft). The fold gestures produce the fold lines of [folding, D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks). The application state is in [architecture](../architecture/README.md#application-state). The code is in `crates/paper-app/src/ui/`.
 Research: [prior art](../research/09-prior-art.md).

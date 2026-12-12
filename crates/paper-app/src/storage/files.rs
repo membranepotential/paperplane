@@ -1,10 +1,14 @@
-//! The platform's side of "Save to a file" and "Open a file" (D51): a
-//! folder of plane files natively (`folder::FolderFiles`), the download
-//! and the file picker in the browser (`browser::BrowserFiles`), and files
-//! in memory for the headless runner and the tests ([`MemoryFiles`]).
+//! The platform's side of "Save to a file" and "Open a file" (D51, D127):
+//! the system's file dialog natively (`dialog::DialogFiles`), with the
+//! folder of plane files (`folder::SharedFolder`) where no dialog can be
+//! shown; the download and the file picker in the browser
+//! (`browser::BrowserFiles`); and files in memory for the headless runner
+//! and the tests ([`MemoryFiles`]).
 //!
 //! The core asks through [`Files`] and tells the player what came of it; it
-//! knows no path, no download and no picker itself.
+//! knows no path, no download and no dialog itself. A dialog answers after
+//! the frame that opened it: the core takes its answer with
+//! [`Files::take_answered`] before each frame.
 
 use std::path::PathBuf;
 
@@ -17,18 +21,23 @@ use super::text::Place;
 pub enum Given {
     /// The browser downloads it; the browser shows that itself.
     Downloaded,
-    /// Natively: written as `file` into the folder of plane files.
+    /// Natively, where no file dialog can be shown: written as `file` into
+    /// the folder of plane files.
     Written { file: String },
+    /// Natively: the system's save dialog opened. What the player chose
+    /// arrives later through [`Files::take_answered`].
+    Asked,
 }
 
 /// What "Open a file" offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Offered {
-    /// The platform's own picker opened. Each file picked arrives later
-    /// through [`Files::take_picked`].
+    /// The platform's own picker or the system's open dialog opened. What
+    /// the player picked arrives later through [`Files::take_answered`].
     Picker,
-    /// The plane files in the folder of plane files, by name, for the
-    /// player to choose from. Empty if it has none.
+    /// Natively, where no file dialog can be shown: the plane files in the
+    /// folder of plane files, by name, for the player to choose from. Empty
+    /// if it has none.
     Listed(Vec<Listed>),
 }
 
@@ -59,6 +68,30 @@ pub struct Picked {
     pub text: Result<String, OpenError>,
 }
 
+/// Which file dialog of the system: the one of "Save to a file" or the one
+/// of "Open a file".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialog {
+    Save,
+    Open,
+}
+
+/// What came of a file dialog or the browser's picker, after the frame
+/// that opened it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answered {
+    /// A file picked to open: its name and its text, or why it is not read.
+    Picked(Picked),
+    /// "Save to a file" wrote the file the player named in the save
+    /// dialog: its name, in `folder`.
+    Written { file: String, folder: String },
+    /// The file the player named in the save dialog, in `folder`, could not
+    /// be written.
+    NotWritten { folder: String, why: StoreError },
+    /// The player closed the dialog without a choice. Nothing changed.
+    Cancelled(Dialog),
+}
+
 /// Plane files in and out of the program. Every operation returns its
 /// failure as a value.
 pub trait Files: std::fmt::Debug {
@@ -68,8 +101,9 @@ pub trait Files: std::fmt::Debug {
     fn offer(&mut self) -> Result<Offered, StoreError>;
     /// The text of a file [`Files::offer`] listed.
     fn read(&self, file: &Listed) -> Result<String, OpenError>;
-    /// The files picked since the last call, oldest first.
-    fn take_picked(&mut self) -> Vec<Picked>;
+    /// What the dialogs and the picker answered since the last call,
+    /// oldest first.
+    fn take_answered(&mut self) -> Vec<Answered>;
     /// Shows the folder of plane files in the system's file manager.
     fn show_folder(&self) -> Result<(), StoreError>;
     /// The folder of plane files, as the player may read it.
@@ -77,7 +111,8 @@ pub trait Files: std::fmt::Debug {
 }
 
 /// Plane files in memory. Without files listed, "Open a file" lists none,
-/// as a native folder without plane files does.
+/// as the native folder of plane files without plane files does where no
+/// file dialog can be shown.
 #[derive(Debug, Clone, Default)]
 pub struct MemoryFiles {
     /// The files "Open a file" lists: name and text.
@@ -86,7 +121,7 @@ pub struct MemoryFiles {
     /// player picks these files.
     picks: Option<Vec<Picked>>,
     /// Picked and not taken yet.
-    picked: Vec<Picked>,
+    picked: Vec<Answered>,
     /// Refuses to list, read and show with this error, to try a folder
     /// that cannot be read and a system without a file manager.
     refusal: Option<StoreError>,
@@ -130,7 +165,7 @@ impl Files for MemoryFiles {
         self.allowed()?;
         match &self.picks {
             Some(picks) => {
-                self.picked.extend(picks.iter().cloned());
+                self.picked.extend(picks.iter().cloned().map(Answered::Picked));
                 Ok(Offered::Picker)
             }
             None => Ok(Offered::Listed(self.listed.iter().map(|(name, _)| Listed::new(PathBuf::from(name))).collect())),
@@ -143,7 +178,7 @@ impl Files for MemoryFiles {
         text.ok_or(OpenError::Store(StoreError::Failed(format!("{} is gone", file.file_name))))
     }
 
-    fn take_picked(&mut self) -> Vec<Picked> {
+    fn take_answered(&mut self) -> Vec<Answered> {
         std::mem::take(&mut self.picked)
     }
 

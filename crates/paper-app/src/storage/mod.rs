@@ -8,6 +8,7 @@
 //! | [`work`] | [`Work`]: the record of the plane in work (D52). |
 //! | [`keeping`] | When the plane in work is written (D52). |
 //! | [`files`] | [`Files`]: plane files in and out, the platform's side of "Save to a file" and "Open a file", and [`MemoryFiles`]. |
+//! | `dialog` | Natively: plane files through the system's file dialog (D127), the folder of plane files where none can be shown. |
 //! | [`text`] | What the player reads about all of this. |
 //! | [`suite`] | One suite of checks that every store passes. |
 //! | `folder` | Natively: the store in the data folder, and the folder of files to share. |
@@ -20,6 +21,8 @@
 
 #[cfg(target_arch = "wasm32")]
 pub mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dialog;
 pub mod files;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod folder;
@@ -31,7 +34,7 @@ pub mod suite;
 pub mod text;
 pub mod work;
 
-pub use files::{Files, Given, Listed, MemoryFiles, Offered, Picked};
+pub use files::{Answered, Dialog, Files, Given, Listed, MemoryFiles, Offered, Picked};
 pub use format::{PlaneFile, PlaneName, ReadError};
 pub use library::{FetchError, Library, NameProblem, OpenError, Outgoing, Restored, SaveError, Saved};
 pub use store::{Key, MemoryStore, PlaneId, Store, StoreError};
