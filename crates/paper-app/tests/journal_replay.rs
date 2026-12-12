@@ -592,3 +592,31 @@ fn a_session_of_format_6_replays_its_key_4_as_free() {
     }
     assert_eq!(check.divergence(), None, "the key 4 of format 6 chose \"Free\" again");
 }
+
+/// Defect 1 of the review R37: a session of format 7, from before the file
+/// dialog (D127), that saved to a file natively replays to its end. Its
+/// `give` answered `written`, the usual native way then and now; the
+/// replay shows the same sentence, which fades as it did, so the press
+/// after it, "Save as a copy" in the menu, lands where it did. The
+/// fixture was recorded with memory files, whose `written` answer is the
+/// one a native program of format 7 recorded, and stored with its
+/// `session` line set to format 7.
+#[test]
+fn a_session_of_format_7_with_a_save_to_a_file_replays_to_its_end() {
+    let text = std::fs::read_to_string(fixture("format-7-save-to-file.jsonl")).expect("the fixture");
+    let session = read::bundle(&text).expect("the format 7 session reads");
+    let events = session.last_load();
+    let wrote = |event: &Logged| matches!(event, Logged::Notice { text } if text == "Wrote “Classic dart.paperplane” to the folder the memory.");
+    assert!(events.iter().any(|entry| wrote(entry.event())), "the session saved to a file");
+    let (mut check, journal) = Check::new(events, &session.last_load_gaps());
+    assert_eq!(check.format(), 7);
+    let mut replay = Replay::recorded(session.feeds.clone(), journal, check.format()).expect("replays");
+    while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
+        check.after(&replay, &played);
+        if let Played::Frame { output, .. } = &mut played {
+            output.ui.textures_delta.clear();
+        }
+    }
+    assert_eq!(check.divergence(), None, "the save to a file of format 7 replays as it was played");
+    assert!(replay.misses().is_empty(), "{:?}", replay.misses());
+}

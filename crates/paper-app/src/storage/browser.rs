@@ -11,7 +11,7 @@ use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
-use super::files::{Files, Given, Listed, Offered, Picked};
+use super::files::{Answered, Files, Given, Listed, Offered, Picked};
 use super::format::{EXTENSION, MAX_BYTES, ReadError};
 use super::library::{OpenError, Outgoing};
 use super::store::{Key, PlaneId, Store, StoreError};
@@ -145,8 +145,8 @@ impl Files for BrowserFiles {
         Err(OpenError::Store(StoreError::Unavailable))
     }
 
-    fn take_picked(&mut self) -> Vec<Picked> {
-        take_picked()
+    fn take_answered(&mut self) -> Vec<Answered> {
+        take_picked().into_iter().map(Answered::Picked).collect()
     }
 
     /// The browser shows no folder.

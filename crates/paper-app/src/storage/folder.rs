@@ -16,11 +16,10 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use super::files::{Files, Given, Listed, Offered, Picked};
+use super::files::file_name;
 use super::format::{EXTENSION, MAX_BYTES, ReadError};
 use super::library::{OpenError, Outgoing};
 use super::store::{Key, PlaneId, SET_ASIDE_FILE, Store, StoreError};
-use super::text::Place;
 
 /// The folder in the documents folder that holds plane files to share.
 const SHARED_FOLDER: &str = "Paperplane";
@@ -126,8 +125,7 @@ fn folder_of(path: &Path) -> &Path {
 
 /// The beginning of the names of the temporary files of `path`.
 fn temporary_prefix(path: &Path) -> String {
-    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    format!(".{name}.")
+    format!(".{}.", file_name(path))
 }
 
 /// The first half of a write: the bytes in a temporary file of this write
@@ -254,8 +252,8 @@ impl Store for FolderStore {
     }
 }
 
-/// The folder of plane files to share natively: "Save to a file" writes
-/// there, "Open a file" lists it.
+/// The folder of plane files natively: where no file dialog can be shown,
+/// "Save to a file" writes there and "Open a file" lists it (D127).
 #[derive(Debug, Clone)]
 pub struct SharedFolder {
     folder: PathBuf,
@@ -332,36 +330,6 @@ impl SharedFolder {
         // The opener ends at once; waiting keeps it from lingering.
         std::thread::spawn(move || child.wait());
         Ok(())
-    }
-}
-
-impl Files for SharedFolder {
-    fn give(&mut self, file: &Outgoing) -> Result<Given, StoreError> {
-        let path = SharedFolder::give(self, file)?;
-        let file = path.file_name().map_or_else(|| file.file_name.clone(), |name| name.to_string_lossy().into_owned());
-        Ok(Given::Written { file })
-    }
-
-    fn offer(&mut self) -> Result<Offered, StoreError> {
-        Ok(Offered::Listed(self.files()?.into_iter().map(Listed::new).collect()))
-    }
-
-    fn read(&self, file: &Listed) -> Result<String, OpenError> {
-        read_file(file.path())
-    }
-
-    /// Natively files come in by being dropped onto the window, which the
-    /// window hands to the core itself.
-    fn take_picked(&mut self) -> Vec<Picked> {
-        Vec::new()
-    }
-
-    fn show_folder(&self) -> Result<(), StoreError> {
-        self.show()
-    }
-
-    fn place(&self) -> Place {
-        Place::Folder(self.folder.display().to_string())
     }
 }
 

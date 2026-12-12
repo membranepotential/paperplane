@@ -322,8 +322,11 @@ pub enum RefusedPart {
 /// a dialog or the menu; format 5 has no `too_small` and `large_enough`
 /// events, which a screen below the smallest size of D111 brings; format 6
 /// has no `squash` move (D113), and its key 4 chose "Free", which is 5 now
-/// (D112). This build reads them all.
-pub const FORMAT: u32 = 7;
+/// (D112); format 7 has no file dialog: its `written` and `listed` answers
+/// are the usual native way, and it has no `asked`, `answered`,
+/// `written_without_dialog` and `listed_without_dialog` (D127). This build
+/// reads them all.
+pub const FORMAT: u32 = 8;
 
 /// The commit this program was built from, as `build.rs` found it.
 pub const COMMIT: &str = env!("PAPERPLANE_COMMIT");

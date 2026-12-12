@@ -142,6 +142,7 @@ fn no_file_of_a_session_holds_the_home_folder_or_the_user_name_and_it_still_repl
     use paper_app::journal::SessionLog;
     use paper_app::journal::replay::Check;
     use paper_app::state::KeepWork;
+    use paper_app::storage::dialog::{Closed, DialogFiles, ScriptedDialog};
     use paper_app::storage::folder::{FolderStore, SharedFolder};
     use paper_app::storage::text::Place;
 
@@ -156,7 +157,12 @@ fn no_file_of_a_session_holds_the_home_folder_or_the_user_name_and_it_still_repl
     recorder.open(&opening, &core);
     let (store, files) = (root.join("store"), root.join("Paperplane"));
     let place = Place::Folder(store.display().to_string());
-    let (store, files) = (Box::new(FolderStore::at(store)), Box::new(SharedFolder::at(files)));
+    // "Save to a file" goes through the save dialog (D127), into a folder in
+    // the home folder, whose name the dialog's answer on record holds.
+    fs::create_dir_all(&files).expect("the folder of plane files");
+    let dialog = ScriptedDialog::answering([Ok(Closed::Chose(files.join("Classic dart.paperplane")))]);
+    let files = DialogFiles::new(Box::new(dialog), SharedFolder::at(files));
+    let (store, files) = (Box::new(FolderStore::at(store)), Box::new(files));
     recorder.attach_storage(&mut core, store, files, place, 42, KeepWork::Never);
     let mut app = Headless::recorded(core, recorder, 1280.0, 800.0);
     app.click("plane-classic_dart").expect("the dart's card");

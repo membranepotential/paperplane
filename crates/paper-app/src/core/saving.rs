@@ -20,11 +20,12 @@ use crate::screen::{Destination, OpenPlane};
 use crate::state::{Belongs, KeepWork, Offer, StartProblem, Step};
 use crate::storage::text::{self as words, Change, Failure, Place, Tried};
 use crate::storage::{
-    FetchError, Files, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked, PlaneId, PlaneName, SaveError,
-    StoreError,
+    Answered, Dialog, FetchError, Files, FolderUse, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked,
+    PlaneId, PlaneName, SaveError, StoreError,
 };
 use crate::ui::registry::TestId;
 use crate::ui::widgets;
+use crate::ui::widgets::Answer;
 
 /// How long a sentence that says something went well stays, in seconds.
 /// One that says what failed stays until the player dismisses it.
@@ -143,11 +144,11 @@ impl Core {
         self.ctx.request_repaint();
     }
 
-    /// Before a frame: the files the platform's picker read since the last
-    /// one, and the time a confirmation has left.
+    /// Before a frame: what the file dialogs and the browser's picker
+    /// answered since the last one, and the time a confirmation has left.
     pub(super) fn before_frame(&mut self, passed: f64) {
-        for picked in self.keeping.files.take_picked() {
-            self.open_file(picked);
+        for answered in self.keeping.files.take_answered() {
+            self.dialog_answered(answered);
         }
         if let Some(told) = &mut self.shell.told
             && let Some(left) = &mut told.fades_in
@@ -155,6 +156,35 @@ impl Core {
             *left -= passed;
             if *left <= 0.0 {
                 self.shell.told = None;
+            }
+        }
+    }
+
+    /// Does what a file dialog or the browser's picker answered (D127). The
+    /// log hears how the system's dialog closed: a file picked as
+    /// `open_file`, the save dialog's choice and every "Cancel" as the
+    /// answer of `save-file-dialog` or `open-file-dialog`.
+    fn dialog_answered(&mut self, answered: Answered) {
+        let closed = |core: &Core, dialog: Dialog, answer: Answer| {
+            let name = match dialog {
+                Dialog::Save => "save-file-dialog",
+                Dialog::Open => "open-file-dialog",
+            };
+            note::answered(&core.ctx, name, answer);
+        };
+        match answered {
+            Answered::Picked(picked) => self.open_file(picked),
+            Answered::Written { file, folder } => {
+                closed(self, Dialog::Save, Answer::Confirm);
+                self.tell_done(words::wrote_file(&file, &folder), false);
+            }
+            Answered::NotWritten { folder, why } => {
+                closed(self, Dialog::Save, Answer::Confirm);
+                self.failed_in(Tried::WriteFile, &why, &Place::Folder(folder));
+            }
+            Answered::Cancelled(dialog) => {
+                closed(self, dialog, Answer::Cancel);
+                self.ctx.request_repaint();
             }
         }
     }
@@ -344,11 +374,13 @@ impl Core {
                 shelf(self, ShelfAction::ChooseFile);
                 match self.keeping.files.offer() {
                     Ok(Offered::Picker) => {}
-                    Ok(Offered::Listed(files)) if files.is_empty() => {
-                        let text = words::no_files(&folder_name(&self.keeping.files.place()));
+                    Ok(Offered::Listed { files, folder_use }) if files.is_empty() => {
+                        let text = words::no_files(&folder_name(&self.keeping.files.place()), folder_use);
                         self.tell_problem(text);
                     }
-                    Ok(Offered::Listed(files)) => self.shell.asking = Some(Asking::File(files)),
+                    Ok(Offered::Listed { files, folder_use }) => {
+                        self.shell.asking = Some(Asking::File { files, folder_use });
+                    }
                     Err(error) => self.failed(Tried::ListFiles, &error),
                 }
             }
@@ -378,11 +410,11 @@ impl Core {
     /// Natively, the list of plane files "Open a file" offers, while it is
     /// open. Choosing one opens it; "Cancel" closes the list.
     pub(super) fn choose_file(&mut self, ui: &mut Ui) {
-        let Some(Asking::File(files)) = &self.shell.asking else { return };
+        let Some(Asking::File { files, folder_use }) = &self.shell.asking else { return };
         let folder = folder_name(&self.keeping.files.place());
         let mut chosen: Option<Listed> = None;
         let closed = widgets::info_dialog(ui, "open-file", words::OPEN_FILE, words::CANCEL, |ui| {
-            widgets::note(ui, &words::files_in(&folder));
+            widgets::note(ui, &words::files_in(&folder, *folder_use));
             for (index, file) in files.iter().enumerate() {
                 let id = TestId::indexed("open-file", index);
                 if widgets::menu_item(ui, id, &file.file_name, false, true).clicked() {
@@ -408,13 +440,22 @@ impl Core {
         }
     }
 
-    /// Hands `file` to the player, and says where it went natively.
+    /// Hands `file` to the player. Natively the save dialog opens, and its
+    /// answer comes later; where no dialog can be shown, the file goes into
+    /// the folder of plane files, and the player reads that and where, until
+    /// they dismiss it (D127).
     fn give(&mut self, file: &crate::storage::Outgoing) {
         match self.keeping.files.give(file) {
-            Ok(Given::Downloaded) => {}
-            Ok(Given::Written { file }) => {
+            Ok(Given::Downloaded | Given::Asked) => {}
+            Ok(Given::Written { file, folder_use: FolderUse::Usual }) => {
                 let folder = folder_name(&self.keeping.files.place());
                 self.tell_done(words::wrote_file(&file, &folder), true);
+            }
+            Ok(Given::Written { file, folder_use: FolderUse::NoDialog }) => {
+                let folder = folder_name(&self.keeping.files.place());
+                let text = words::wrote_file_without_dialog(&file, &folder);
+                self.shell.told = Some(Told { text, show_folder: true, fades_in: None });
+                self.ctx.request_repaint();
             }
             Err(error) => self.failed(Tried::WriteFile, &error),
         }
@@ -428,17 +469,23 @@ impl Core {
     /// Tells the player what failed when the store or the system refused
     /// what was `tried`, and what to do.
     pub(super) fn failed(&mut self, tried: Tried, why: &StoreError) {
-        // The system's own words go to the log, not to the player.
-        if let StoreError::Failed(message) = why {
-            crate::report(&format!("the store refused: {message}"));
-        }
         // The folder the failure concerns: that of plane files for files,
         // the store's for the shelf and the plane in work.
         let place = match tried {
             Tried::ListFiles | Tried::ShowFolder | Tried::WriteFile => self.keeping.files.place(),
             Tried::ReadFile(_) | Tried::ReadShelf | Tried::WritePlane | Tried::KeepWork => self.keeping.place.clone(),
         };
-        self.tell_problem(words::failed(&Failure { tried, why: why.clone() }, &place));
+        self.failed_in(tried, why, &place);
+    }
+
+    /// Tells the player what failed when the system refused what was
+    /// `tried` in the folder `place`, and what to do.
+    fn failed_in(&mut self, tried: Tried, why: &StoreError, place: &Place) {
+        // The system's own words go to the log, not to the player.
+        if let StoreError::Failed(message) = why {
+            crate::report(&format!("the store refused: {message}"));
+        }
+        self.tell_problem(words::failed(&Failure { tried, why: why.clone() }, place));
     }
 
     /// Says that something went well, for a few seconds.

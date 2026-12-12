@@ -19,7 +19,7 @@ use crate::journal::note;
 use crate::screen::OpenPlane;
 use crate::storage::format::MAX_NAME_CHARS;
 use crate::storage::text as words;
-use crate::storage::{Listed, NameProblem, PlaneId, StoreError};
+use crate::storage::{FolderUse, Listed, NameProblem, PlaneId, StoreError};
 use crate::ui::text;
 use crate::ui::widgets::{self, Answer, NameQuestion, Named, Replies, Reply};
 
@@ -33,8 +33,8 @@ pub(super) enum Asking {
     Replace(OpenPlane),
     /// Whether to quit, though the plane in work has unsaved changes.
     Quit(Quitting),
-    /// Natively, the plane files "Open a file" lists.
-    File(Vec<Listed>),
+    /// The plane files "Open a file" lists from the folder of plane files.
+    File { files: Vec<Listed>, folder_use: FolderUse },
 }
 
 /// What the name the shell asks for is for.
@@ -156,7 +156,7 @@ impl Core {
             Some(Asking::Name { .. }) => self.ask_for_a_name(ui),
             Some(Asking::Replace(open)) => self.ask_to_replace(ui, *open),
             Some(Asking::Quit(quitting)) => self.ask_to_quit(ui, quitting.clone()),
-            Some(Asking::File(_)) => self.choose_file(ui),
+            Some(Asking::File { .. }) => self.choose_file(ui),
         }
     }
 

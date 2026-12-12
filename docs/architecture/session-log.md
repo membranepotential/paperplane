@@ -51,6 +51,14 @@ Changed on 2026-12-12 with the fold tools ([D112](../interface/README.md#d112-on
 
 A replay of a format 6 session plays its key 4 as this build's 5 and drops its key 5, so that "Free" is chosen as it was; its `line_offered` events are compared without the `squash` answer (`journal/replay.rs`, test `a_session_of_format_6_replays_its_key_4_as_free`). A press on the old "Free" button of the top row now hits "Advanced": the replay leaves the session there, and the check says so at that frame.
 
+Changed on 2026-12-12 with the system's file dialog ([D127](../interface/saving.md#d127-natively-a-plane-file-goes-through-the-systems-file-dialog)); `FORMAT` is 8:
+
+- Natively "Save to a file" and "Open a file" open the system's dialogs. In the input record, `give` answers `asked` and `offer` answers `picker` when a dialog opened; what the dialog answered follows later as the op `answered`, a list of `picked` (a file to open, with its text), `written` (the file and its folder), `not_written` (the folder and the error) or `cancelled` (`save` or `open`). The browser's picks are written as `answered` too; the op `picked` of older logs is still read.
+- Where no dialog can be shown, `give` answers `written_without_dialog` and `offer` answers `listed_without_dialog`; the player reads that no dialog opened. `written` and `listed` keep their meaning: the folder of plane files as the usual way, as every native save and list of format 7 and before.
+- The event log writes `answered` of `save-file-dialog` (`confirm` once a file was chosen, `cancel`) and of `open-file-dialog` (`cancel`); a file the open dialog chose is `shelf` with `open_file`.
+
+A session of format 7 replays as it was played: its `written` and `listed` answers show the sentences they showed then, and the notice after a save fades as it did (`tests/journal_replay.rs`, test `a_session_of_format_7_with_a_save_to_a_file_replays_to_its_end`). A build of format 7 cannot read a log of format 8 that has a dialog's answers in it: it marks those lines as damaged.
+
 A downloaded browser log is one file with the three parts in sections: the events, the input record and the kept planes. The commands below read it as they read a folder. After a reload it holds the events of each page load, each from its own `session` line, but the input record and the kept planes of the last page load only. When the tab's log ran full, the oldest lines went; the file then says how many, and keeps the first line of the last page load.
 
 ## The three commands

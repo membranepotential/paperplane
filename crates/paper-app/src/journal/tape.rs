@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::Journal;
 use super::event::{Event, StoreErrorName};
 use super::feed::Feed;
-use crate::storage::files::{Files, Given, Listed, Offered, Picked};
+use crate::storage::files::{Answered, Dialog, Files, FolderUse, Given, Listed, Offered, Picked};
 use crate::storage::text::Place;
 use crate::storage::{Key, OpenError, Outgoing, PlaneId, ReadError, Store, StoreError};
 
@@ -78,10 +78,15 @@ pub enum FilesAnswer {
         file: String,
         answer: Result<String, ReadFailure>,
     },
-    /// Files picked in the browser since the last frame. Only written when
-    /// there are some.
+    /// Files picked in the browser since the last frame. Written before
+    /// D127; a replay still reads it.
     Picked {
         picked: Vec<PickedRecord>,
+    },
+    /// What the file dialogs and the browser's picker answered since the
+    /// last frame (D127). Only written when there is something.
+    Answered {
+        answered: Vec<AnsweredRecord>,
     },
     ShowFolder {
         answer: Result<(), StoreErrorName>,
@@ -93,7 +98,64 @@ pub enum FilesAnswer {
 #[serde(rename_all = "snake_case")]
 pub enum GivenRecord {
     Downloaded,
-    Written { file: String },
+    /// Into the folder of plane files, the usual way ([`FolderUse::Usual`]):
+    /// every native "Save to a file" of format 7 and before.
+    Written {
+        file: String,
+    },
+    /// Into the folder of plane files, where no file dialog could be shown
+    /// (format 8, D127).
+    WrittenWithoutDialog {
+        file: String,
+    },
+    /// The save dialog opened (format 8, D127).
+    Asked,
+}
+
+/// [`Answered`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum AnsweredRecord {
+    Picked { picked: PickedRecord },
+    Written { file: String, folder: String },
+    NotWritten { folder: String, why: StoreErrorName },
+    Cancelled { dialog: DialogRecord },
+}
+
+/// [`Dialog`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DialogRecord {
+    Save,
+    Open,
+}
+
+impl From<&Answered> for AnsweredRecord {
+    fn from(answered: &Answered) -> AnsweredRecord {
+        match answered {
+            Answered::Picked(picked) => AnsweredRecord::Picked { picked: picked.into() },
+            Answered::Written { file, folder } => {
+                AnsweredRecord::Written { file: file.clone(), folder: folder.clone() }
+            }
+            Answered::NotWritten { folder, why } => {
+                AnsweredRecord::NotWritten { folder: folder.clone(), why: why.into() }
+            }
+            Answered::Cancelled(Dialog::Save) => AnsweredRecord::Cancelled { dialog: DialogRecord::Save },
+            Answered::Cancelled(Dialog::Open) => AnsweredRecord::Cancelled { dialog: DialogRecord::Open },
+        }
+    }
+}
+
+impl From<AnsweredRecord> for Answered {
+    fn from(record: AnsweredRecord) -> Answered {
+        match record {
+            AnsweredRecord::Picked { picked } => Answered::Picked(picked.into()),
+            AnsweredRecord::Written { file, folder } => Answered::Written { file, folder },
+            AnsweredRecord::NotWritten { folder, why } => Answered::NotWritten { folder, why: why.into() },
+            AnsweredRecord::Cancelled { dialog: DialogRecord::Save } => Answered::Cancelled(Dialog::Save),
+            AnsweredRecord::Cancelled { dialog: DialogRecord::Open } => Answered::Cancelled(Dialog::Open),
+        }
+    }
 }
 
 /// [`Offered`], with the files by name only: the path stays on the machine
@@ -102,7 +164,14 @@ pub enum GivenRecord {
 #[serde(rename_all = "snake_case")]
 pub enum OfferedRecord {
     Picker,
-    Listed { files: Vec<String> },
+    /// The folder's list, the usual way ([`FolderUse::Usual`]).
+    Listed {
+        files: Vec<String>,
+    },
+    /// The folder's list, where no file dialog could be shown (format 8).
+    ListedWithoutDialog {
+        files: Vec<String>,
+    },
 }
 
 /// A file picked or dropped: its name, and its text or why it was not read.
@@ -158,6 +227,12 @@ impl From<PickedRecord> for Picked {
     fn from(record: PickedRecord) -> Picked {
         Picked { file_name: record.file_name, text: record.text.map_err(Into::into) }
     }
+}
+
+/// The files of a recorded list, by name: the path stays on the machine
+/// that wrote the journal.
+fn listed(files: Vec<String>) -> Vec<Listed> {
+    files.into_iter().map(|name| Listed::new(PathBuf::from(name))).collect()
 }
 
 fn error_of<T>(answer: &Result<T, StoreError>) -> Result<(), StoreErrorName> {
@@ -265,7 +340,11 @@ impl Files for TapedFiles {
         let answer = self.inner.give(file);
         let record = answer.as_ref().map(|given| match given {
             Given::Downloaded => GivenRecord::Downloaded,
-            Given::Written { file } => GivenRecord::Written { file: file.clone() },
+            Given::Written { file, folder_use: FolderUse::Usual } => GivenRecord::Written { file: file.clone() },
+            Given::Written { file, folder_use: FolderUse::NoDialog } => {
+                GivenRecord::WrittenWithoutDialog { file: file.clone() }
+            }
+            Given::Asked => GivenRecord::Asked,
         });
         self.tape(FilesAnswer::Give { file: file.file_name.clone(), answer: record.map_err(Into::into) });
         answer
@@ -275,8 +354,12 @@ impl Files for TapedFiles {
         let answer = self.inner.offer();
         let record = answer.as_ref().map(|offered| match offered {
             Offered::Picker => OfferedRecord::Picker,
-            Offered::Listed(files) => {
-                OfferedRecord::Listed { files: files.iter().map(|file| file.file_name.clone()).collect() }
+            Offered::Listed { files, folder_use } => {
+                let files = files.iter().map(|file| file.file_name.clone()).collect();
+                match folder_use {
+                    FolderUse::Usual => OfferedRecord::Listed { files },
+                    FolderUse::NoDialog => OfferedRecord::ListedWithoutDialog { files },
+                }
             }
         });
         self.tape(FilesAnswer::Offer { answer: record.map_err(Into::into) });
@@ -290,12 +373,12 @@ impl Files for TapedFiles {
         answer
     }
 
-    fn take_picked(&mut self) -> Vec<Picked> {
-        let picked = self.inner.take_picked();
-        if !picked.is_empty() {
-            self.tape(FilesAnswer::Picked { picked: picked.iter().map(PickedRecord::from).collect() });
+    fn take_answered(&mut self) -> Vec<Answered> {
+        let answered = self.inner.take_answered();
+        if !answered.is_empty() {
+            self.tape(FilesAnswer::Answered { answered: answered.iter().map(AnsweredRecord::from).collect() });
         }
-        picked
+        answered
     }
 
     fn show_folder(&self) -> Result<(), StoreError> {
@@ -493,7 +576,11 @@ impl Files for PlayedFiles {
             FilesAnswer::Give { answer, .. } => Ok(answer
                 .map(|given| match given {
                     GivenRecord::Downloaded => Given::Downloaded,
-                    GivenRecord::Written { file } => Given::Written { file },
+                    GivenRecord::Written { file } => Given::Written { file, folder_use: FolderUse::Usual },
+                    GivenRecord::WrittenWithoutDialog { file } => {
+                        Given::Written { file, folder_use: FolderUse::NoDialog }
+                    }
+                    GivenRecord::Asked => Given::Asked,
                 })
                 .map_err(Into::into)),
             other => Err(other),
@@ -509,7 +596,10 @@ impl Files for PlayedFiles {
                     .map(|offered| match offered {
                         OfferedRecord::Picker => Offered::Picker,
                         OfferedRecord::Listed { files } => {
-                            Offered::Listed(files.into_iter().map(|name| Listed::new(PathBuf::from(name))).collect())
+                            Offered::Listed { files: listed(files), folder_use: FolderUse::Usual }
+                        }
+                        OfferedRecord::ListedWithoutDialog { files } => {
+                            Offered::Listed { files: listed(files), folder_use: FolderUse::NoDialog }
                         }
                     })
                     .map_err(Into::into)),
@@ -528,15 +618,19 @@ impl Files for PlayedFiles {
         .unwrap_or_else(|| Err(OpenError::Store(missing())))
     }
 
-    /// Files are picked only where the record says so; otherwise none,
-    /// without a miss, as on most frames.
-    fn take_picked(&mut self) -> Vec<Picked> {
+    /// A dialog or the picker answers only where the record says so;
+    /// otherwise nothing, without a miss, as on most frames. No dialog
+    /// opens: the answer is the one recorded.
+    fn take_answered(&mut self) -> Vec<Answered> {
         let mut answers = lock(&self.answers);
-        match answers.files.front() {
-            Some(FilesAnswer::Picked { .. }) => match answers.files.pop_front() {
-                Some(FilesAnswer::Picked { picked }) => picked.into_iter().map(Picked::from).collect(),
-                _ => Vec::new(),
-            },
+        if !matches!(answers.files.front(), Some(FilesAnswer::Picked { .. } | FilesAnswer::Answered { .. })) {
+            return Vec::new();
+        }
+        match answers.files.pop_front() {
+            Some(FilesAnswer::Picked { picked }) => {
+                picked.into_iter().map(|picked| Answered::Picked(picked.into())).collect()
+            }
+            Some(FilesAnswer::Answered { answered }) => answered.into_iter().map(Answered::from).collect(),
             _ => Vec::new(),
         }
     }

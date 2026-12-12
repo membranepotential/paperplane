@@ -457,7 +457,7 @@ impl ApplicationHandler<GpuEvent> for Shell {
             WindowEvent::Occluded(true) => self.keep_now(),
             #[cfg(not(target_arch = "wasm32"))]
             WindowEvent::DroppedFile(path) => {
-                let file_name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                let file_name = crate::storage::files::file_name(&path);
                 let text = crate::storage::folder::read_file(&path);
                 self.recorder.open_file(&mut self.core, crate::storage::Picked { file_name, text });
                 self.frames.ask(Cause::Event(event_name(&WindowEvent::DroppedFile(path))));

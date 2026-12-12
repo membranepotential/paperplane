@@ -32,13 +32,15 @@ pub(super) fn hand_over_log(core: &Core, journal: &crate::journal::Journal) {
     }
 }
 
-/// The platform's store and plane files: the data folder and the folder of
-/// plane files natively, `localStorage`, the download and the file picker
-/// in the browser. A system without a data folder gets a store that says
-/// so whenever it is used.
+/// The platform's store and plane files: the data folder and the system's
+/// file dialog over `window` natively (D127), with the folder of plane
+/// files where no dialog can be shown; `localStorage`, the download and the
+/// file picker in the browser. A system without a data folder gets a store
+/// that says so whenever it is used.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn platform_storage(_window: &Arc<Window>) -> (Box<dyn Store>, Box<dyn Files>, Place) {
+pub(super) fn platform_storage(window: &Arc<Window>) -> (Box<dyn Store>, Box<dyn Files>, Place) {
     use crate::storage::MemoryStore;
+    use crate::storage::dialog::{DialogFiles, SystemDialog};
     use crate::storage::folder::{FolderStore, SharedFolder};
     let (store, place): (Box<dyn Store>, Place) = match FolderStore::platform() {
         Ok(store) => {
@@ -50,7 +52,8 @@ pub(super) fn platform_storage(_window: &Arc<Window>) -> (Box<dyn Store>, Box<dy
     // Without a documents folder, the folder of plane files is where the
     // program was started.
     let shared = SharedFolder::platform().unwrap_or_else(|| SharedFolder::at("Paperplane".into()));
-    (store, Box::new(shared), place)
+    let files = DialogFiles::new(Box::new(SystemDialog::new(Arc::clone(window))), shared);
+    (store, Box::new(files), place)
 }
 
 /// In the browser a picked file is read after the frame that opened the
