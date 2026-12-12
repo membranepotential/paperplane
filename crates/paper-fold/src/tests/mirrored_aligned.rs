@@ -65,21 +65,73 @@ fn along_the_fold(packet: &Packet, pair: Alignments) -> Step {
 /// that moves the paper on the side of the mirror line, made the other way
 /// on the packet, since that paper lies face down there.
 fn folds_as_by_hand(before: &[Step], pair: Alignments) {
-    let unfolded = Packet::unfolded(Paper::A4_80).expect("A4");
-    let sheet = before.iter().fold(unfolded, |packet, step| fold_step(&packet, step).expect("the step folds"));
+    let sheet = folded(before);
     let step = along_the_fold(&sheet, pair);
-    let made = fold_pair(&sheet, &MirrorLine::default(), &step)
-        .unwrap_or_else(|refused| panic!("{pair:?}: the partner is refused as {refused:?}"));
-    assert!(made.partner.is_some(), "{pair:?} has a partner");
+    pair_folds_as_by_hand(&sheet, &step);
+}
+
+/// A4 with `before` folded.
+fn folded(before: &[Step]) -> Packet {
+    let unfolded = Packet::unfolded(Paper::A4_80).expect("A4");
+    before.iter().fold(unfolded, |packet, step| fold_step(&packet, step).expect("the step folds"))
+}
+
+/// With Mirror on, `step` folds on `sheet` with a partner, and the two lie
+/// as `step` and the fold by hand along `x = 0.06` of the paper do. The
+/// hand names that line by two points of the bottom half, which no fold
+/// across lays onto each other.
+fn pair_folds_as_by_hand(sheet: &Packet, step: &Step) {
+    let made = fold_pair(sheet, &MirrorLine::default(), step)
+        .unwrap_or_else(|refused| panic!("{step:?}: the partner is refused as {refused:?}"));
+    assert!(made.partner.is_some(), "{step:?} has a partner");
     let image = 0.21 - FOLD;
     let by_hand = Step::Fold {
-        line: LineSpec::Through(at(image, 0.0), at(image, H)),
+        line: LineSpec::Through(at(image, 0.05), at(image, 0.1)),
         direction: Direction::Mountain,
         flaps: FlapChoice::All,
     };
-    let first = fold_step(&sheet, &step).expect("the step folds alone");
+    let first = fold_step(sheet, step).expect("the step folds alone");
     let second = fold_step(&first, &by_hand).expect("the hand folds the second");
-    assert_eq!(as_it_lies(&made.after), as_it_lies(&second), "{pair:?}");
+    assert_eq!(as_it_lies(&made.after), as_it_lies(&second), "{step:?}");
+}
+
+/// A4 folded in half across, the top half down onto the bottom half. The
+/// crease of a later fold along `x = 0.15` then has two pieces, and the
+/// far ends of the image of each lie on each other in the packet: the
+/// line through those two ends is no line (review R32).
+fn folded_across() -> Step {
+    Step::Fold {
+        line: LineSpec::Through(at(0.0, H / 2.0), at(0.21, H / 2.0)),
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    }
+}
+
+/// A free fold along `x = 0.15` on A4 folded in half across.
+#[test]
+fn a_free_fold_on_paper_folded_across_folds_its_partner() {
+    let sheet = folded(&[folded_across()]);
+    let step = Step::Fold {
+        line: LineSpec::Free { point: DVec2::new(FOLD, 0.05), direction: paper_geom::Angle::from_degrees(90.0) },
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    };
+    pair_folds_as_by_hand(&sheet, &step);
+}
+
+/// O4, O5 and O7 on A4 folded in half across.
+#[test]
+fn aligned_folds_on_paper_folded_across_fold_their_partners() {
+    let pairs = [
+        Alignments::new(Alignment::OnFold(at(FOLD, 0.1)), Alignment::LineOntoItself(bottom_edge())),
+        Alignments::new(Alignment::OnFold(at(FOLD, 0.12)), onto_the_right_edge(0.05)),
+        Alignments::new(Alignment::LineOntoItself(bottom_edge()), onto_the_right_edge(0.05)),
+    ];
+    let sheet = folded(&[folded_across()]);
+    for pair in pairs {
+        let step = along_the_fold(&sheet, pair.expect("a pair"));
+        pair_folds_as_by_hand(&sheet, &step);
+    }
 }
 
 /// O4: through a point of the fold, square to the bottom edge.

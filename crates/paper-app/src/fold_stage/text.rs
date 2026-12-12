@@ -591,6 +591,7 @@ fn no_image(none: &NoPartner) -> &'static str {
         NoPartner::PacketNotSymmetric { .. } => "the paper is not symmetric here",
         NoPartner::NoSuchFlaps => "no flaps on the other side match this line",
         NoPartner::NotAMirrorImage => "no single fold makes it on the paper as this line leaves it",
+        NoPartner::NoneFound => "the program found no single fold that makes it",
         NoPartner::NoMirrorLine => "the mirror line is no line",
         NoPartner::Refused(_) => "the fold of this line is refused",
         NoPartner::OnMirrorLine | NoPartner::OwnMirrorImage => "this line is its own mirror image",
@@ -786,11 +787,13 @@ pub fn refusal(
         Why::Fold(error) if nearest => format!("{} The grey line works.", refused(error)),
         Why::Fold(error) => refused(error),
         // An aligned line's mirror image is built on points that the fold
-        // itself moves, and no fold through its crease makes it (D112).
+        // itself moves, and the search found no fold through its crease
+        // (D112). It did not see every crease, so it does not claim that
+        // none exists.
         Why::Partner(FoldError::Unaligned(_)) => {
             format!(
-                "No single fold makes the mirror image of this line: this fold moves the paper it is built on. \
-                 {EACH_SIDE_ALONE}"
+                "The program found no single fold that makes the mirror image of this line: this fold moves the \
+                 paper it is built on. {EACH_SIDE_ALONE}"
             )
         }
         Why::Partner(error) => {
@@ -827,6 +830,9 @@ fn no_partner(none: &NoPartner, lone: Option<usize>) -> String {
                 "No single fold makes the mirror image of this fold: this fold moves paper that the mirror image \
                  crosses. {EACH_SIDE_ALONE}"
             )
+        }
+        (NoPartner::NoneFound, _) => {
+            format!("The program found no single fold that makes the mirror image of this fold. {EACH_SIDE_ALONE}")
         }
         (NoPartner::NoMirrorLine, _) => "The mirror line is no line. Use the centre line.".to_owned(),
         (NoPartner::Refused(error), _) => fold_error(error).to_owned(),
@@ -928,6 +934,27 @@ mod tests {
             words,
             "This line runs a hair beside the guide line of step 3. Fold along it or clearly away from it. \
              The grey line works."
+        );
+    }
+
+    /// Review R32: a refusal claims that no single fold makes the mirror
+    /// image only where the engine looked at every fold that could. Where
+    /// it skipped one whose crease it could not see, or found the mirrored
+    /// construction refused, it says that the program found none.
+    #[test]
+    fn a_refusal_claims_no_fold_only_where_the_engine_checked_them_all() {
+        let words = |why: Why| refusal(&why, FoldTool::TwoPoints, Move::Fold, false, None, |step| step);
+        let checked = words(Why::NoPartner(NoPartner::NotAMirrorImage));
+        assert!(checked.starts_with("No single fold makes the mirror image"), "{checked}");
+        for why in [Why::NoPartner(NoPartner::NoneFound), Why::Partner(FoldError::Unaligned(Unaligned::NoLine))] {
+            let said = words(why);
+            assert!(said.starts_with("The program found no single fold"), "{said}");
+            assert!(said.ends_with(EACH_SIDE_ALONE), "{said}");
+        }
+        assert_eq!(
+            no_image(&NoPartner::NoneFound),
+            "the program found no single fold that makes it",
+            "the clause for a line chosen again"
         );
     }
 }

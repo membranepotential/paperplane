@@ -9,7 +9,7 @@ use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
 use crate::construction::constructed_line;
 use crate::cut::{Cut, Part, cut_bend, cut_for, flaps_holding};
-use crate::detail::FINEST_DETAIL;
+use crate::detail::{FINEST_DETAIL, place};
 use crate::guide::GuideLine;
 use crate::joined::joined_pairs;
 use crate::motion::{Ways, directions, halves};
@@ -51,6 +51,13 @@ pub enum NoPartner {
     /// as a flap does that reaches over the mirror line.
     #[error("no single fold makes the mirror image of the fold's crease")]
     NotAMirrorImage,
+    /// The search found no fold that makes the mirror image of the step's
+    /// crease, but it did not see the crease of every fold it tried: where
+    /// the cut is refused or a tip opens in more than one way, only folding
+    /// shows the crease, and the search folds no more than the partner it
+    /// chose. So one fold may still make the image.
+    #[error("the search found no single fold that makes the mirror image of the fold's crease")]
+    NoneFound,
     /// The two points of the mirror line coincide.
     #[error("the mirror line is no line")]
     NoMirrorLine,
@@ -297,7 +304,7 @@ impl Made<'_> {
         let to_image = Isometry2::reflection(across);
         let wanted: Vec<ConvexPolygon> = self.moving.iter().map(|piece| piece.transformed(&to_image)).collect();
         let is_wanted = |outline: &ConvexPolygon| wanted.iter().any(|wanted| wanted.contains(outline.centroid()));
-        let spec = mirrored(self.spec, across, symmetry).ok_or(NoPartner::NotAMirrorImage)?;
+        let spec = mirrored(self.spec, across, symmetry);
         // A reflection of the packet shows the partner from the same side of
         // the paper; the identity, on a packet folded in half, from the other.
         let motion = if symmetry.is_mirrored() { self.motion } else { self.motion.turned_over() };
@@ -327,38 +334,53 @@ impl Made<'_> {
                 crease => Ok((flaps, crease.is_some())),
             }
         };
-        let refused = match along(&spec, motion) {
-            Ok((flaps, _)) => return Ok((spec, motion, flaps)),
-            Err(refused) => refused,
+        let refused = match spec.map(|spec| (spec, along(&spec, motion))) {
+            Some((spec, Ok((flaps, _)))) => return Ok((spec, motion, flaps)),
+            Some((spec, Err(refused))) => Some((spec, refused)),
+            None => None,
         };
-        let through = farthest_points(&image)
+        let through = farthest_points(&image, self.after)
             .map(|(from, to)| [LineSpec::Through(from, to), LineSpec::Through(to, from)])
             .into_iter()
             .flatten();
-        for spec in std::iter::once(spec).chain(through) {
+        // Whether a fold was skipped because its crease could not be read:
+        // then the search cannot tell that no fold makes the image.
+        let mut unread = false;
+        for spec in spec.into_iter().chain(through) {
             for motion in [motion, motion.turned_over()] {
-                if let Ok((flaps, true)) = along(&spec, motion) {
-                    return Ok((spec, motion, flaps));
+                match along(&spec, motion) {
+                    Ok((flaps, true)) => return Ok((spec, motion, flaps)),
+                    Ok((_, false)) => unread = true,
+                    Err(_) => {}
                 }
             }
         }
         match refused {
             // The fold of the partner says why its line cannot be built.
-            NoPartner::Refused(_) => Ok((spec, motion, FlapChoice::All)),
-            refused => Err(refused),
+            Some((spec, NoPartner::Refused(_))) => Ok((spec, motion, FlapChoice::All)),
+            _ if unread => Err(NoPartner::NoneFound),
+            Some((_, refused)) => Err(refused),
+            None => Err(NoPartner::NotAMirrorImage),
         }
     }
 }
 
-/// The two points of a crease that lie farthest apart, as points of the
-/// paper: they fix its line. `None` for a crease of no length.
-fn farthest_points(crease: &[CreasePiece]) -> Option<(PaperPoint, PaperPoint)> {
-    let ends: Vec<DVec2> = crease.iter().flat_map(|piece| [piece.from, piece.to]).collect();
-    let farthest_from =
-        |point: DVec2| ends.iter().copied().max_by(|a, b| a.distance(point).total_cmp(&b.distance(point)));
-    let one = farthest_from(*ends.first()?)?;
-    let other = farthest_from(one)?;
-    (one.distance(other) > FINEST_DETAIL).then_some((PaperPoint(one), PaperPoint(other)))
+/// The two ends of the pieces of a crease that lie farthest apart on the
+/// packet of `facets`, as points of the paper: the line through them is
+/// the crease's line on that packet. Ends far apart on the sheet can lie on
+/// each other in the packet, where a fold across laid one half onto the
+/// other. `None` if no two ends lie apart there.
+fn farthest_points(crease: &[CreasePiece], facets: &[Facet]) -> Option<(PaperPoint, PaperPoint)> {
+    let ends: Vec<(PaperPoint, DVec2)> = crease
+        .iter()
+        .flat_map(|piece| [piece.from, piece.to])
+        .filter_map(|end| place(facets, PaperPoint(end)).ok().map(|placed| (PaperPoint(end), placed)))
+        .collect();
+    let pairs =
+        ends.iter().enumerate().flat_map(|(index, one)| ends[index + 1..].iter().map(move |other| (one, other)));
+    let apart = |(one, other): &(&(PaperPoint, DVec2), &(PaperPoint, DVec2))| one.1.distance(other.1);
+    let (one, other) = pairs.max_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+    (one.1.distance(other.1) > FINEST_DETAIL).then_some((one.0, other.0))
 }
 
 /// A step folded together with its partner.
@@ -406,7 +428,7 @@ pub fn fold_pair(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Pa
                         .flatten()
                         .is_some_and(|(_, crease)| !same_crease(&image, crease, true)) =>
             {
-                Err(PairError::NoPartner(NoPartner::NotAMirrorImage))
+                Err(PairError::NoPartner(NoPartner::NoneFound))
             }
             Ok(after) => Ok(PairFold { partner: Some(partner), after }),
             Err(error) => Err(PairError::Partner { partner: Box::new(partner), error }),
