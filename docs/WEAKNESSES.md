@@ -8,16 +8,16 @@ Sources are abbreviated: "row N" is a row of [REQUESTS.md](REQUESTS.md); R13 to 
 
 ## Counts
 
-97 rows on 2026-12-12 (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11, and rows 118 and 119 left with the tests written from it; rows 28 and 29 left with the layers that hang on each other (D94, D102), which added rows 122 and 123; rows 3 to 6, 16, 18 to 23, 32, 48 and 49 left with bundle 5, and rows 109 and 110 with "too small" (D111); row 124 was added; rows 125 to 127 came from the corpus flights of 2026-12-12; row 128 from the round on tests that read the clock; the numbers of the other rows stay). Counted by a script over the rows of the list: each row's rank is its importance and feasibility cells, and the area is its area cell.
+98 rows on 2026-12-12 (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11, and rows 118 and 119 left with the tests written from it; rows 28 and 29 left with the layers that hang on each other (D94, D102), which added rows 122 and 123; rows 3 to 6, 16, 18 to 23, 32, 48 and 49 left with bundle 5, and rows 109 and 110 with "too small" (D111); row 124 was added; rows 125 to 127 came from the corpus flights of 2026-12-12; row 128 from the round on tests that read the clock; row 132 from the round on the energy of a fast tumble (rows 129 to 131 are kept for another branch); the numbers of the other rows stay). Counted by a script over the rows of the list: each row's rank is its importance and feasibility cells, and the area is its area cell.
 
 | Rank | 1A | 1B | 1C | 2A | 2B | 2C | 3A | 3B | 3C |
 |---|---|---|---|---|---|---|---|---|---|
-| Rows | 0 | 0 | 1 | 8 | 22 | 11 | 23 | 22 | 10 |
+| Rows | 0 | 0 | 1 | 8 | 22 | 12 | 23 | 22 | 10 |
 
 | Area | Rows | of them rank 1 | rank 2 |
 |---|---|---|---|
 | throw screen | 10 | 0 | 7 |
-| flight model | 18 | 0 | 8 |
+| flight model | 19 | 0 | 9 |
 | fold screen | 10 | 0 | 10 |
 | tests and tools | 16 | 0 | 1 |
 | gallery and saving | 7 | 0 | 2 |
@@ -103,6 +103,7 @@ One row has rank 1: row 27, which needs a new method (1C). No row is 1A or 1B. T
 | 75 | A real dart's keel stands open when it lies free; ours is shut | | look | row 105 (second part); P1; `measurements.md` photos; ROADMAP step 5 | 2 | C: the rest angle is unmeasured | waits for the owner (experiment 4), then step 5 | Experiment 4 (how far the keel opens with time) |
 | 76 | The turn-over and the fold animation move a rigid flap | No page turn from a corner | look | rows 9, 101; ROADMAP "Later"; A1 #55 | 2 | C: needs a spring mesh while folding | ROADMAP "Later" only, no step | After 4c: test whether its mesh can drive a turning flap |
 | 125 | Three book planes, trimmed by the corpus's rule, take no speed gently: the rule stops at the edge of balance | With flat wings Very Easy, Javelin and Icarus are nose-heavy. At the first balanced rise of the trim rule (0.5 to 2 mm) they glide 27° to 28° steep at 8 to 9 m/s and take no speed gently; they take speeds from a rise of 1.0 to 3.0 mm on, and Very Easy and Icarus take a toss of 4 to 6 m/s from 3.5 to 4 mm on. Icarus dives from a toss and glides 20 m from a strong throw, where its book says the opposite. 5 misses and 2 entries not decided of the corpus flights | flight model | row 128; [corpus.md, "The book planes at the first balanced rise"](flight/corpus.md#the-book-planes-at-the-first-balanced-rise) | 2 | C: unknown whether real planes need that much elevator; a new trim rule would make the four book planes seen | not planned; a fix chosen with the corpus numbers in view makes the four book planes seen ([corpus.md, rule 5](flight/corpus.md#the-rule-for-the-test)) | Measurement 1 of the corpus page: the Very Easy's up-bend after adjusting and the speeds of its throws |
+| 132 | The force of the turning air does more work than the model's losses take out when a plate turns fast edge-on | A sheet that turns edge-on to its path at 5° to 30° with turning rate × chord / speed near 1 or above: the force `−ω × p` (D103) alone puts energy in, and the strip loads take out less at that moment, so the energy with the added mass would rise above its value at release (up to 4.8 % of the kinetic energy at release in 2000 random draws, review R31). The guard on the power of the air loads cuts the force back there: in 10 of the 270 corpus flights, in up to 13 % of the steps of `half_horizontal_kept_folded`, keeping as little as 0.071 of the force (`half_diagonal_opened_slightly` at 10 m/s released 3° off). Fast tumbles of sheets are not validated; the folded half sheet lands up to 3.1 m elsewhere with the guard | flight model | [README, "The guard on the force of the turning air"](flight/README.md#the-guard-on-the-force-of-the-turning-air); `model.md` section 8, (30c); review R31 (`.claude/reports/r31-energy-fix-design-review.md`) | 2 | C: the energy cannot say whether the force is too large, the losses too small or a moment missing; Andersen and others measured the push of the added mass at about half the ideal value, Li and others state no limit | not planned | A measured law for the force of the added mass at high turning rates (a filmed tumbling card with its turning rate and path), or air with memory (a wake that gives energy back at the turning points) |
 | **3B** | | | | | | | | |
 | 123 | Small pits where a piece sinks below every piece beside it | Suzanne 1.5 mm at four times the thickness, Heavy Nosed 0.3 mm at the real thickness; not seen in the pictures from above. The rules that remove the pits open a keel (0.1 to 1.76 mm), so none was built | look | D94 "open question"; ignored test `no_piece_sinks_deeper_than_every_piece_beside_it`; report L2 | 3 | B | not planned | |
 | 77 | The phugoid of a plate balanced near the quarter chord is 54 % long | | flight model | limit 1; ignored test `validation.rs:183` | 3 | B | not planned | |
@@ -162,6 +163,7 @@ Rows of rank 1 and 2 that no step of [the plan](ROADMAP.md) and no line of `STAT
 | 68 | 2C | Flights shorter and steeper than real | Step 3's targets keep "the presets that fly well"; none asks for longer glides |
 | 69 | 2C | Three presets roll off | No step names it |
 | 125 | 2C | Book planes take no speed at the corpus's trim | Measurement 1 of the corpus page, no step |
+| 132 | 2C | The force of the turning air outruns the losses when a plate turns fast edge-on; a guard cuts it back | No step names it |
 | 70 | 2C | Paper flat between folds (camber) | Slice 4c covers bending under load, not a curl at rest |
 | 74 | 2C | Shadow of a high plane flickers | |
 | 76 | 2C | Rigid flap in the fold animation | "Later" only, no step |
