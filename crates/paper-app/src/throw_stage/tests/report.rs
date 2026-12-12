@@ -179,6 +179,7 @@ fn the_panel_the_replay_and_the_card_show_one_distance() {
     let count = |player: &Player| player.app.texts().iter().filter(|shown| shown.text == distance).count();
     assert_eq!(count(&player), 2, "on the card and in the flight panel");
     player.app.click("replay").expect("the card offers it");
+    player.settle();
     let end = player.app.control("replay-time").expect("the bar has its slider").rect.right_center();
     player.app.drag(end - egui::vec2(60.0, 0.0), end + egui::vec2(40.0, 0.0));
     assert!(replay(&player).at_the_end());
@@ -457,6 +458,7 @@ fn the_events_of_a_flight_mark_the_record_and_the_time_slider() {
 
         // The marks on the time slider stand where the slider has their
         // moments: a click on the slider under a mark shows that moment.
+        player.settle();
         let slider = player.app.control("replay-time").expect("the bar has its slider").rect;
         for (index, event) in events.iter().enumerate() {
             let mark = player.app.control(&format!("replay-event-{}", index + 1)).expect("every event has its mark");

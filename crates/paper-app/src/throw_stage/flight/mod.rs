@@ -45,6 +45,8 @@ pub(crate) use self::bending::READY_AFTER;
 pub use self::bending::{RUNS_BESIDE, Readiness, Unbendable};
 pub use self::flown::{Flown, Path, Reading, pose};
 pub use self::fold_search::MOST_SCAN_FRAMES;
+#[cfg(test)]
+pub(crate) use self::fold_search::{SCAN_PLACES, SCAN_STEP};
 pub use self::in_flight::{Flight, Pace, interval};
 
 use std::cell::Cell;

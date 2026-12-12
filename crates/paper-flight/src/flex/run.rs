@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use super::air::{Bend, LatticeChanges, Load, Work, bent_load, bent_strip_loads};
-use super::{Coordinates, FLEX_AIR_EVERY, FlexModel, ReleaseShape, Shape};
+use super::{Coordinates, FlexModel, ReleaseShape, Shape};
 use crate::aero::{Flow, StripLoad};
 use crate::linalg::symmetric_eigen;
 
@@ -46,10 +46,8 @@ pub(crate) struct Flexing {
     /// Whether the flight started in the balance of D61.
     release: ReleaseShape,
     /// The changes of the lattice loads by the bending (D48), as of the
-    /// last renewal.
+    /// start of the step.
     lattice_changes: LatticeChanges,
-    /// Steps until the lattice changes are renewed.
-    renewal_in: u32,
 }
 
 impl Flexing {
@@ -84,7 +82,6 @@ impl Flexing {
             model,
             inverse_mass,
             lattice_changes: LatticeChanges::NONE,
-            renewal_in: 0,
         }
     }
 
@@ -105,15 +102,12 @@ impl Flexing {
     }
 
     /// Renews the changes of the lattice loads from the bending now and the
-    /// flow at the start of the step, if it is due: at the first step and
-    /// then every [`FLEX_AIR_EVERY`] steps (D48).
-    pub fn renew_if_due(&mut self, flow: &Flow) {
-        if self.renewal_in == 0 {
-            let bend = Bend { sizes: self.shape.sizes(), rates: self.shape.rates() };
-            self.lattice_changes.renew(self.model.air(), flow, bend);
-            self.renewal_in = FLEX_AIR_EVERY;
-        }
-        self.renewal_in -= 1;
+    /// flow at the start of the step (D48). Every step does: a renewal every
+    /// 4th step made the largest turn of a hard throw depend on the time
+    /// between two renewals (D48, decided as D104).
+    pub fn renew(&mut self, flow: &Flow) {
+        let bend = Bend { sizes: self.shape.sizes(), rates: self.shape.rates() };
+        self.lattice_changes.renew(self.model.air(), flow, bend);
     }
 
     /// The air load on the plane bent by `sizes` with the `rates`, with the
@@ -176,8 +170,8 @@ pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
 mod tests {
     use super::*;
     use crate::PHYSICS_DT;
-    use crate::flex::Layers;
     use crate::flex::checks::{flex_of, preset};
+    use crate::flex::{COORDINATE_ROOM, Layers, MAX_SHAPE_COORDINATES};
     use crate::structure::StiffnessParams;
 
     pub(crate) fn dart(layers: Layers) -> FlexModel {
@@ -192,6 +186,8 @@ mod tests {
         /// The largest turn of a wing (the parts of the dart that reach
         /// furthest from their fold lines), degrees.
         wing: f64,
+        /// The largest turn of any part, degrees.
+        part: f64,
     }
 
     fn hard_throw(flex: Arc<FlexModel>, speed: f64) -> HardThrow {
@@ -209,11 +205,12 @@ mod tests {
         let wings: Vec<usize> = (0..parts.len()).filter(|&i| parts[i].length() == longest).collect();
         let mut simulation =
             Simulation::flexible(flex.clone(), throw, Environment::default(), AeroParams::default()).unwrap();
-        let (mut top, mut wing) = (0.0_f64, 0.0_f64);
+        let (mut top, mut wing, mut part) = (0.0_f64, 0.0_f64, 0.0_f64);
         let ending = loop {
             top = top.max(simulation.state().position.y);
             let turns = flex.part_turns(simulation.shape().expect("a flexible flight"));
             wing = wings.iter().map(|&i| turns[i].length()).fold(wing, f64::max);
+            part = turns.iter().map(|turn| turn.length()).fold(part, f64::max);
             if let Some(ending) = simulation.advance() {
                 break ending;
             }
@@ -222,13 +219,16 @@ mod tests {
             Ending::Landed(landing) => landing.distance,
             Ending::FoldedUp(fold_up) => fold_up.position.x,
         };
-        HardThrow { distance, top, wing: wing.to_degrees() }
+        HardThrow { distance, top, wing: wing.to_degrees(), part: part.to_degrees() }
     }
 
     /// "One mode against eight" (FX3, D60): the first mode alone turns the
     /// wings in the hard throws of the design page about as far as all
-    /// modes, within 15 %, and the two fly as far as each other within
-    /// 10 % up to 25 m/s. Before D60 the modes of the trailing edges raised
+    /// modes, within 15 %. Where the two land is printed, not held: near
+    /// 25 m/s a hard throw's landing swings by metres within 1 m/s of speed,
+    /// so it says nothing about the modes (D46; the check of 8 modes against
+    /// 16 is `sixteen_modes_turn_the_parts_of_a_hard_throw_as_eight_do`).
+    /// Before D60 the modes of the trailing edges raised
     /// the lift as they bent, and all modes turned the wings twice as far
     /// as one (55° against 24° at 20 m/s). The prototype's one-coordinate
     /// flights are printed beside them; since D60 and D61 the build's wing
@@ -255,9 +255,36 @@ mod tests {
                 with_all.wing
             );
             assert!((flown.wing / with_all.wing - 1.0).abs() < 0.15, "{speed} m/s");
-            if speed <= 25.0 {
-                assert!((flown.distance / with_all.distance - 1.0).abs() < 0.10, "{speed} m/s");
-            }
+        }
+    }
+
+    /// D46: the 8 modes of a flight carry the bending of a hard throw. The
+    /// dart thrown at 20, 25 and 27 m/s turns its largest part alike with
+    /// the 8 modes of a flight and with 16, within `AGREE`: 19.9° and 19.9°,
+    /// 24.1° and 24.3°, 25.5° and 26.0° (2.0 %; review R20 found the wings
+    /// within 1.7 % at 20 to 25.5 m/s). The bound is 2.5 times the largest
+    /// gap. The landings differ by up to 2.9 m (13.05 m and 15.94 m at
+    /// 25 m/s) and are printed, not held. The dart's 16th mode swings at
+    /// about 100 Hz, below `MODE_CAP`, so all 16 are kept.
+    #[test]
+    fn sixteen_modes_turn_the_parts_of_a_hard_throw_as_eight_do() {
+        use crate::FlightModel;
+        use crate::flex::MESH_EDGE;
+        use crate::structure::Structure;
+        const AGREE: f64 = 0.05;
+        let plane = preset("classic_dart");
+        let structure = Structure::new(&plane, &FlightModel::new(&plane).unwrap(), StiffnessParams::default()).unwrap();
+        let sixteen =
+            Arc::new(FlexModel::on_mesh(&plane, structure, Layers::Loose, MESH_EDGE, COORDINATE_ROOM).unwrap());
+        assert_eq!(sixteen.coordinates(), COORDINATE_ROOM);
+        let eight = Arc::new(dart(Layers::Loose));
+        for speed in [20.0, 25.0, 27.0] {
+            let (flown, finer) = (hard_throw(eight.clone(), speed), hard_throw(sixteen.clone(), speed));
+            println!(
+                "{speed} m/s: 8 modes {:.2} m, largest part turn {:.1}°; 16 modes {:.2} m, {:.1}°",
+                flown.distance, flown.part, finer.distance, finer.part
+            );
+            assert!((finer.part / flown.part - 1.0).abs() < AGREE, "{speed} m/s");
         }
     }
 
@@ -282,8 +309,7 @@ mod tests {
         let mut flexing = Flexing::new(flex.clone(), &flow);
         let mut push = |rates: Vec<f64>| -> Work {
             flexing.set_shape(Coordinates::zeros(n), Coordinates::from_slice(&rates));
-            flexing.renewal_in = 0;
-            flexing.renew_if_due(&flow);
+            flexing.renew(&flow);
             let shape = flexing.shape().clone();
             flexing.load(&flow, shape.sizes(), shape.rates()).0.work
         };
@@ -319,8 +345,14 @@ mod tests {
             viscosity: 1.4607e-5,
             params: &params,
         };
-        let at_rest =
-            bent_load(all.air(), &flow, Bend { sizes: &[0.0; 8], rates: &[0.0; 8] }, &LatticeChanges::NONE).0.force;
+        let at_rest = bent_load(
+            all.air(),
+            &flow,
+            Bend { sizes: &[0.0; MAX_SHAPE_COORDINATES], rates: &[0.0; MAX_SHAPE_COORDINATES] },
+            &LatticeChanges::NONE,
+        )
+        .0
+        .force;
         let wing = |flex: &FlexModel, sizes: Vec<f64>| {
             let shape = Shape::new(Coordinates::from_slice(&sizes), Coordinates::zeros(flex.coordinates()));
             flex.part_turns(&shape).iter().map(|t| t.length().to_degrees()).fold(0.0, f64::max)
@@ -328,7 +360,7 @@ mod tests {
         let sizes = balance(&all, &flow).expect("a balance with all modes");
         let first = balance(&one, &flow).expect("a balance with the first mode");
         let force = {
-            let (sizes, rates) = (sizes.as_slice(), &[0.0; 8][..]);
+            let (sizes, rates) = (sizes.as_slice(), &[0.0; MAX_SHAPE_COORDINATES][..]);
             let bend = Bend { sizes, rates };
             bent_load(all.air(), &flow, bend, &LatticeChanges::new(all.air(), &flow, bend)).0.force
         };
@@ -370,7 +402,7 @@ mod tests {
             let start = energy(&sizes, &rates);
             let mut highest: f64 = 0.0;
             for _ in 0..(1.0 / PHYSICS_DT).round() as usize {
-                let rate = |s: &[f64], r: &[f64]| flexing.accelerations_with(0.0, s, r, &[0.0; 8]);
+                let rate = |s: &[f64], r: &[f64]| flexing.accelerations_with(0.0, s, r, &[0.0; COORDINATE_ROOM]);
                 // Classic RK4 on the shape coordinates alone.
                 let h = PHYSICS_DT;
                 let step = |s: &[f64], r: &[f64], ds: &[f64], dr: &[f64], f: f64| -> (Vec<f64>, Vec<f64>) {

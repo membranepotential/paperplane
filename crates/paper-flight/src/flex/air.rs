@@ -7,8 +7,8 @@
 //! paper moves through the air with their rates. The stored load of the
 //! stiff strip follows the rigid motion at every stage of the step; what the
 //! bending changes in it needs new vortex strengths, one solve per piece of
-//! a lattice, and is renewed every [`FLEX_AIR_EVERY`](super::FLEX_AIR_EVERY)
-//! steps ([`LatticeChanges::renew`]).
+//! a lattice, and is renewed at the start of every step
+//! ([`LatticeChanges::renew`], D48).
 //!
 //! A strip turns as one flat piece, as D48 decides, and it does not pitch
 //! with the bending (D60): its centre moves and it turns about its chord
@@ -28,7 +28,7 @@
 
 use paper_geom::{DMat3, DQuat, DVec3};
 
-use super::MAX_SHAPE_COORDINATES;
+use super::COORDINATE_ROOM;
 use super::mesh::Mesh;
 use super::modes::Mode;
 use super::motion::{RigidMotion, Weighted, fit};
@@ -253,7 +253,7 @@ fn paper_motion(modes: &[ModeMotion], sizes: &[f64], rates: &[f64]) -> PaperMoti
 /// one entry per coordinate; the entries beyond the coordinates of the
 /// plane stay zero. A fixed array: the stages of a step make no allocation
 /// for it.
-pub(crate) type Work = [f64; MAX_SHAPE_COORDINATES];
+pub(crate) type Work = [f64; COORDINATE_ROOM];
 
 /// The changes of the lattice loads by the bending, per lattice and strip,
 /// at the moment of the last renewal (D48): of the force, N, and of its
@@ -337,7 +337,7 @@ pub(crate) struct Load {
 }
 
 impl Load {
-    const ZERO: Load = Load { force: DVec3::ZERO, torque: DVec3::ZERO, work: [0.0; MAX_SHAPE_COORDINATES] };
+    const ZERO: Load = Load { force: DVec3::ZERO, torque: DVec3::ZERO, work: [0.0; COORDINATE_ROOM] };
 
     /// This load and that of a strip that moves with `modes`.
     fn plus(mut self, strip: &StripLoad, modes: &[ModeMotion]) -> Load {

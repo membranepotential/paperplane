@@ -8,31 +8,38 @@
  * for a time: a flight lasts as long as the flight model says.
  */
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { open, press, settle, state, type ThrowState } from "./app";
+import { open, press, settle, state, untilOn, type ThrowState } from "./app";
 
 /** Milliseconds a throw by aim and hold is held: a third of the charge gauge. */
 const HOLD = 400;
 
 /**
+ * The surfaces a flight can hit ahead of the throw line, as the card names
+ * them (`text::what_happened` in `crates/paper-app/src/throw_stage/text.rs`).
+ */
+const SURFACE = "(the far wall|a side wall|the roof|a beam under the roof)";
+
+/**
  * The sentences the result card has for a flight that landed ahead of the
- * throw line (`text::sentence` in `crates/paper-app/src/throw_stage/text.rs`).
+ * throw line (`text::sentence` and `text::what_happened`). A flight that
+ * ends on a wall, the roof or a beam names it.
  */
 const SENTENCES = [
-  /^Glided to the floor\.$/,
-  /^Dived into the floor\.$/,
-  /^Stalled, then recovered\.$/,
-  /^Stalled and dropped\.$/,
-  /^Stalled( twice| \d+ times)\.$/,
-  /^Looped( twice| \d+ times)?\.$/,
-  /^Tumbled( twice| \d+ times)?\.$/,
-  /^Rolled over to the (left|right)\.$/,
-  /^Spiralled down to the (left|right)\.$/,
-  /^Turned away to the (left|right)\.$/,
-  /^Hit the wall\.$/,
-  /^Hit the ceiling\.$/,
+  "Glided to the floor\\.",
+  "Dived into the floor\\.",
+  "Stalled, then recovered\\.",
+  "Stalled and dropped\\.",
+  "Stalled( twice| \\d+ times)\\.",
+  "Looped( twice| \\d+ times)?\\.",
+  "Tumbled( twice| \\d+ times)?\\.",
+  "Rolled over to the (left|right)\\.",
+  "Spiralled down to the (left|right)\\.",
+  "Turned away to the (left|right)\\.",
+].map((sentence) => new RegExp(`^${sentence}( It hit ${SURFACE}\\.)?$`)).concat([
+  new RegExp(`^Hit ${SURFACE}\\.$`),
   /^Folded up as it left the hand\.$/,
   /^Folded up in the air \d+\.\d s after the release, at \d+\.\d m\/s\.$/,
-];
+]);
 
 async function thrown(page: Page): Promise<ThrowState> {
   const told = (await state(page)).throw;
@@ -57,8 +64,9 @@ async function openThrow(page: Page, testInfo: TestInfo): Promise<string[]> {
   return problems;
 }
 
-/** Presses a control without waiting for the program to rest: a flight follows. */
+/** Presses a control once it is on, without waiting for the program to rest: a flight follows. */
 async function pressAndGo(page: Page, name: string, testInfo: TestInfo) {
+  await untilOn(page, name);
   const rect = (await state(page)).controls[name];
   expect(rect, `control ${name} is on screen`).toBeTruthy();
   const [x, y] = [rect.x + rect.width / 2, rect.y + rect.height / 2];
@@ -109,9 +117,11 @@ test("a throw by aim and hold flies, lands, and the card says what happened", as
   await reaches(page, "landed");
   await expectACard(page);
   const { flight } = await thrown(page);
-  // Holding fills the gauge from the gentlest toss (2 to 3 m/s) towards a hard throw (27 m/s).
+  // Holding fills the gauge from the gentlest toss (2 to 3 m/s) towards a
+  // hard throw at the top speed, 25 m/s (`settings::FASTEST`); the error of
+  // the arm changes the direction, not the speed.
   expect(flight?.speed, "the hold threw harder than the gentlest toss").toBeGreaterThan(3);
-  expect(flight?.speed).toBeLessThan(27);
+  expect(flight?.speed, "no faster than the top speed").toBeLessThanOrEqual(25);
   expect(problems).toEqual([]);
 });
 

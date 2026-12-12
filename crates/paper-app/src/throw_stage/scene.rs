@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use egui::Rect;
 use paper_flight::{Ending, RigidState};
-use paper_geom::DVec3;
+use paper_geom::{DVec3, Hall};
 use paper_render::{Camera, Pose};
 
 use super::camera::{Follow, Shot, Stage};
@@ -16,8 +16,8 @@ use super::phase::{Hand, Phase, Series, SeriesDone};
 use super::session::{Look, Session, pending};
 use super::settings::Charge;
 use super::{
-    ARC_LENGTH, ARC_STEP, DRAW_BACK, EARLIER_TRAIL, EARLIER_TRAILS, HAND_YAW, SERIES_PITCH, SERIES_ROOM, SLOW_MOTION,
-    TRAIL_POINTS, ThrowState, along, aspect, beside, camera, flight, hand_camera, release_point,
+    ARC_STEP, DRAW_BACK, EARLIER_TRAIL, EARLIER_TRAILS, HAND_YAW, SERIES_PITCH, SERIES_ROOM, SLOW_MOTION, TRAIL_POINTS,
+    ThrowState, along, aspect, beside, camera, flight, hand_camera, release_point,
 };
 use crate::plane::FlightReady;
 use crate::screen::{CameraRequest, Mark, MarkKind, Placed, SceneContent};
@@ -96,7 +96,7 @@ impl Session {
                     Hand::Charging(charging) => Charge::after(charging.held),
                     Hand::Open | Hand::Waiting(_) => Charge::EMPTY,
                 };
-                scene.polyline(&arc(&release, self.environment.gravity), Pen::PENCIL);
+                scene.polyline(&arc(&release, self.environment.gravity, &self.environment.hall), Pen::PENCIL);
                 let mut pose = flight::pose(&release, model);
                 pose.translation -= release.velocity.normalize_or_zero() * DRAW_BACK * charge.fraction();
                 pose
@@ -144,17 +144,13 @@ impl Session {
     /// The camera of this frame. `on_screen` is the picture the player
     /// sees, from which the following camera starts.
     ///
-    /// The screen places its own cameras itself. The player's own view is
-    /// the shell's orbit camera, started anew whenever the player takes the
-    /// view over: that camera keeps the player's turn for as long as the
-    /// step is open, and a view turned during one flight would otherwise
-    /// show the plane in the hand from above for every later throw.
+    /// The screen places every camera itself, the player's own view too
+    /// ([`super::camera::OwnView`]).
     pub(super) fn film(&mut self, dt: f64, view: Rect, on_screen: &Camera) -> CameraRequest {
         let aspect = aspect(view);
         let subject = self.subject();
-        if let Look::Own { view, anew } = &mut self.look {
-            let orbit = view.orbit(subject);
-            return if std::mem::take(anew) { CameraRequest::OrbitAnew(orbit) } else { CameraRequest::Orbit(orbit) };
+        if let Look::Own { view } = &self.look {
+            return CameraRequest::Set(view.camera(subject, aspect));
         }
         let hall = self.environment.hall;
         let stage = Stage { hall: &hall, aspect, radius: self.radius };
@@ -176,22 +172,20 @@ impl Session {
     }
 }
 
-/// The first metres of the path of a throw released as `release`, without
-/// air (D18): a parabola, cut at the floor.
-pub(super) fn arc(release: &RigidState, gravity: f64) -> Vec<DVec3> {
-    let mut points = vec![release.position];
-    let mut length = 0.0;
-    let mut time = 0.0;
-    while length < ARC_LENGTH && points.len() < 400 {
-        time += ARC_STEP;
-        let point = release.position + release.velocity * time - DVec3::Y * (gravity * time * time / 2.0);
-        if point.y < 0.0 {
-            break;
-        }
-        length += point.distance(points[points.len() - 1]);
-        points.push(point);
-    }
-    points
+/// The path of a throw released as `release` without air (D18): a
+/// parabola, the path of a heavy ball thrown the same way, down to the
+/// floor or to the walls and the roof of `hall` (request 81: it ended after
+/// 4 m, and the player could not see where it led).
+pub(super) fn arc(release: &RigidState, gravity: f64, hall: &Hall) -> Vec<DVec3> {
+    let inside = |point: DVec3| {
+        let across = point.z / hall.half_width;
+        let roof = hall.wall_height + hall.rise * (1.0 - across * across).max(0.0).sqrt();
+        point.y >= 0.0 && (hall.start..=hall.end).contains(&point.x) && across.abs() <= 1.0 && point.y <= roof
+    };
+    let at = |time: f64| release.position + release.velocity * time - DVec3::Y * (gravity * time * time / 2.0);
+    let points = (0..).map(|step| at(f64::from(step) * ARC_STEP)).take_while(|point| inside(*point));
+    // A ball thrown straight up at the top speed comes down after 5.1 s.
+    points.take(600).collect()
 }
 
 /// Where a flight first touched the hall, as the flight model measured it.

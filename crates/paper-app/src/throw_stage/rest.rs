@@ -65,11 +65,21 @@ impl Rest {
             geometry.panels().iter().flat_map(|panel| panel.outline().iter().map(|corner| *corner - centre)).collect();
         let over_floor = last.velocity.with_y(0.0);
         let track = over_floor.normalize_or_zero();
+        let slid =
+            |over_floor: DVec3| over_floor.normalize_or_zero() * (over_floor.length() * SLIDE_TIME).min(LONGEST_SLIDE);
         let slide = match ending.landing().map(|landing| landing.obstacle) {
-            Some(Obstacle::BackWall | Obstacle::FarWall | Obstacle::SideWall) => -track * BOUNCE,
-            Some(Obstacle::Floor | Obstacle::Roof | Obstacle::RoofBeam) | None => {
-                track * (over_floor.length() * SLIDE_TIME).min(LONGEST_SLIDE)
+            // A beam stands in the way like a wall: the plane drops back
+            // from it, not through it (review R16).
+            Some(Obstacle::BackWall | Obstacle::FarWall | Obstacle::SideWall | Obstacle::RoofBeam) => -track * BOUNCE,
+            // Up at the roof the slide happens while the plane still falls,
+            // so a slide outward would carry it through the side wall or an
+            // arch near the eaves. It keeps only the part along the hall and
+            // inward.
+            Some(Obstacle::Roof) => {
+                let outward = over_floor.z * last.position.z > 0.0;
+                slid(if outward { over_floor.with_z(0.0) } else { over_floor })
             }
+            Some(Obstacle::Floor) | None => slid(over_floor),
         };
         let from = last.orientation;
         let height = last.position.y + lowest(&corners, from);
@@ -257,6 +267,28 @@ mod tests {
         });
         let rest = Rest::after(&folded, &high, &model, &dart());
         assert!(lowest_corner(&rest.pose(rest.duration())) < 0.002, "a folded plane comes down too");
+    }
+
+    /// After a hit on the roof near the eaves, moving outward, the plane
+    /// does not slide toward the side wall; after a hit on a beam it drops
+    /// back from the beam, as from a wall (review R16).
+    #[test]
+    fn a_plane_that_hit_the_roof_or_a_beam_comes_down_inside_the_hall() {
+        let model = model();
+        let up =
+            RigidState { position: DVec3::new(20.0, 7.9, 13.8), velocity: DVec3::new(4.0, 2.0, 6.0), ..nose_down() };
+        let roof = Rest::after(&landed(Obstacle::Roof, up.position), &up, &model, &dart());
+        let lies = roof.lies_at();
+        assert!(lies.z <= up.position.z + 1e-9, "no slide toward the side wall: {lies}");
+        assert!(lies.x > up.position.x, "it still slides on along the hall: {lies}");
+        let inward = RigidState { velocity: DVec3::new(4.0, 2.0, -6.0), ..up };
+        let roof = Rest::after(&landed(Obstacle::Roof, inward.position), &inward, &model, &dart());
+        assert!(roof.lies_at().z < inward.position.z, "a slide inward stays: {}", roof.lies_at());
+
+        let beam = Rest::after(&landed(Obstacle::RoofBeam, up.position), &up, &model, &dart());
+        let back = (beam.lies_at() - up.position).with_y(0.0);
+        assert!((back.length() - BOUNCE).abs() < 1e-9, "it drops {} m in front of the beam", back.length());
+        assert!(back.dot(up.velocity.with_y(0.0)) < 0.0, "back from the beam, not through it: {back}");
     }
 
     #[test]

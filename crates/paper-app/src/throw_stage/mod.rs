@@ -125,19 +125,17 @@ const FARTHEST_PLACE: f64 = 0.6;
 /// contact, if they are no further apart than this, in metres.
 const SPOT_IN_PICTURE: f64 = 1.0;
 
-/// The drawn arc shows the path without air for this many metres (D18).
-const ARC_LENGTH: f64 = 4.0;
-/// Seconds between two points of the arc.
+/// Seconds between two points of the drawn arc.
 const ARC_STEP: f64 = 0.02;
 /// While a throw is charged, the hand draws the plane back by up to this
 /// many metres, as an arm does.
 const DRAW_BACK: f64 = 0.3;
-/// Seconds after a landing in which a click on the view does not bring the
-/// next throw: a second click of a player who skipped to the end.
-const LANDED_GUARD: f64 = 0.35;
-/// Seconds after a release in which a click on the view does not skip the
-/// flight: the second click of a double click that threw.
-const SKIP_GUARD: f64 = 0.35;
+/// Seconds for which the screen takes no press after it became another
+/// (D92, [`phase::Face`]): the second click of a double click was meant for
+/// what stood under the pointer before. A little longer than a double click
+/// lasts; egui cannot ask the system for its interval (egui's own, 0.3 s,
+/// is a setting of egui's).
+const SWAP_GUARD: f64 = 0.35;
 /// Seconds the screen keeps drawing after something jumped, so that the
 /// following camera can come to rest.
 const SETTLE: f64 = 1.5;

@@ -14,7 +14,7 @@
  * physics of the frame) and writes them into the test's annotations.
  */
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { open, press, settle, state, type ThrowState } from "./app";
+import { open, press, settle, state, untilOn, type ThrowState } from "./app";
 
 async function thrown(page: Page): Promise<ThrowState> {
   const told = (await state(page)).throw;
@@ -56,11 +56,12 @@ function summary(times: Map<number, number>): string {
   return `${all.length} frames, mean ${mean.toFixed(1)} ms, longest ${Math.max(...all).toFixed(1)} ms`;
 }
 
-/** Presses a control without waiting for rest; on a phone it opens the sheet first if the control is in it. */
+/** Presses a control once it is on, without waiting for rest; on a phone it opens the sheet first if the control is in it. */
 async function tapNow(page: Page, name: string, testInfo: TestInfo) {
   if (!(await state(page)).controls[name] && testInfo.project.use.hasTouch && !(await state(page)).sheetOpen) {
     await press(page, "sheet-grip", testInfo);
   }
+  await untilOn(page, name);
   const rect = (await state(page)).controls[name];
   expect(rect, `control ${name} is on screen`).toBeTruthy();
   const [x, y] = [rect.x + rect.width / 2, rect.y + rect.height / 2];
@@ -108,11 +109,11 @@ test("paper that bends flies bent, and Throw again repeats the throw stiff @soft
   expect(card.release, "it left the hand bent in the balance of the air (D61)").toBe("balanced");
   await settle(page);
 
-  // Off again: "Throw again" throws the same values with stiff paper.
+  // Off again: "Repeat the throw" throws the same values with stiff paper.
   await tapNow(page, "throw-bends", testInfo);
   await settle(page);
   const throwAgain = async () => {
-    await tapNow(page, "throw-again", testInfo);
+    await tapNow(page, "throw-repeat", testInfo);
     // The card of the last throw goes before the next one lands.
     await expect.poll(async () => (await thrown(page)).phase).not.toBe("landed");
   };

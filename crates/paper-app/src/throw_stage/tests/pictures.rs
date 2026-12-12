@@ -76,7 +76,7 @@ fn one_session(device: Device) {
     if device.finger() {
         player.app.advance(0.2);
     } else {
-        player.app.mouse_move(aim);
+        player.aim_at(aim);
     }
     save(&mut player, &name("1-aiming"));
 

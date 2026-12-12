@@ -11,7 +11,7 @@ This folder describes the program as it is on `main`: why it is built the way it
 | [Design decisions](#design-decisions) | Every decision record, from D1 to the last row of the table, each kept with the topic it shapes; some numbers were never used. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. The session log: [design](architecture/logging.md), [where it is and how to read it](architecture/session-log.md). What the tests do not notice: [test quality](architecture/test-quality.md), a mutation testing run. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. How the engine computes it, with the mathematics: [folding/model.md](folding/model.md). |
-| [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. How the model computes a flight, with the mathematics, and what it leaves out: [flight/model.md](flight/model.md). Measurements on real paper, with the steps for the owner: [flight/measurements.md](flight/measurements.md). |
+| [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. How the model computes a flight, with the mathematics, and what it leaves out: [flight/model.md](flight/model.md). Measurements on real paper, with the steps for the owner: [flight/measurements.md](flight/measurements.md). The planes for the generalisation test and what their sources expect of them, not flown yet: [flight/corpus.md](flight/corpus.md). |
 | [rendering/](rendering/README.md) | The look and the renderer. How a frame is made, with the equations: [rendering/model.md](rendering/model.md). |
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
 | [ROADMAP.md](ROADMAP.md) | The plan from 2026-12-11 in seven steps, and the rules of parallel work (D16). |
@@ -121,11 +121,14 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D87](interface/saving.md#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept) | Saving asks for a name, and quitting says what is kept | [interface/](interface/saving.md) |
 | [D88](interface/README.md#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view) | The fold tools are free buttons at the top of the view | [interface/](interface/README.md) |
 | [D89](interface/README.md#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there) | Tucks and reverse folds are reached from a button that is always there | [interface/](interface/README.md) |
+| [D90](interface/README.md#d90-throw-again-puts-the-plane-back-into-the-hand-repeat-the-throw-throws-it-once-more-and-the-timeline-stays) | "Throw again" puts the plane back into the hand, "Repeat the throw" throws it once more, and the timeline stays | [interface/](interface/README.md) |
+| [D91](interface/README.md#d91-the-throw-screen-turns-and-zooms-its-own-view-the-right-button-in-every-phase) | The throw screen turns and zooms its own view, the right button in every phase | [interface/](interface/README.md) |
+| [D92](interface/README.md#d92-nothing-moves-under-the-pointer) | Nothing moves under the pointer | [interface/](interface/README.md) |
 | [D93](flight/README.md#d93-one-hall-for-the-flight-and-the-picture) | One hall for the flight and the picture | [flight/](flight/README.md) |
 | [D94](rendering/README.md#d94-a-panel-rests-on-the-paper-under-it) | A panel rests on the paper under it | [rendering/](rendering/README.md) |
 | [D102](rendering/README.md#d102-stacks-hang-on-each-other-at-their-creases) | Stacks hang on each other at their creases | [rendering/](rendering/README.md) |
-| [D103](flight/next-model.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) | Design, not built: the air pushes a turning plate sideways (the added-mass force of Li and others) | [flight/](flight/next-model.md) |
-| [D104](flight/next-model.md#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm) | Design, not built: the air's loads on the bending shapes are renewed every step, and the mesh is 8 mm | [flight/](flight/next-model.md) |
+| [D103](flight/README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) | The air pushes a turning plate sideways (the added-mass force of Li and others) | [flight/](flight/README.md) |
+| [D104](flight/next-model.md#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm) | Built in part: the air's loads on the bending shapes are renewed every step ([D48](flight/flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)); the 8 mm mesh is withdrawn ([D70](flight/flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)) | [flight/](flight/flexible-plane.md) |
 | [D105](flight/next-model.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) | Design, not built: the mesh solved with exact angles is the reference for bending | [flight/](flight/next-model.md) |
 | [D106](flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) | How paper bends inside a part is not chosen yet | [flight/](flight/next-model.md) |
 | [D107](flight/next-model.md#d107-the-air-still-does-not-see-bending-inside-a-chord) | The air still does not see bending inside a chord | [flight/](flight/next-model.md) |
@@ -136,9 +139,9 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 |---|---|---|---|
 | [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65, D78, D81 | all |
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71 | `paper-geom`, `paper-fold` |
-| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93, D103 to D107 (design) | `paper-flight`, `paper-cli` |
+| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93, D103, D104 (in part), D105 to D107 (design) | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76, D82, D83, D94, D102 | `paper-render`, `paper-app` |
-| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86, D87, D88, D89 | `paper-app` |
+| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86 to D92 | `paper-app` |
 
 ## Research
 

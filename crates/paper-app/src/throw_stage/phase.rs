@@ -12,7 +12,7 @@ use super::camera::Shot;
 use super::flight::{Airframe, Flight, Flown, Pace, Path};
 use super::rest::Rest;
 use super::scene::touch_point;
-use super::settings::{Charge, Paper, ThrowMode, ThrowSettings};
+use super::settings::{Aim, Charge, Gauge, Paper, ThrowMode, ThrowSettings};
 use super::told::ToldFlight;
 use super::{SPOT_IN_PICTURE, along, flight, release_point};
 use crate::view::Bounds;
@@ -36,16 +36,79 @@ impl Default for Phase {
     }
 }
 
+/// What stands on the screen as far as a press goes: the phase, and
+/// whether the result's card shows. When it becomes another, the control
+/// under the pointer may be gone and another may stand in its place, so the
+/// screen takes no press for a moment (`Session::takes_presses`, D92).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Face {
+    Hand,
+    Flying,
+    Result(Card),
+    Replay,
+    Series,
+    SeriesDone,
+}
+
 impl Phase {
-    /// How the throw the stage shows was made, if it shows one.
+    pub(super) fn face(&self) -> Face {
+        match self {
+            Phase::Aiming(_) => Face::Hand,
+            Phase::Flying(_) => Face::Flying,
+            Phase::Landed(landed) => Face::Result(landed.card),
+            Phase::Replay(_) => Face::Replay,
+            Phase::Series(_) => Face::Series,
+            Phase::SeriesDone(_) => Face::SeriesDone,
+        }
+    }
+
+    /// Whether the screen's camera follows a plane: in flight, after a
+    /// landing and in the replay. Otherwise it stands still, on the hand or
+    /// on the throws of a series.
+    pub(super) fn follows_a_plane(&self) -> bool {
+        match self {
+            Phase::Flying(_) | Phase::Landed(_) | Phase::Replay(_) => true,
+            Phase::Aiming(_) | Phase::Series(_) | Phase::SeriesDone(_) => false,
+        }
+    }
+
+    /// The plane in the open hand, after the throw `last` if one was made.
+    pub(super) fn in_hand(last: Option<SetThrow>) -> Phase {
+        Phase::Aiming(Aiming { last, ..Aiming::default() })
+    }
+
+    /// How the flight the stage shows was made, if it shows one.
     pub(super) fn origin(&self) -> Option<ThrowOrigin> {
         match self {
             Phase::Flying(Flying { origin, .. })
             | Phase::Landed(Landed { origin, .. })
-            | Phase::Replay(Replay { landed: Landed { origin, .. }, .. })
-            | Phase::Series(Series { origin, .. })
-            | Phase::SeriesDone(SeriesDone { origin, .. }) => Some(*origin),
-            Phase::Aiming(_) => None,
+            | Phase::Replay(Replay { landed: Landed { origin, .. }, .. }) => Some(*origin),
+            Phase::Aiming(_) | Phase::Series(_) | Phase::SeriesDone(_) => None,
+        }
+    }
+
+    /// The last throw of this visit as the player set it, if one was made
+    /// (D90): the throw in the air or on the card, the throw of a series,
+    /// or the one the hand keeps from before. It lasts until the next throw
+    /// starts; nothing else changes it, neither the fields nor the pointer.
+    pub(super) fn last_throw(&self) -> Option<SetThrow> {
+        match self {
+            Phase::Aiming(Aiming { last, .. }) => *last,
+            Phase::Flying(Flying { origin, .. })
+            | Phase::Landed(Landed { origin, .. })
+            | Phase::Replay(Replay { landed: Landed { origin, .. }, .. }) => Some(origin.set()),
+            Phase::Series(Series { set, .. }) | Phase::SeriesDone(SeriesDone { set, .. }) => Some(*set),
+        }
+    }
+
+    /// The throw "Repeat the throw" makes once more, or `None` while the
+    /// button is off (D90): the last throw, while the plane is in the open
+    /// hand or a result or a replay shows.
+    pub(super) fn to_repeat(&self) -> Option<SetThrow> {
+        match self {
+            Phase::Aiming(Aiming { hand: Hand::Open, last, .. }) => *last,
+            Phase::Landed(_) | Phase::Replay(_) | Phase::SeriesDone(_) => self.last_throw(),
+            Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) => None,
         }
     }
 
@@ -65,6 +128,9 @@ pub(super) struct Aiming {
     pub(super) hand: Hand,
     /// Why the last throw could not start.
     pub(super) refused: Option<SimulationError>,
+    /// The last throw of this visit, which "Repeat the throw" makes once
+    /// more ([`Phase::last_throw`]).
+    pub(super) last: Option<SetThrow>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -86,7 +152,7 @@ pub(super) enum Waiting {
     Throw { thrown: ThrowSettings, origin: ThrowOrigin },
     /// "Throw it 20 times" of this throw. Its paper is decided when it
     /// starts, once it is known whether the plane can bend.
-    Series { origin: ThrowOrigin, base: ThrowSettings, seed: u64 },
+    Series { set: SetThrow, seed: u64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,26 +171,54 @@ pub(super) enum Trigger {
     Key,
 }
 
-/// How a throw was made, so that a repeat ("Throw again", "Throw it 20
-/// times") makes it the same way.
-///
-/// It holds no direction: a repeat by aim and hold always throws the
-/// player's aim ([`ThrowState`](super::ThrowState)'s `aim`, which no throw changes), never
-/// the values of a throw that already carry an error of the arm.
+/// A throw as the player set it, before the hand adds anything: neither
+/// the error of the arm nor the small changes of a repeat.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum SetThrow {
+    /// With the exact values: the fields as they stood.
+    Exact(ThrowSettings),
+    /// By aim and hold: where the player aimed, and the charge the press
+    /// was held to.
+    Aimed { aim: Aim, charge: Charge },
+}
+
+impl SetThrow {
+    /// The way of throwing that set it.
+    pub(super) fn mode(self) -> ThrowMode {
+        match self {
+            SetThrow::Exact(_) => ThrowMode::Exact,
+            SetThrow::Aimed { .. } => ThrowMode::AimAndHold,
+        }
+    }
+
+    /// The throw it means for a plane with the charge gauge `gauge`.
+    pub(super) fn intended(self, gauge: Gauge) -> ThrowSettings {
+        match self {
+            SetThrow::Exact(settings) => settings,
+            SetThrow::Aimed { aim, charge } => aim.with(gauge.speed(charge)),
+        }
+    }
+}
+
+/// How a flight was made from the throw the player set. The values that
+/// flew are the flight's own (`Flight::thrown`); a repeat never starts from
+/// them, so the changes of repeats do not add up.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum ThrowOrigin {
-    /// With the exact values, as the fields stood.
-    Exact,
-    /// By aim and hold, with the press held to this charge.
-    Aimed(Charge),
+    /// By the player: "Throw" or Space with the exact values, which fly as
+    /// they are, or a release by aim and hold, which flies with the error
+    /// of the arm.
+    Player(SetThrow),
+    /// By "Repeat the throw": the set throw once more, changed a little as
+    /// a hand repeats a throw (`settings::scattered`).
+    Repeat(SetThrow),
 }
 
 impl ThrowOrigin {
-    /// The way of throwing that made it.
-    pub(super) fn mode(self) -> ThrowMode {
+    /// The throw the player set.
+    pub(super) fn set(self) -> SetThrow {
         match self {
-            ThrowOrigin::Exact => ThrowMode::Exact,
-            ThrowOrigin::Aimed(_) => ThrowMode::AimAndHold,
+            ThrowOrigin::Player(set) | ThrowOrigin::Repeat(set) => set,
         }
     }
 }
@@ -134,8 +228,6 @@ pub(super) struct Flying {
     pub(super) flight: Flight,
     pub(super) origin: ThrowOrigin,
     pub(super) pace: Pace,
-    /// Seconds the flight has been on screen.
-    pub(super) shown_for: f64,
 }
 
 /// Whether the result card is on the view.
@@ -230,12 +322,9 @@ impl Replay {
 
 #[derive(Debug, Clone)]
 pub(super) struct Series {
-    /// How the throw the series repeats was made: "Throw again" on its
-    /// card repeats that.
-    pub(super) origin: ThrowOrigin,
     /// The throw every throw of the series repeats with small changes:
     /// what the player set or aimed, without an error of the arm.
-    pub(super) base: ThrowSettings,
+    pub(super) set: SetThrow,
     pub(super) seed: u64,
     /// How the paper of every throw of the series behaves: the switch
     /// "Paper bends" as it stood at the start, for this plane.
@@ -247,8 +336,7 @@ pub(super) struct Series {
 
 #[derive(Debug, Clone)]
 pub(super) struct SeriesDone {
-    pub(super) origin: ThrowOrigin,
-    pub(super) base: ThrowSettings,
+    pub(super) set: SetThrow,
     pub(super) seed: u64,
     pub(super) paper: Paper,
     pub(super) throws: Vec<SeriesThrow>,

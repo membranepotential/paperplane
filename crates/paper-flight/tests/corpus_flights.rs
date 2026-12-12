@@ -106,23 +106,17 @@ const ROLLED_OFF: f64 = 30.0;
 /// Flights that come down more slowly than [`SLOWEST_SINK`], as
 /// `plane@speed` and, for a sloppy throw, `plane@speed sloppy`.
 ///
-/// `flying_wing_dihedral` is a single sheet with one rolled edge, 0.92 N/m²
-/// of wing loading, a third of what a folded plane has. Both flights tumble
-/// (1.7 and 7.2 turns) and sink at 0.46 and 0.48 m/s, which is 0.38 and 0.39
-/// of the speed scale of Andersen, Pesavento and Wang (2005), whose
-/// tumbling plates sink at 0.35 to 0.70 of it (`tests/validation.rs`). The
-/// bound of 0.5 m/s comes from a folded plane and does not hold for this
-/// sheet; the flights are listed so that the rule keeps its bound for all
-/// others. The first crossed it when the vortices along the side edges got
-/// half their force (D28), the second when wings of aspect ratio 1 to 2
-/// kept their lift to a larger angle (D29).
+/// None since the force of the turning air (D103). Before it
+/// `flying_wing_dihedral` at 5 and 10 m/s, a single sheet with one rolled
+/// edge and a third of the wing loading of a folded plane, tumbled and sank
+/// at 0.46 and 0.48 m/s; with it the sheet sinks at 0.65 and 0.72 m/s.
 ///
 /// Until 2026-12 the lift from turning carried rocking sheets with the full
 /// value of plane flow, and `two_parallel_strips@5` was still in the air
 /// after 15 s.
 ///
 /// The measure: the sink, m/s; lower is worse.
-const KNOWN_TOO_EFFICIENT: &[Known] = &[("flying_wing_dihedral@5", 0.42), ("flying_wing_dihedral@10", 0.44)];
+const KNOWN_TOO_EFFICIENT: &[Known] = &[];
 
 /// Flights that tumble and glide further than a tumbling plate can. The
 /// measure: the glide after the highest point; higher is worse.
@@ -130,16 +124,12 @@ const KNOWN_TUMBLING_GLIDES: &[Known] = &[];
 
 /// Preset flights that do not stay nose first today, in the same notation.
 ///
+/// None since the force of the turning air (D103). Before it
 /// `heavy_nosed@15`, a throw at nearly twice the speed the plane takes
-/// (4.4 to 8.2 m/s), climbs almost straight up to a stop 7.5 m high,
-/// slides back tail first and swings its nose down. Whether it passes
-/// [`FLYING_SPEED`] before the nose is round decides the measure: since
-/// D55 moved the last line of the edge walk of the lattice by 40 µm it
-/// reaches 3.02 m/s with the nose 136° off its path, where it had reached
-/// 2.78 m/s at most and passed 3 m/s with the nose 23° off. Up to the stop
-/// the two flights differ by less than 0.01 m/s. It was listed with 35°
-/// until the fold engine gave the parts of a bent facet one height (D30); a
-/// stall at the top of a climb depends on as little.
+/// (4.4 to 8.2 m/s), climbed almost straight up to a stop, slid back tail
+/// first and passed [`FLYING_SPEED`] with the nose 136° off its path; with
+/// it the climb ends lower and the nose stays within 8°. A stall at the top
+/// of a climb depends on as little.
 ///
 /// Until 2026-12 the planes with a narrow wing swung out within a second
 /// when released 3° off, because the model let their wings stall at 14°
@@ -147,31 +137,36 @@ const KNOWN_TUMBLING_GLIDES: &[Known] = &[];
 ///
 /// The measure: the largest angle of the nose off the path, degrees;
 /// higher is worse.
-const KNOWN_NOT_NOSE_FIRST: &[Known] = &[("heavy_nosed@15", 150.0)];
+const KNOWN_NOT_NOSE_FIRST: &[Known] = &[];
 
-/// Preset flights that roll off when released 3° off, measured 2026-12-10
-/// with the presets trimmed as their sources describe (largest bank at 5,
-/// 10 and 15 m/s; the speeds the plane takes by its handling values):
+/// Preset flights that roll off when released 3° off, measured 2026-12-11
+/// with the force of the turning air (D103) and the presets trimmed as
+/// their sources describe (largest bank at 5, 10 and 15 m/s; the speeds the
+/// plane takes by its handling values):
 ///
 /// | Plane | Bank | Takes | Handling says |
 /// |---|---|---|---|
 /// | `classic_dart` | 7°, 6°, 6° | 6.0 to 8.7 m/s | dies down |
-/// | `front_four` | 12°, 46°, 36° | 2.2 to 2.7 m/s | dies down |
-/// | `heavy_nosed` | 23°, 45°, 74° | 4.4 to 8.2 m/s | grows |
+/// | `front_four` | 12°, 41°, 36° | 2.2 to 2.7 m/s | dies down |
+/// | `heavy_nosed` | 22°, 43°, 70° | 4.4 to 8.2 m/s | grows |
 /// | `nakamura_lock` | 11°, 16°, 19° | 3.8 to 7.8 m/s | dies down |
 /// | `suzanne` | 4°, 4°, 6° | 5.4 to 10.2 m/s | dies down |
-/// | `the_basic` | 36°, 67°, 50° | no speed gently | grows |
-/// | `the_champ` | 14°, 31°, 74° | 2.9 to 6.3 m/s | dies down |
+/// | `the_basic` | 33°, 69°, 53° | no speed gently | dies down (grew before D103) |
+/// | `the_champ` | 13°, 29°, 69° | 2.9 to 6.3 m/s | dies down |
 /// | `the_stable` | 43°, 90°, 87° | 4.1 to 7.8 m/s | grows |
+///
+/// `the_champ@10 sloppy` banked by 31° before that force and left the list.
 ///
 /// Every listed flight but those of `the_basic` and `the_stable@5` is a
 /// throw faster than the plane takes: it rears up, stalls and falls off to
-/// one side. Within the speeds they take, the five planes of which
-/// handling says that a small error dies down stay below 30°
-/// (`tests/handling.rs` holds that as a rule). `the_stable` rolls off at
-/// every speed and `the_basic` from 5 m/s on, and handling says so. See the
-/// doc, D28 and D13, known limit 8, for what the model computes for these
-/// two and what is known about the real ones.
+/// one side. Within the speeds they take, the planes of which handling
+/// says that a small error dies down stay below 30° (`tests/handling.rs`
+/// holds that as a rule; `the_basic` takes no speed gently and is held at
+/// its glide speed only). `the_stable` rolls off at every speed, and
+/// handling says so; `the_basic` rolls off from 5 m/s on, although since
+/// D103 handling says that a small error dies down. See the doc, D28 and
+/// D13, known limit 8, for what the model computes for these two and what
+/// is known about the real ones.
 ///
 /// The measure: the largest bank, degrees; higher is worse. A bank cannot
 /// pass 90° as measured, so a flight at 87° or more has the bound 90°.
@@ -183,7 +178,6 @@ const KNOWN_ROLLED_OFF: &[Known] = &[
     ("the_basic@5 sloppy", 40.0),
     ("the_basic@10 sloppy", 75.0),
     ("the_basic@15 sloppy", 55.0),
-    ("the_champ@10 sloppy", 35.0),
     ("the_champ@15 sloppy", 80.0),
     ("the_stable@5 sloppy", 48.0),
     ("the_stable@10 sloppy", 90.0),
@@ -191,16 +185,17 @@ const KNOWN_ROLLED_OFF: &[Known] = &[
 ];
 
 /// Preset flights that land too far beside the line of the throw when
-/// released 3° off, measured 2026-12-10 (metres beside the line, and where
-/// along it the flight ended): `front_four` 3.26 at 4.82, 7.32 at 5.00 and
-/// 12.35 at 16.10; `heavy_nosed` 3.18 at 11.18 and 14.36 at 11.45;
-/// `the_basic` 1.63 at 3.90, 1.01 at 3.39 and 0.86 at 2.44; `the_champ`
-/// 14.92 at 12.18, at a side wall; `the_stable` 0.93 at 5.38 and 1.20 at
-/// 6.38. All but those of `the_basic` and `the_stable` are throws faster
-/// than the plane takes, see [`KNOWN_ROLLED_OFF`]. `the_champ` at 10 m/s
-/// banks by 31° and still lands 1.39 m beside the line after 11.90 m,
-/// inside this rule. `the_stable` rolls off at 5 m/s too and passes this
-/// rule there: it comes down short, 0.41 m beside the line after 3.90 m.
+/// released 3° off, measured 2026-12-11 with the force of the turning air
+/// (D103; metres beside the line, and where along it the flight ended):
+/// `front_four` 2.84 at 6.03, 7.66 at 4.82 and 4.64 at 18.22; `heavy_nosed`
+/// 3.03 at 11.23 and 13.64 at 11.88; `the_basic` 1.68 at 4.20, 1.04 at 3.48
+/// and 0.96 at 2.80; `the_champ` 14.92 at 13.66, at a side wall;
+/// `the_stable` 0.95 at 5.32 and 1.18 at 6.24. All but those of `the_basic`
+/// and `the_stable` are throws faster than the plane takes, see
+/// [`KNOWN_ROLLED_OFF`]. `the_champ` at 10 m/s banks by 29° and lands 1.60 m
+/// beside the line after 12.56 m, inside this rule. `the_stable` rolls off
+/// at 5 m/s too and passes this rule there: it comes down short, 0.35 m
+/// beside the line after 3.89 m.
 ///
 /// The measure: the distance beside the line as a share of the distance
 /// flown; higher is worse.
@@ -223,16 +218,15 @@ const KNOWN_NOT_STRAIGHT: &[Known] = &[
 /// repair of the force model, not physics, so it must act rarely: in these
 /// flights only, measured 2026-12-10, all of a plane that turns over in
 /// pitch (1.1 to 1.5 turns) and flies tail first. The measure: the share of the steps in which it
-/// acts; higher is worse. Measured 0.92 %, 1.26 % and 0.35 %.
-const KNOWN_GUARDED: &[Known] = &[
-    ("guides_and_folds_along_creases@15", 0.012),
-    ("guides_and_folds_along_creases@10 sloppy", 0.015),
-    ("guides_and_folds_along_creases@15 sloppy", 0.005),
-];
+/// acts; higher is worse. Measured 0.92 %, 1.26 % and 0.35 %; since the
+/// force of the turning air (D103) 0.69 %, 1.56 % and none, and the third
+/// left the list.
+const KNOWN_GUARDED: &[Known] =
+    &[("guides_and_folds_along_creases@15", 0.012), ("guides_and_folds_along_creases@10 sloppy", 0.017)];
 
 /// Where the guard acts it keeps at least this share of a group of loads.
-/// Measured 2026-12-10: at least 0.26 (`guides_and_folds_along_creases@10
-/// sloppy`). A guard that removes most of a load hides a model that is
+/// Measured 2026-12-10: at least 0.26, and 0.32 since the force of the
+/// turning air (`guides_and_folds_along_creases@10 sloppy`). A guard that removes most of a load hides a model that is
 /// wrong there.
 const LEAST_KEPT: f64 = 0.2;
 

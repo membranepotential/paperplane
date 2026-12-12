@@ -11,7 +11,10 @@ control sheet-body at 0.0 271.4 390.0x472.6
 control flight-record at 12.0 335.5 366.0x168.0
 control record-event-1 at 328.0 457.5 14.0x14.0
 control flight-event-1 at 12.0 742.5 366.0x1.5
-control throw-series at 12.0 794.0 143.8x44.0
+control throw-series at 12.0 794.0 95.1x44.0
+control throw-repeat at 115.1 794.0 74.6x44.0
+control card-show at 197.6 794.0 71.0x44.0 disabled
+control camera-follow at 276.6 794.0 72.3x44.0 disabled
 control throw-again at 35.0 199.5 108.1x44.0
 control replay at 151.1 199.5 73.3x44.0
 control card-hide at 232.3 199.5 59.9x44.0
@@ -33,8 +36,11 @@ text "6.4 m/s" at 378.0 615.5 size 13 Monospace colour #1f2a2eff
 text "Angle of attack" at 12.0 655.5 size 13 Proportional colour #5e6a6bff
 text "5°" at 378.0 655.5 size 13 Monospace colour #1f2a2eff
 text "stall" at 173.0 705.5 size 11 Proportional colour #5e6a6bff
-text "Throw it 20 times" at 28.0 808.0 size 13 Proportional colour #1f2a2eff
-text "Tap for the next throw. Drag to look." at 12.0 760.0 size 13 Proportional colour #1f2a2eff
+text "20 throws" at 28.0 808.0 size 13 Proportional colour #1f2a2eff
+text "Repeat" at 131.1 808.0 size 13 Proportional colour #1f2a2eff
+text "Result" at 213.6 808.0 size 13 Proportional colour #5e6a6bff
+text "Follow" at 292.6 808.0 size 13 Proportional colour #5e6a6bff
+text "Tap for the next throw. Drag to turn." at 12.0 760.0 size 13 Proportional colour #1f2a2eff
 text "18.0 m in 3.0 s" at 35.0 151.5 size 13 B612 Bold colour #1f2a2eff
 text "Glided to the floor." at 35.0 175.5 size 13 Proportional colour #1f2a2eff
 text "Throw again" at 51.0 213.5 size 13 Proportional colour #edf1e7ff

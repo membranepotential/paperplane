@@ -2,6 +2,12 @@
 //! and saves, recorded through the journal's `Recorder`, played into a
 //! fresh core, reaches the same state after every frame.
 //!
+//! Every replay here runs on a session this build plays in the test
+//! ([`play`]); the recorded fixtures only prove that a session reads and
+//! where its gaps are. A session recorded by an older build replays only as
+//! long as the program behaves as it did then, so every intended change of
+//! behaviour, such as "Throw again" in D90, would end it.
+//!
 //! The state of a frame as text holds the throw screen's airframes with
 //! their flight and bending models, about a megabyte. The tests keep a
 //! digest of it per frame, never the texts: kept whole, the texts of one
@@ -160,8 +166,9 @@ impl Player {
     }
 }
 
-/// Folds a blank sheet once, sets a hinge, throws, saves; keeps of the
-/// states what `watch` asks for.
+/// Folds a blank sheet once, sets a hinge, throws, puts the plane back
+/// with "Throw again", throws once more with "Repeat the throw", saves;
+/// keeps of the states what `watch` asks for.
 fn play(watch: Watch) -> Player {
     let mut player = Player::new(watch);
     player.click("plane-blank_sheet");
@@ -201,6 +208,12 @@ fn play(watch: Watch) -> Player {
         player.click("throw-exact");
     }
     player.click("throw");
+    player.advance(12.0);
+    // D90: the card's "Throw again" puts the plane back into the hand, and
+    // "Repeat the throw" throws it again with the scatter of a series.
+    player.click("throw-again");
+    player.advance(0.5);
+    player.click("throw-repeat");
     player.advance(12.0);
 
     player.click("app-menu");
@@ -339,8 +352,8 @@ fn the_summary_numbers_throws_and_rows_and_names_the_frames_of_throw_ends() {
     match pictures(&session, &moments, &out, false) {
         Ok(pictures) => {
             assert_eq!(pictures.divergence, None, "the replay stays in the session");
-            assert_eq!(pictures.written.len(), 2, "{pictures:?}");
-            assert!(out.join("throw-1.png").exists());
+            assert_eq!(pictures.written.len(), 3, "{pictures:?}");
+            assert!(out.join("throw-1.png").exists() && out.join("throw-2.png").exists());
             assert!(out.join(format!("at-{}.png", saved.clock().replace(':', "-"))).exists());
         }
         Err(PicturesError::NoGpu(error)) => {
@@ -357,15 +370,12 @@ fn fixture(name: &str) -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/journal-fixtures").join(name)
 }
 
-/// The frame in which both review sessions choose "Save as a copy".
-const SAVED_AS_A_COPY: u64 = 427;
-
-/// Defect 1 of the review R14: a line missing from the event log made the
-/// replay "leave the session" at frame 0, though it stayed in it. Now the
-/// check lets the replay pass where lines are known to be missing, says
-/// where, and compares again from the next recorded line.
+/// Defect 1 of the review R14, its reading half: the review's sessions
+/// with lines missing read, and the gaps are found where they are. They
+/// were recorded by an older build and are not replayed ("Throw again" has
+/// thrown at once there).
 #[test]
-fn a_replay_goes_on_over_lines_the_record_is_known_to_miss() {
+fn the_review_sessions_with_lines_missing_read_with_their_gaps() {
     let dropped = read::bundle(&std::fs::read_to_string(fixture("ring-dropped.jsonl")).expect("the fixture"))
         .expect("the download reads");
     let damaged = read::folder(&fixture("damaged-middle")).expect("the folder reads");
@@ -377,25 +387,73 @@ fn a_replay_goes_on_over_lines_the_record_is_known_to_miss() {
         let (check, _) = Check::new(session.last_load(), &gaps);
         assert!(check.notes().iter().any(|note| note.contains(between)), "{name}: {:?}", check.notes());
         assert!(session.notes().iter().any(|note| note.contains(between)), "{name}: {:?}", session.notes());
-        // Both sessions end with "Save as a copy" at frame 427, which
-        // since D87 asks for a name first: the replay leaves them there.
-        // (Their press on "Throw it" was moved to where the plane's page
-        // has that button since D86.)
-        let divergence = diverges(session.feeds.clone(), session.last_load(), &gaps);
-        assert!(
-            divergence.as_ref().is_none_or(|d| d.frame >= SAVED_AS_A_COPY),
-            "{name} stays in the session: {divergence:?}"
-        );
     }
     assert!(matches!(dropped.last_load_gaps()[0].missing, Missing::Dropped(40)));
+}
 
-    // A session whose first lines are missing still gives its pictures.
+/// A download of `player`'s session whose event log lost lines as `lose`
+/// takes them; `lose` returns how many the browser's ring dropped at its
+/// head, which the download's first line says.
+fn download_losing(player: &Player, lose: impl FnOnce(&mut Vec<String>) -> u64) -> read::Session {
+    let whole = player.recorder.journal().whole().expect("in memory");
+    let input = whole.find("{\"section\":\"input\"").expect("the download has an input part");
+    let (events, rest) = whole.split_at(input);
+    let mut lines: Vec<String> = events.lines().skip(1).map(str::to_owned).collect();
+    let dropped = lose(&mut lines);
+    let head = match dropped {
+        0 => "{\"section\":\"events\"}".to_owned(),
+        dropped => format!("{{\"section\":\"events\",\"dropped\":{dropped}}}"),
+    };
+    read::bundle(&format!("{head}\n{}\n{rest}", lines.join("\n"))).expect("the download reads")
+}
+
+/// Defect 1 of the review R14: a line missing from the event log made the
+/// replay "leave the session" at frame 0, though it stayed in it. Now the
+/// check lets the replay pass where lines are known to be missing, says
+/// where, and compares again from the next recorded line. The session has
+/// both throws of D90 in it: "Throw again" and "Repeat the throw".
+#[test]
+fn a_replay_goes_on_over_lines_the_record_is_known_to_miss() {
+    let player = play(Watch::Nothing);
+    let entries = player.log.entries();
+    let pressed = |name: &str| {
+        entries.iter().any(|entry| matches!(entry.event(), Logged::Pressed { control, .. } if control == name))
+    };
+    let throws = entries.iter().filter(|entry| matches!(entry.event(), Logged::Thrown { .. })).count();
+    assert!(pressed("throw-again") && pressed("throw-repeat") && throws == 2, "{entries:#?}");
+
+    // The browser's ring keeps the `session` line in front and drops the
+    // oldest lines after it; elsewhere a line in the middle is damaged.
+    let mut head = 0;
+    let dropped = download_losing(&player, |lines| {
+        head = 40.min(lines.len() / 3);
+        lines.drain(1..=head);
+        head as u64
+    });
+    let damaged = download_losing(&player, |lines| {
+        let middle = lines.len() / 2;
+        let middle = &mut lines[middle];
+        middle.truncate(middle.len() / 2);
+        0
+    });
+    for (name, session) in [("dropped", &dropped), ("damaged", &damaged)] {
+        let gaps = session.last_load_gaps();
+        assert_eq!(gaps.len(), 1, "{name}: {gaps:?}");
+        let (check, _) = Check::new(session.last_load(), &gaps);
+        assert!(check.notes().iter().any(|note| note.contains("between frame")), "{name}: {:?}", check.notes());
+        assert_eq!(diverges(session.feeds.clone(), session.last_load(), &gaps), None, "{name} stays in the session");
+    }
+    assert!(matches!(dropped.last_load_gaps()[0].missing, Missing::Dropped(lines) if lines == head as u64));
+    assert!(matches!(damaged.last_load_gaps()[0].missing, Missing::Damaged(_)));
+
+    // A session whose first lines are missing still gives its pictures,
+    // at the end of both throws.
     let out = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("journal").join("pictures-dropped");
     let _ = std::fs::remove_dir_all(&out);
-    match pictures(&dropped, &[Moment::Frame(187)], &out, false) {
+    match pictures(&dropped, &[Moment::ThrowEnds], &out, false) {
         Ok(pictures) => {
             assert_eq!(pictures.divergence, None);
-            assert_eq!(pictures.written, [(187, out.join("frame-000187.png"))]);
+            assert_eq!(pictures.written.len(), 2, "{pictures:?}");
         }
         Err(PicturesError::NoGpu(error)) => println!("SKIPPED the pictures: no graphics adapter ({error})"),
         Err(error) => panic!("the pictures of the replay: {error}"),

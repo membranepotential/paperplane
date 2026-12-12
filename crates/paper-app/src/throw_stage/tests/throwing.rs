@@ -2,7 +2,7 @@
 //! finger and the keys, and the exact values.
 
 use egui::Key;
-use paper_geom::DVec3;
+use paper_geom::{Angle, DVec3};
 
 use super::{FRAME, Player, off_the_aim};
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
@@ -24,11 +24,17 @@ fn fill(player: &Player) -> f32 {
     player.app.control("charge-fill").expect("the gauge shows while a throw is charged").rect.height()
 }
 
+/// A press on the hall aims there, and the aim follows the pointer while
+/// the button is down. A pointer that only passes over the hall aims
+/// nothing (review R21).
 #[test]
-fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
+fn the_plane_in_the_hand_and_the_arc_follow_the_pressed_pointer() {
     let mut player = Player::desktop();
+    let resting = player.state().aim;
     let high_right = player.in_view(0.85, 0.8);
     player.app.mouse_move(high_right);
+    assert_eq!(player.state().aim, resting, "a pointer over the hall aims nothing");
+    player.press(high_right);
     let aim = player.state().aim;
     assert!(aim.elevation.degrees() > 30.0 && aim.heading.degrees() > 15.0, "{aim:?}");
     let (nose, arc_end) = hand_and_arc(&player);
@@ -44,7 +50,22 @@ fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
     let (nose, arc_end) = hand_and_arc(&player);
     assert!(nose.y < 0.1 && nose.z < -0.1, "{nose}");
     assert!(arc_end.z < -0.2 && arc_end.y < 0.1, "a flat throw's arc ends on the floor: {arc_end}");
+    // Called off, the aim stays where the player left it.
+    player.key_down(Key::Escape);
+    player.key_up(Key::Escape);
+    player.release(low_left);
+    player.app.mouse_move(high_right);
+    assert!(!charging(&player) && player.state().aim == aim, "the aim stays: {:?}", player.state().aim);
+
     assert!(player.app.shows_text(&Unit::Degrees.format(aim.elevation.degrees())), "the panel names the angle");
+    // The arc is the path of a heavy ball thrown so: it reaches the floor,
+    // also from a throw up the hall (request 81).
+    player.state().mode = ThrowMode::Exact;
+    player.state().speed = 10.0;
+    player.state().angles.elevation = Angle::from_degrees(20.0);
+    player.app.advance(FRAME);
+    let (_, arc_end) = hand_and_arc(&player);
+    assert!(arc_end.y < 0.2 && arc_end.x > 8.0, "it ends at the floor, far beyond 4 m: {arc_end}");
 }
 
 #[test]
@@ -94,9 +115,8 @@ fn a_hard_throw_is_released_a_little_off_and_the_card_says_how() {
     let throw = || {
         let mut player = Player::desktop();
         let aim = player.in_view(0.5, 0.5);
-        player.app.mouse_move(aim);
-        let aimed = player.state().aim;
         player.press(aim);
+        let aimed = player.state().aim;
         player.app.advance(1.5);
         player.release(aim);
         (player, aimed)
@@ -191,8 +211,11 @@ fn two_gentle_throws_at_the_same_aim_differ_slightly_and_exact_throws_do_not() {
     player.app.tap_lasting("view", 0.0).expect("the view is there");
     let first = player.flying().flight.thrown();
     player.land();
-    // "Throw again" throws the same aim with the same strength once more.
+    // "Throw again" puts the plane back into the hand, and the same tap
+    // throws the same aim with the same strength once more.
     player.app.click("throw-again").expect("the card offers it");
+    player.settle();
+    player.app.tap_lasting("view", 0.0).expect("the view is there");
     let second = player.flying().flight.thrown();
     assert_eq!(first.speed, second.speed);
     assert_ne!(first.angles, second.angles, "another error each time");
@@ -210,6 +233,7 @@ fn two_gentle_throws_at_the_same_aim_differ_slightly_and_exact_throws_do_not() {
     player.land();
     let first = *player.landed().flown.last();
     player.app.click("throw-again").expect("the card offers it");
+    player.throw_exact();
     assert_eq!(player.flying().flight.thrown(), wanted);
     player.land();
     assert_eq!(*player.landed().flown.last(), first, "the same throw is the same flight");
@@ -363,6 +387,8 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     assert_eq!(player.flying().flight.thrown(), changed, "exactly the fields, without the error of an arm");
     player.land();
     player.app.click("throw-again").expect("the card offers it");
+    assert_eq!(player.state().settings(), changed, "the fields stay as they were");
+    player.throw_exact();
     assert_eq!(player.flying().flight.thrown(), changed, "and again the same");
     player.land();
     player.app.key(Key::Space);
@@ -380,6 +406,8 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     player.press(aim);
     player.release(aim);
     assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. })), "the plane is in the hand");
+    // A moment later: the second click of a double click charges nothing (D92).
+    player.settle();
     player.press(aim);
     player.app.advance(FRAME);
     assert!(charging(&player), "a press on the hall charges the next throw");

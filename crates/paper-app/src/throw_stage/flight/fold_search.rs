@@ -21,7 +21,7 @@ use crate::throw_stage::settings::{Gauge, Paper, ReleaseAngles, Side, ThrowSetti
 
 /// Metres per second between two speeds of the scan: a tenth of the
 /// slider's labelled steps, and the steps of the review's sweep (R13).
-pub(super) const SCAN_STEP: f64 = 0.5;
+pub(crate) const SCAN_STEP: f64 = 0.5;
 
 /// How many [`SCAN_STEP`]s the scan goes up at a time before it has found a
 /// speed that folds the plane up: 1 m/s. That halves the test throws. The
@@ -49,7 +49,14 @@ pub(super) const WATCH: f64 = 2.5;
 /// The browser computes a step about six times slower, but fewer steps
 /// there stretch the scan past what a slow device can wait: with 25, the
 /// three test throws of a plane that holds took 600 frames, over 80 s in
-/// software rendering. A frame that starts a test throw does only that
+/// software rendering. With 100 and the top of the slider at 25 m/s, a
+/// plane that holds there takes up to 153 frames, three test throws of the
+/// full [`WATCH`] (measured natively on 2026-12-11: the Classic dart 153
+/// at 10°, 30° and 45° up with both papers, the Nakamura lock 139 to 153);
+/// at the old top of 35 m/s many of them ended sooner. In software
+/// rendering that is 150 to 153 frames and up to 92 s on a loaded machine,
+/// which the browser tests' wait for rest allows for
+/// (`web-tests/playwright.config.ts`). A frame that starts a test throw does only that
 /// (`Stepper::new`, 1 to 6 ms natively). Like a series, the scan is worked
 /// out in frames, never on a thread: a session then replays to the same
 /// states (D64).
@@ -59,8 +66,9 @@ pub const FOLD_SEARCH_STEPS_PER_FRAME: usize = 100;
 /// each speed of the slider, for each speed is tried at most once.
 const MOST_TEST_THROWS: usize = ERRORS.len() * (1 + SCAN_PLACES);
 
-/// The speeds of the slider the scan can try, [`SCAN_STEP`] apart.
-const SCAN_PLACES: usize = 67;
+/// The speeds of the slider the scan can try, [`SCAN_STEP`] apart: 47
+/// from 2 to 25 m/s.
+pub(crate) const SCAN_PLACES: usize = ((*range::SPEED.end() - *range::SPEED.start()) / SCAN_STEP) as usize + 1;
 
 /// The most frames one test throw takes: the frame that starts it, and its
 /// steps up to [`WATCH`].
@@ -91,7 +99,10 @@ enum Step {
     /// The top of the slider. The load of the release grows with the
     /// square of the speed, and at 35 m/s it is ten times or more the load
     /// of a dive from a slow toss, so a plane that holds there holds at
-    /// every speed (true over R13's sweep of the gallery).
+    /// every speed (true over R13's sweep of the gallery). Since the top is
+    /// 25 m/s ([`FASTEST`](crate::throw_stage::settings::FASTEST)) the load there is half
+    /// that, five times or more; every mark of the gallery stayed where it
+    /// was (checked at 10°, 30° and 45° up with both papers, 2026-12-11).
     Top,
     /// The speed `place` [`SCAN_STEP`]s above the bottom of the slider, in
     /// a scan that goes up `stride` of them at a time.

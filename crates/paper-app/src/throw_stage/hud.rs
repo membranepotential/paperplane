@@ -292,8 +292,10 @@ mod tests {
         let rail = Rect::from_min_size(pos2(10.0, 20.0), Vec2::new(8.0, RAIL_HEIGHT));
         assert_eq!(filled(rail, Charge::EMPTY).height(), 0.0);
         assert_eq!(filled(rail, Charge::FULL), rail);
-        let half = filled(rail, Gauge::default().mark(Strength::Firm));
-        assert!((half.height() - RAIL_HEIGHT / 2.0).abs() < 0.01 && half.bottom() == rail.bottom());
+        let firm = Gauge::default().mark(Strength::Firm);
+        let part = filled(rail, firm);
+        let share = firm.fraction() as f32;
+        assert!((part.height() - RAIL_HEIGHT * share).abs() < 0.01 && part.bottom() == rail.bottom());
     }
 
     #[test]

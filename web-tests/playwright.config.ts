@@ -63,7 +63,14 @@ const chromiumWebGpu = [...chromiumGpu, "--enable-features=Vulkan,VulkanFromANGL
  * a frame of the program in about a second when other work shares the CPU.
  */
 const GPU_TIMEOUT = 90_000;
-const SOFTWARE_TIMEOUT = 240_000;
+// Software rendering: the first visit of the Throw step draws until the
+// scan for the mark "can fold up" is done (D77). Measured on 2026-12-11
+// with the software profile running alone (load average 5 to 21): 150 to
+// 153 frames, 65.8 to 91.9 s, at most 0.61 s a frame. `settle` waits a
+// third of this, 140 s: that wait with half again as margin. The longest
+// test took 4.0 min. Beside the GPU profiles a frame took about 0.93 s and
+// the wait ran out, so `tools/check` runs this profile after them, alone.
+const SOFTWARE_TIMEOUT = 420_000;
 
 export default defineConfig({
   testDir: "tests",
@@ -102,8 +109,9 @@ export default defineConfig({
       // On purpose without the graphics card: Chromium as Playwright starts
       // it draws with SwiftShader on the processor, as a machine without a
       // usable GPU does. The program must still start, warn the player and
-      // work; only the tests tagged @software run here, one at a time. First
-      // in the list, so that its slow tests start first.
+      // work; only the tests tagged @software run here, one at a time.
+      // `tools/check` runs it after the other profiles, not beside them
+      // (see SOFTWARE_TIMEOUT).
       name: "chromium-software",
       timeout: SOFTWARE_TIMEOUT,
       grep: /@software/,

@@ -85,6 +85,7 @@ fn the_result_card_leaves_the_plane_in_sight_and_can_be_hidden_on_a_small_view()
             continue;
         }
         player.app.click("card-hide").expect("just seen");
+        player.settle();
         assert!(!player.app.is_visible("throw-result") && !player.app.is_visible("throw-again"), "{name}: hidden");
         assert!(matches!(player.phase(), Phase::Landed(_)), "{name}: the result is still there");
         // The whole hall is free, and a drag still turns the view.
@@ -92,7 +93,8 @@ fn the_result_card_leaves_the_plane_in_sight_and_can_be_hidden_on_a_small_view()
         player.app.touch_drag(from, to);
         assert!(matches!(player.phase(), Phase::Landed(_)));
         player.app.click("card-show").unwrap_or_else(|error| panic!("{name}: the tool row brings it back: {error:?}"));
-        assert!(player.app.is_visible("throw-again") && !player.app.is_visible("card-show"), "{name}: back");
+        let show = player.app.control("card-show").expect("it keeps its place");
+        assert!(player.app.is_visible("throw-again") && !show.enabled, "{name}: back, and the tool is off");
     }
 }
 
@@ -157,15 +159,18 @@ fn the_hints_fit_the_narrowest_phone() {
         shows(&player, text::HINT_FLYING_TOUCH);
         player.land();
         shows(&player, text::HINT_LANDED_TOUCH);
+        player.settle();
         player.app.click("replay").expect("the card offers it");
         shows(&player, text::HINT_REPLAY_TOUCH);
+        player.settle();
         player.app.click("replay-close").expect("the replay can be closed");
+        player.settle();
         player.app.click("throw-series").expect("the tool row offers it");
         shows(&player, text::HINT_SERIES_TOUCH);
         player.until_done(600.0);
         shows(&player, text::HINT_SERIES_DONE_TOUCH);
         player.state().mode = ThrowMode::Exact;
-        player.app.advance(FRAME);
+        player.settle();
         player.app.click("throw").expect("the tool row offers it");
         player.land();
         player.app.advance(0.5);
@@ -230,6 +235,9 @@ fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_
     assert!(player.session().airframe.is_stiffened(), "the second frame works it out");
     let plane = player.app.core().app().thrown_plane().expect("the Throw step is open").clone();
     assert_eq!(player.state().missing_for(&plane), None, "and the screen keeps it");
+    // The Classic dart holds at the top of the slider: three test throws
+    // of up to 2.5 s each, then the scan ends (D77).
+    player.until_marked(Paper::Stiff);
     player.app.advance(2.0);
     assert!(!player.app.repaint_after().is_zero(), "then the window sleeps");
 
@@ -354,7 +362,8 @@ fn the_mark_the_scan_finds_moves_nothing() {
     player.app.advance(FRAME);
     player.bend_now();
     let release = text::release_error(player.handling().yaw_stability(), Paper::Stiff);
-    let changing = [text::SEEKING_MARK, &release, text::MAY_FOLD];
+    let mark = text::fold_mark_for(player.state().mark_angles().elevation);
+    let changing = [text::SEEKING_MARK, &release, text::MAY_FOLD, &mark];
     player.app.advance(FRAME);
     let during = places(&player, &changing);
     let angles = player.state().mark_angles();
@@ -364,4 +373,207 @@ fn the_mark_the_scan_finds_moves_nothing() {
     assert!(player.session().can_fold_from(angles, Paper::Stiff).is_some(), "the Basic has a mark");
     assert!(player.app.shows_text(text::MAY_FOLD), "the slider names it");
     assert_eq!(during, places(&player, &changing), "nothing moves when the mark comes");
+}
+
+/// Turns the view with a drag over a free place of the hall: at the left,
+/// where no card stands in a wide view, between what stands at the top of
+/// the view and the result's card.
+fn turn_the_view(player: &mut Player, finger: bool) {
+    let view = player.view();
+    let on_view =
+        |name: &str| player.app.control(name).map(|control| control.rect).filter(|rect| view.intersects(*rect));
+    let above = ["software-warning", "card-show", "camera-follow"].into_iter().filter_map(on_view);
+    let top = above.map(|rect| rect.bottom()).fold(view.top(), f32::max);
+    let bottom = on_view("throw-result").map_or(view.bottom(), |card| card.top());
+    assert!(bottom - top > 24.0, "the hall shows between {top} and {bottom}");
+    let from = egui::pos2(view.left() + 0.15 * view.width(), (top + bottom) / 2.0);
+    let to = from + egui::vec2(0.25 * view.width(), -4.0);
+    if finger {
+        player.app.touch_drag(from, to)
+    } else {
+        player.app.drag(from, to)
+    }
+    player.app.advance(0.3);
+}
+
+/// Every tool of the tool row has its place in every phase (D92): the place
+/// that "Throw it 20 times", "Skip to the end" and "Stop" share, "Repeat
+/// the throw", "Show the result" where the card can be taken away, and the
+/// way back to the screen's camera. So no tool moves when another turns on
+/// or the phase changes. The tool at the shared place does change with the
+/// phase: that a press is not taken by the wrong one is the test of
+/// `presses`. "Repeat the throw" is there before the first throw, off
+/// (D90). On a desktop the timeline of a finished flight stands at the
+/// right of the row, the same in the result and in the replay (D90).
+#[test]
+fn the_tools_and_the_timeline_stand_at_the_same_places_in_every_phase() {
+    for (name, mut player) in windows() {
+        player.state().mode = ThrowMode::Exact;
+        player.app.advance(FRAME);
+        let rect = |player: &Player, id: &str| player.app.control(id).map(|control| control.rect);
+        let on = |player: &Player, id: &str| player.app.control(id).is_some_and(|control| control.enabled);
+        let places = |player: &Player| {
+            let first = ["throw-series", "throw-skip", "throw-series-stop"].iter().find_map(|id| rect(player, id));
+            // Each of them starts where the others do; the place keeps the
+            // width of the widest.
+            let first = first.map(|rect| rect.left_top());
+            // The way back is named by the phase; its place starts where it did.
+            let back = rect(player, "camera-follow").map(|rect| rect.left_top());
+            (first, rect(player, "throw-repeat"), rect(player, "card-show"), back)
+        };
+        let before = places(&player);
+        assert!(before.0.is_some() && before.1.is_some() && before.3.is_some(), "{name}: the tools: {before:?}");
+        assert!(!on(&player, "throw-repeat"), "{name}: no throw to repeat yet");
+        assert!(!on(&player, "camera-follow"), "{name}: the view is the screen's");
+
+        player.throw_exact();
+        assert_eq!(places(&player), before, "{name}: in the air");
+        player.land();
+        player.settle();
+        assert_eq!(places(&player), before, "{name}: landed");
+        assert!(on(&player, "throw-repeat"), "{name}: a throw to repeat");
+        // The player turns the view, and takes the card away where it goes.
+        turn_the_view(&mut player, name.contains("phone"));
+        assert_eq!(places(&player), before, "{name}: with the player's own view");
+        assert!(on(&player, "camera-follow"), "{name}: the way back is on");
+        assert_eq!(before.2.is_some(), player.app.is_visible("card-hide"), "{name}: a card that goes has its tool");
+        if player.app.is_visible("card-hide") {
+            assert!(!on(&player, "card-show"), "{name}: off while the card shows");
+            player.app.click("card-hide").expect("just seen");
+            player.settle();
+            assert_eq!(places(&player), before, "{name}: with the card taken away");
+            player.app.click("card-show").expect("the tool is on now");
+            player.settle();
+            assert_eq!(places(&player), before, "{name}: with the card back");
+        }
+        if let Some(timeline) = rect(&player, "replay-time") {
+            assert!(!name.contains("phone"), "{name}: the timeline beside the tools");
+            // Its play button starts the replay (request 83).
+            player.app.click("replay-time-play").expect("the timeline has it");
+            assert!(matches!(player.phase(), Phase::Replay(_)), "{name}: the replay runs");
+            assert_eq!(places(&player), before, "{name}: in the replay");
+            assert_eq!(rect(&player, "replay-time"), Some(timeline), "the replay's timeline is the result's");
+            player.settle();
+            player.app.click("replay-close").expect("the replay card offers it");
+            player.settle();
+        }
+        player.app.click("throw-again").expect("the card offers it");
+        player.settle();
+        assert_eq!(places(&player), before, "{name}: back in the hand");
+        assert!(on(&player, "throw-repeat"), "{name}: the last throw can be repeated from the hand");
+        player.app.click("throw-series").expect("the tool row offers it");
+        player.app.advance(FRAME);
+        assert_eq!(places(&player), before, "{name}: during twenty throws");
+    }
+}
+
+/// Every control with its place, but the marks of the speed slider, which
+/// depend on the paper.
+fn control_places(player: &Player) -> Vec<(String, Rect)> {
+    let controls = player.app.core().controls().iter().filter(|(id, _)| !id.as_str().starts_with("throw-speed-mark-"));
+    controls.map(|(id, control)| (id.as_str().to_owned(), control.rect)).collect()
+}
+
+/// The switch "Paper bends" moves no control, in either way to throw, on
+/// a desktop and in the sheet of a phone (D92, request 87): the line under
+/// it and the lines that read "with stiff paper" with bending paper keep
+/// the place of their longest reading. So does the bending model when it
+/// comes while the player looks at the panel.
+///
+/// The narrow phone is the window that tells for the line of the speeds:
+/// in a sheet 320 points wide the Classic dart's line takes a row more
+/// with bending paper than with stiff paper, so a line without a kept
+/// place moves the angle under it by 16 points. In the other two windows
+/// both readings take the same rows.
+#[test]
+fn the_switch_paper_bends_moves_no_control() {
+    let phone = |width: f32| Headless::new(width, 844.0).scale(2.0).touch(true);
+    let windows = [("desktop", Headless::new(1280.0, 800.0)), ("phone", phone(390.0)), ("narrow phone", phone(320.0))];
+    for (name, app) in windows {
+        let mut player = Player::at_first_sight(app);
+        player.app.core_mut().set_sheet_open(true);
+        // The sheet of the phone opens before the bending model comes.
+        player.app.advance(0.5);
+        for mode in [ThrowMode::Exact, ThrowMode::AimAndHold] {
+            player.state().mode = mode;
+            player.state().paper = Paper::Stiff;
+            player.app.advance(FRAME);
+            player.app.advance(FRAME);
+            let waiting = control_places(&player);
+            player.bend_now();
+            player.app.advance(FRAME);
+            let stiff = control_places(&player);
+            assert_eq!(stiff, waiting, "{name}, {mode:?}: the bending model came");
+            player.app.click("throw-bends").expect("the switch is in the panel");
+            player.app.advance(FRAME);
+            assert_eq!(player.state().paper, Paper::Bending);
+            assert_eq!(control_places(&player), stiff, "{name}, {mode:?}: the switch went on");
+        }
+    }
+}
+
+/// On every phone, upright, on its side and the smallest, every tool is in
+/// sight whole, with the exact values, a result whose card is taken away
+/// and the player's own view: "Throw", the tools of the throw in the tool
+/// row, and the tools of the view, in the row or, where it is too narrow
+/// for them, on the view. None is scrolled out of sight (review R21: on
+/// 320 by 568 "Result" was cut and "Follow" stood outside the window),
+/// none covers another, the card or the warning of a software renderer, and
+/// a tap on "Result" leaves "Follow" where it is.
+///
+/// The sheet is closed. With the sheet open the view is as high as the
+/// card, and tools that stand on the view cover the card's corner: a limit
+/// of D92.
+#[test]
+fn every_tool_of_a_phone_is_in_sight() {
+    for (name, mut player) in windows().into_iter().filter(|(name, _)| name.contains("phone")) {
+        let software = Graphics { api: Api::OpenGl, adapter: "llvmpipe".to_owned(), software: true };
+        player.app.core_mut().set_graphics(software);
+        player.state().mode = ThrowMode::Exact;
+        player.app.advance(FRAME);
+        player.throw_exact();
+        player.land();
+        player.settle();
+        turn_the_view(&mut player, true);
+        let back = player.app.control("camera-follow").expect("it has its place in every phase");
+        assert!(back.enabled, "{name}: the view is the player's own");
+        let hides = player.app.is_visible("card-hide");
+        let short = name != "phone";
+        assert_eq!(hides, short, "{name}: the short card can be taken away");
+        let tools: Vec<&str> = ["throw", "throw-series", "throw-repeat", "card-show", "camera-follow"]
+            .into_iter()
+            .filter(|tool| hides || *tool != "card-show")
+            .collect();
+        let rects = |player: &Player| -> Vec<Rect> {
+            let rect = |tool: &&str| {
+                let control = player.app.control(tool).unwrap_or_else(|| panic!("{name}: {tool} is on the screen"));
+                assert!(!control.is_cut(), "{name}: {tool} shows whole: {:?} of {:?}", control.rect, control.whole);
+                assert!(window(player).contains_rect(control.rect), "{name}: {tool} at {:?}", control.rect);
+                assert!(control.rect.width() >= 44.0 && control.rect.height() >= 44.0, "{name}: {tool} for a finger");
+                control.rect
+            };
+            tools.iter().map(rect).collect()
+        };
+        let with_card = rects(&player);
+        for (index, rect) in with_card.iter().enumerate() {
+            for (other, earlier) in with_card[..index].iter().enumerate() {
+                assert!(!rect.intersects(*earlier), "{name}: {} covers {}", tools[index], tools[other]);
+            }
+            for surface in ["throw-result", "software-warning"] {
+                let surface = player.app.control(surface).unwrap_or_else(|| panic!("{name}: {surface} shows")).rect;
+                assert!(!rect.intersects(surface), "{name}: {} at {rect:?} covers {surface:?}", tools[index]);
+            }
+        }
+        if hides {
+            player.app.tap("card-hide").expect("just seen");
+            player.settle();
+            assert_eq!(rects(&player), with_card, "{name}: the card went and no tool moved");
+            let show = player.app.control("card-show").expect("just seen");
+            assert!(show.enabled, "{name}: the way back to the card is on");
+            player.app.tap("card-show").expect("it is on");
+            player.settle();
+            assert!(player.app.is_visible("throw-result"), "{name}: the card is back");
+            assert_eq!(rects(&player), with_card, "{name}: and no tool moved under the finger");
+        }
+    }
 }

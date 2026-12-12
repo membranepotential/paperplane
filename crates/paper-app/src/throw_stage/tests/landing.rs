@@ -5,7 +5,7 @@ use egui::Key;
 use paper_geom::{Angle, DVec3};
 
 use super::{FRAME, Player};
-use crate::throw_stage::LANDED_GUARD;
+use crate::throw_stage::SWAP_GUARD;
 use crate::throw_stage::phase::{Aiming, Hand, Phase, Trigger};
 use crate::throw_stage::settings::ThrowMode;
 use crate::ui::widgets::Unit;
@@ -108,7 +108,7 @@ fn after_a_landing_a_drag_turns_the_view_and_a_press_brings_the_plane_back_to_th
             let side = |eye: DVec3| (eye - plane).normalize();
             assert!(side(turned.eye).dot(side(before.eye)) < 0.99, "the view turned around the plane");
             assert!(player.sees(plane), "and still shows it");
-            assert!(player.app.is_visible("camera-follow"), "the way back is offered");
+            assert!(player.offers_the_way_back(), "the way back is offered");
             assert!(player.app.is_visible("throw-again"), "the result stays");
 
             // A press that stays where it is, however long: back to the hand.
@@ -123,7 +123,9 @@ fn after_a_landing_a_drag_turns_the_view_and_a_press_brings_the_plane_back_to_th
             player.app.advance(FRAME);
             assert!(in_the_hand(&player), "finger {finger}, {mode:?}: the plane is back in the hand");
             assert_eq!(player.state().throws, throws, "nothing was thrown");
-            assert!(!player.app.is_visible("throw-again") && !player.app.is_visible("camera-follow"));
+            assert!(!player.app.is_visible("throw-again"), "the card went");
+            let back = player.app.control("camera-follow").expect("it has its place in every phase");
+            assert!(!back.enabled, "the view is the screen's again");
         }
     }
 }
@@ -135,18 +137,19 @@ fn a_click_right_after_the_landing_keeps_the_result() {
     let mut player = Player::desktop();
     let flown = player.glide(3.0);
     player.show_landed(flown);
-    if let Phase::Landed(landed) = &mut player.session().phase {
-        landed.shown_for = 0.0;
-    }
+    player.session().changed_for = 0.0;
     player.app.click("view").expect("the view is there");
-    assert!(matches!(player.phase(), Phase::Landed(_)), "the result stays for {LANDED_GUARD} s");
-    player.app.advance(LANDED_GUARD);
+    assert!(matches!(player.phase(), Phase::Landed(_)), "the result stays for {SWAP_GUARD} s");
+    player.app.advance(SWAP_GUARD);
     player.app.click("view").expect("the view is there");
     assert!(in_the_hand(&player));
 }
 
+/// From a result the space key throws, at once with the exact values and
+/// by charging with aim and hold, and "Throw again" puts the plane back
+/// into the hand (D90).
 #[test]
-fn the_space_key_and_throw_again_throw_from_a_result() {
+fn from_a_result_the_space_key_throws_and_throw_again_puts_the_plane_back_into_the_hand() {
     let mut player = Player::desktop();
     player.state().mode = ThrowMode::Exact;
     let flown = player.glide(3.0);
@@ -169,9 +172,12 @@ fn the_space_key_and_throw_again_throw_from_a_result() {
     player.key_up(Key::Space);
     assert!(matches!(player.phase(), Phase::Flying(_)));
     player.land();
+    let throws = player.state().throws;
 
+    player.settle();
     player.app.click("throw-again").expect("the card offers it");
-    assert!(matches!(player.phase(), Phase::Flying(_)));
+    assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. })), "back in the hand");
+    assert_eq!(player.state().throws, throws, "and nothing was thrown");
 }
 
 /// The camera at the end stands on the side the light comes from, near the

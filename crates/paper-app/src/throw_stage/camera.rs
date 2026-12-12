@@ -6,15 +6,15 @@
 //!   landed plane.
 //! - [`OwnView`] is the player's own view: a drag turns it around what the
 //!   screen shows, the wheel and two fingers zoom and move it. "Follow the
-//!   plane" brings the following camera back.
+//!   plane" or "Reset the view" brings the screen's camera back.
 //! - [`framed`] is a still view of something, such as the plane in the hand.
 //!
-//! The screen places its own cameras itself (`CameraRequest::Set`). The
-//! player's view is the shell's orbit camera (`CameraRequest::Orbit`),
-//! started anew each time the player takes the view over
-//! (`CameraRequest::OrbitAnew`): the shell keeps the player's turn until
-//! the step changes, and a view turned during one flight would otherwise
-//! spoil every later picture. So a turn lasts as long as what it looks at.
+//! The screen places every camera itself (`CameraRequest::Set`), the
+//! player's view too: it reads the turns and zooms itself, because the main
+//! button aims while the plane is in the hand and only the right button
+//! turns the view then (request 86). A turn lasts as long as what it looks
+//! at: a view turned during one flight would otherwise spoil every later
+//! picture.
 
 use paper_geom::{Angle, DVec3, Hall};
 use paper_render::Camera;
@@ -70,7 +70,7 @@ const LOOK_RATE: f64 = 18.0;
 /// Before, it hangs back: the plane pulls away from the thrower's place,
 /// as it does for a person who watches it go.
 const CATCH_UP: f64 = 1.0;
-/// The camera keeps this far from the floor, the walls and the ceiling.
+/// The camera keeps this far from the floor, the walls and the roof.
 const CLEARANCE: f64 = 0.3;
 /// The subject stays inside this share of the picture, from its middle to
 /// its edge.
@@ -172,6 +172,14 @@ impl Follow {
     }
 
     /// Moves toward its place for `shot`, for `dt` seconds.
+    ///
+    /// The eye's speed has no limit of its own. One that kept the eye from
+    /// speeding up while the plane slows down on screen (request 78) also
+    /// kept it from catching up whenever it started slower than the plane:
+    /// it moved at 0.4 m/s for the first 0.45 s of a hard throw, and stood
+    /// 9 m from the plane after pause and play in a replay (review R21).
+    /// What the eye does without it is in `docs/rendering/README.md`,
+    /// "Cameras".
     pub fn follow(&mut self, shot: &Shot, stage: &Stage<'_>, dt: f64) {
         self.age += dt.max(0.0);
         let caught_up = (self.age / CATCH_UP).clamp(0.0, 1.0);
@@ -265,11 +273,25 @@ fn upright(eye: DVec3, target: DVec3) -> DVec3 {
     if (eye - target).with_y(0.0).length() < 0.05 { eye - DVec3::X * 0.1 } else { eye }
 }
 
-/// `eye` moved inside the hall, clear of its sides.
+/// `eye` moved inside the hall, clear of its floor, its walls, its roof and
+/// the beams under the roof (review R16: a box up to the ridge let the eye
+/// sit above the roof near the eaves).
+///
+/// Along the side walls and under the roof it keeps [`CLEARANCE`] plus the
+/// depth of an arch, the deepest beam. Under the roof that holds for an
+/// ellipse that is the roof's, scaled about the top of the side walls: it
+/// lies at least `(1 - scale) · min(half width, rise)` inside the roof. An
+/// eye above it comes straight down onto it.
 fn inside(eye: DVec3, hall: &Hall) -> DVec3 {
-    let low = DVec3::new(hall.start, 0.0, -hall.half_width) + DVec3::splat(CLEARANCE);
-    let high = DVec3::new(hall.end, hall.ridge_height(), hall.half_width) - DVec3::splat(CLEARANCE);
-    eye.clamp(low, high.max(low))
+    let margin = CLEARANCE + hall.arch.depth;
+    let side = (hall.half_width - margin).max(0.0);
+    let x = eye.x.clamp(hall.start + CLEARANCE, (hall.end - CLEARANCE).max(hall.start + CLEARANCE));
+    let z = eye.z.clamp(-side, side);
+    let scale = (1.0 - margin / hall.half_width.min(hall.rise)).max(0.0);
+    let across = z / (scale * hall.half_width).max(f64::EPSILON);
+    let under_roof = hall.wall_height + scale * hall.rise * (1.0 - across * across).max(0.0).sqrt();
+    let y = eye.y.clamp(CLEARANCE, under_roof.max(CLEARANCE));
+    DVec3::new(x, y, z)
 }
 
 /// A still view of `subject` from the direction `yaw` and `pitch`, with
@@ -280,10 +302,9 @@ pub fn framed(subject: Bounds, yaw: Angle, pitch: Angle, room: f64, aspect: f64)
 }
 
 /// The player's own view of a subject that may move: the picture they took
-/// over from the screen's camera, as an orbit around the subject. The shell's
-/// orbit camera shows it and the player turns, zooms and moves it there
-/// (`CameraRequest::Orbit`), so a drag turns this view by the same angle as
-/// any other.
+/// over from the screen's camera, as an orbit around the subject, and what
+/// they changed of it since ([`ViewOffset`], the shell's own measure, so a
+/// drag turns this view by the same angle as the other screens' views).
 ///
 /// The view turns about the point the screen's camera looked at, which goes
 /// with the subject. The following camera looks below the plane, so that
@@ -303,19 +324,57 @@ pub struct OwnView {
     taken: Orbit,
     /// From the subject to the point the view looked at.
     aside: DVec3,
+    /// The player's turns, zooms and moves since they took the view over.
+    offset: ViewOffset,
 }
 
 impl OwnView {
     /// The view of `camera`, the picture now on screen in a view `aspect`
     /// times as wide as high, around `subject`.
     pub fn from(camera: &Camera, subject: DVec3, aspect: f64) -> OwnView {
-        OwnView { taken: Orbit::showing(camera, aspect), aside: camera.target - subject }
+        OwnView { taken: Orbit::showing(camera, aspect), aside: camera.target - subject, offset: ViewOffset::default() }
     }
 
-    /// The orbit to ask the shell for while the subject is at `subject`.
-    pub fn orbit(&self, subject: DVec3) -> Orbit {
+    /// The orbit of the view while the subject is at `subject`.
+    fn orbit(&self, subject: DVec3) -> Orbit {
         Orbit { subject: Bounds { centre: subject + self.aside, ..self.taken.subject }, ..self.taken }
     }
+
+    /// The camera of the view while the subject is at `subject`, in a view
+    /// `aspect` times as wide as high.
+    pub fn camera(&self, subject: DVec3, aspect: f64) -> Camera {
+        self.offset.camera(&self.orbit(subject).framing(aspect))
+    }
+
+    /// Turns the view by a drag of `turn` points, zooms it by `zoom` (below
+    /// 1 closer) and by a wheel scroll of `scroll` points, and moves it with
+    /// a drag of two fingers of `pan` points in a view `height` points high.
+    pub fn steer(&mut self, subject: DVec3, aspect: f64, height: f64, steer: Steered) {
+        let framing = self.orbit(subject).framing(aspect);
+        self.offset.turn(&framing, steer.turn);
+        self.offset.scroll(steer.scroll);
+        self.offset.zoom(1.0 / steer.zoom);
+        self.offset.pan(&framing, steer.pan, height);
+    }
+}
+
+/// How far the eye falls behind its place at most when a subject it stands
+/// still beside starts to move at `speed`, in metres: a critically damped
+/// spring that takes up a goal at that speed lags it by `speed / (e · rate)`
+/// at its worst, a fifth of a second later. The tests of the replay's
+/// camera take their bounds from it.
+#[cfg(test)]
+pub(super) fn lag_after_a_start(speed: f64) -> f64 {
+    speed / (std::f64::consts::E * EYE_RATE)
+}
+
+/// What the player does to their own view in one frame ([`OwnView::steer`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Steered {
+    pub turn: [f64; 2],
+    pub scroll: f64,
+    pub zoom: f64,
+    pub pan: [f64; 2],
 }
 
 #[cfg(test)]
@@ -411,8 +470,9 @@ mod tests {
         }
     }
 
-    /// Near every side of the hall, the camera is inside it, and the plane
-    /// stays in the picture.
+    /// Near every side of the hall, the camera is inside it, clear of the
+    /// beams under the roof, also near the eaves, and the plane stays in
+    /// the picture.
     #[test]
     fn the_camera_never_leaves_the_hall() {
         let hall = paper_geom::HALL;
@@ -423,17 +483,22 @@ mod tests {
             DVec3::new(40.0, 3.0, -14.7),
             DVec3::new(40.0, 0.1, 14.7),
             DVec3::new(110.5, 2.0, 0.0),
+            // Up under the roof near the eaves, where the roof is lower
+            // than the ridge.
+            DVec3::new(40.0, 7.4, 13.6),
+            DVec3::new(41.0, 7.0, -13.9),
         ];
+        // How high the roof is above the floor at `z` across the hall.
+        let roof = |z: f64| hall.wall_height + hall.rise * (1.0 - (z / hall.half_width).powi(2)).max(0.0).sqrt();
+        let beam = hall.arch.depth;
         for place in places {
             for velocity in [DVec3::X * 9.0, DVec3::NEG_X * 5.0, DVec3::Z * 6.0, DVec3::NEG_Z * 6.0, DVec3::Y * 8.0] {
                 for shot in [Shot::flight(place, velocity, 1.0, DVec3::X), Shot::rest(place, DVec3::X, (-0.4, 0.3))] {
                     let camera = settled(&shot, &hall, 1.5);
                     let eye = camera.eye;
-                    assert!(
-                        eye.y >= CLEARANCE - 1e-9 && eye.y <= hall.ridge_height() - CLEARANCE + 1e-9,
-                        "{place}: {eye}"
-                    );
-                    assert!(eye.z.abs() <= hall.half_width - CLEARANCE + 1e-9, "{place}: {eye}");
+                    assert!(eye.y >= CLEARANCE - 1e-9, "{place}: {eye}");
+                    assert!(eye.y <= roof(eye.z) - beam - CLEARANCE + 1e-9, "under the roof and its beams: {eye}");
+                    assert!(eye.z.abs() <= hall.half_width - beam - CLEARANCE + 1e-9, "{place}: {eye}");
                     assert!(eye.x >= hall.start + CLEARANCE - 1e-9, "{place}: {eye}");
                     assert!(eye.x <= hall.end - CLEARANCE + 1e-9, "{place}: {eye}");
                     assert!(in_picture(&camera, place, 1.5), "the plane at {place} is seen from {eye}");
@@ -509,6 +574,48 @@ mod tests {
         assert!(camera.eye.y > touch.y + 0.4, "seen from above: {}", camera.eye);
     }
 
+    /// A camera that stands still at its place beside a plane, and then
+    /// follows it while it slows down, falls behind and is back at its
+    /// follow distance once the catch-up is over and the spring has
+    /// settled (review R21: a limit on the eye's speed kept it 36 m behind
+    /// after 4 s). The bounds are the spring's:
+    ///
+    /// - without its lead the spring lags a goal at speed `v` by
+    ///   `2 v / EYE_RATE`, so the eye is never further behind than that;
+    /// - the lead is there in full after [`CATCH_UP`], and `4 / EYE_RATE`
+    ///   seconds later a critically damped spring has less than a tenth of
+    ///   its gap left (`5 e⁻⁴`).
+    ///
+    /// The bounds do not depend on how fast the plane slows down.
+    #[test]
+    fn a_camera_at_rest_beside_a_plane_that_slows_down_catches_up_with_it() {
+        let hall = paper_geom::HALL;
+        let stage = stage(&hall, 1.6);
+        let dt = 1.0 / 60.0;
+        let speed = 10.0;
+        let lag = 2.0 * speed / EYE_RATE;
+        let settled_after = CATCH_UP + 4.0 / EYE_RATE;
+        for slows_by in [0.05, 0.5, 2.0] {
+            let (mut at, mut velocity) = (DVec3::new(20.0, 1.8, 0.0), DVec3::X * speed);
+            // A replay that stands still shows the plane from this place.
+            let beside = settled(&Shot::flight(at, velocity, 0.0, DVec3::X), &hall, 1.6);
+            let follows_from = beside.eye.distance(at);
+            let mut follow = Follow::from(&beside);
+            for frame in 1..=240 {
+                velocity -= DVec3::X * (slows_by * dt);
+                at += velocity * dt;
+                follow.follow(&Shot::flight(at, velocity, 1.0, DVec3::X), &stage, dt);
+                let away = follow.camera(at, &stage).eye.distance(at);
+                let seconds = f64::from(frame) * dt;
+                assert!(away < follows_from + lag, "{slows_by} m/s²: {away} m behind after {seconds} s");
+                if seconds >= settled_after {
+                    let off = (away - follows_from).abs();
+                    assert!(off < 0.1 * lag, "{slows_by} m/s²: {away} m, not {follows_from} m, after {seconds} s");
+                }
+            }
+        }
+    }
+
     #[test]
     fn many_short_frames_move_the_camera_as_far_as_one_long_one() {
         let hall = paper_geom::HALL;
@@ -537,7 +644,7 @@ mod tests {
         let aspect = 1.4;
         let on_screen = settled(&Shot::flight(plane, DVec3::X * 6.0, 1.0, DVec3::X), &hall, aspect);
         let own = OwnView::from(&on_screen, plane, aspect);
-        let shown = |subject: DVec3| ViewOffset::default().camera(&own.orbit(subject).framing(aspect));
+        let shown = |subject: DVec3| own.camera(subject, aspect);
         let taken = shown(plane);
         assert!(taken.eye.distance(on_screen.eye) < 1e-9 && taken.target.distance(on_screen.target) < 1e-9);
 

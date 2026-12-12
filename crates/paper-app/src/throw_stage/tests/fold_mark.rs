@@ -14,8 +14,11 @@ use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::App;
 use crate::throw_stage::flight::{Airframe, Flight, Flown, READY_AFTER};
+use crate::throw_stage::flight::{SCAN_PLACES, SCAN_STEP};
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
-use crate::throw_stage::settings::{Aim, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, released, scattered};
+use crate::throw_stage::settings::{
+    Aim, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, range, released, scattered,
+};
 use crate::throw_stage::{SERIES_THROWS, panels, text};
 
 /// The airframe of a plane of the gallery with its bending model, if it
@@ -80,13 +83,19 @@ fn the_stiff_basic_at_13_m_s_folds_up_no_slower_than_its_mark() {
 /// R13: the bending Basic tossed at 5 m/s, 45° up, folded up after 1.51 s
 /// while its card said "Thrown too hard for this plane" and "Thrown faster
 /// than 14.1 m/s, it can fold up". Its card now says when and how fast it
-/// folded up, and cites a mark no faster than the toss.
+/// folded up, and cites a mark no faster than the throw.
+///
+/// Since the air pushes a turning plate sideways (D103) and its loads on
+/// the bending shapes are renewed every step (D104), that toss stalls and
+/// recovers: 45° up the bending Basic holds up to 16.5 m/s, and the
+/// slowest throw that folds it, 17 m/s, folds it 0.28 s after the release,
+/// in the air. The test throws that one.
 #[test]
 fn the_bending_basic_tossed_45_degrees_up_says_what_happened() {
     let core = Core::new(App::with_plane(Plane::new(Origin::Preset(Preset::TheBasic))));
     let mut player = Player::at(Headless::with_core(core, 1280.0, 800.0));
     player.state().mode = ThrowMode::Exact;
-    player.state().speed = 5.0;
+    player.state().speed = 17.0;
     player.state().angles.elevation = Angle::from_degrees(45.0);
     player.app.advance(FRAME);
     player.app.click("throw-bends").expect("the switch is there");
@@ -94,13 +103,13 @@ fn the_bending_basic_tossed_45_degrees_up_says_what_happened() {
     player.until_marked(Paper::Bending);
     let angles = player.state().angles;
     let mark = player.session().can_fold_from(angles, Paper::Bending).expect("the scan found a mark");
-    assert!(mark <= 5.0, "a toss can fold it up 45° up: {mark} m/s");
+    assert!(mark <= 17.0, "17 m/s can fold it up 45° up: {mark} m/s");
     player.throw_exact();
     player.land();
     let flown = player.landed().flown.clone();
     assert!(matches!(flown.report().class, FlightClass::FoldedUp { .. }), "{:?}", flown.report().class);
     let Some(Ending::FoldedUp(fold)) = flown.ending() else { panic!("it folded up") };
-    assert!((1.3..1.7).contains(&fold.time), "late in the flight: {} s", fold.time);
+    assert!((0.25..0.32).contains(&fold.time), "in the air, after the release: {} s", fold.time);
     let told = panels::told(&flown);
     assert_eq!(told, text::folded_up(false, fold.time, flown.state_at(fold.time).velocity.length()));
     assert!(player.tells(&told), "the card says it: {told}");
@@ -124,7 +133,8 @@ fn the_bending_basic_tossed_45_degrees_up_says_what_happened() {
 #[test]
 #[ignore = "sweeps the gallery for minutes; run by hand"]
 fn the_mark_holds_over_the_sweep() {
-    let speeds: Vec<f64> = (0..=66).map(|step| 2.0 + 0.5 * f64::from(step)).collect();
+    // Every speed of the slider the scan can try, up to its top.
+    let speeds: Vec<f64> = (0..SCAN_PLACES).map(|place| range::SPEED.start() + SCAN_STEP * place as f64).collect();
     let mut failures = Vec::new();
     for preset in Preset::ALL {
         for paper in [Paper::Stiff, Paper::Bending] {
