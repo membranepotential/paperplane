@@ -10,10 +10,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use paper_fold::{
-    FoldError, FoldFailure, FoldProgram, Panel, PaperError, ParseError, PlaneGeometry, ProgramError, ShapeError,
-    Unaligned, fold, parse_program, shape,
+    FoldError, FoldFailure, FoldProgram, Packet, Panel, PaperError, PaperPoint, ParseError, PlaneGeometry,
+    ProgramError, ShapeError, Unaligned, fold, parse_program, shape,
 };
-use paper_geom::DVec3;
+use paper_geom::{DVec2, DVec3};
 use serde::Deserialize;
 
 /// Relative to the crate root.
@@ -320,15 +320,29 @@ fn check(path: &Path, expect: &Expectation) -> Result<(), String> {
     }
 }
 
+/// Toda's Zero Fighter (`docs/folding/zero-fighter.md`).
+fn zero_fighter() -> FoldProgram {
+    let text = std::fs::read_to_string(crate_root().join("tests/corpus/zero_fighter.ron")).expect("readable");
+    parse_program(&text).expect("a fold program")
+}
+
+/// The Zero Fighter folded through its first `steps` steps.
+fn zero_fighter_after(steps: usize) -> Packet {
+    let mut program = zero_fighter();
+    program.truncate_steps(steps);
+    fold(&program).expect("folds")
+}
+
 /// Toda's Zero Fighter, folded to its last step, has the shape that the
-/// book's pictures of steps 9 to 12 show (Toda and Dewar, "The Zero
-/// Fighter"; the steps are in `docs/folding/zero-fighter.md`). Lengths in
-/// millimetres in the plane frame: `x` to the nose, `y` up, `z` to the
+/// book's pictures and words of steps 9 to 12 show (Toda and Dewar, "The
+/// Zero Fighter"; the readings are in `docs/research/15-books.md`). The
+/// pictures give no numbers: each length below is measured in a picture or
+/// counted in brackets there, with the tolerance of that reading. Lengths
+/// in millimetres in the plane frame: `x` to the nose, `y` up, `z` to the
 /// right wing.
 #[test]
 fn the_zero_fighter_has_the_shape_of_the_books_pictures() {
-    let text = std::fs::read_to_string(crate_root().join("tests/corpus/zero_fighter.ron")).expect("readable");
-    let program = parse_program(&text).expect("a fold program");
+    let program = zero_fighter();
     let plane = shape(&fold(&program).expect("folds"), &program.shape).expect("shapes");
     let mm = |corner: &DVec3| *corner * 1000.0;
     let upright = |panel: &Panel| panel.normal().z.abs() > 0.99;
@@ -350,14 +364,17 @@ fn the_zero_fighter_has_the_shape_of_the_books_pictures() {
     let tail = all.iter().map(|corner| corner.x).fold(f64::MAX, f64::min);
     let nose = all.iter().map(|corner| corner.x).fold(f64::MIN, f64::max);
 
-    // The nose lies on line 7, 93.75 mm above the bottom edge of the sheet:
-    // the plane is 210 - 93.75 mm long.
-    assert!((nose - tail - 116.25).abs() < 0.01, "the plane is {} mm long", nose - tail);
-    // The keel hangs 6 mm below the wings: line 10 runs along the edge of
-    // the nose lock, half the width of the squashed diamond (step 10).
+    // The nose lies on line 7. Picture 8 sets line 7 above the nose at half
+    // the folded tip, 11.8 mm, by brackets read to about 1 mm: the plane is
+    // 210 - 81.75 - 11.8 mm long.
+    let length = nose - tail;
+    assert!((length - 116.45).abs() < 1.0, "the plane is {length} mm long");
+    // The keel hangs below the wings as deep as picture 10 draws it on A5:
+    // 6.5 to 6.9 mm, with 1 mm more either way for the drawn lines, which
+    // are about 0.6 mm wide.
     let depth = -lowest(&keel);
     assert!(
-        (depth - 6.0).abs() < 0.01 && highest(&keel) < 0.01,
+        (5.5..=7.9).contains(&depth) && highest(&keel) < 0.01,
         "the keel reaches {} to {} mm",
         -depth,
         highest(&keel)
@@ -367,16 +384,20 @@ fn the_zero_fighter_has_the_shape_of_the_books_pictures() {
     let front: Vec<DVec3> = keel.iter().copied().filter(|corner| corner.x > nose - 0.01).collect();
     assert!(lowest(&front) < -depth + 0.01 && highest(&front) > -0.01, "the front of the keel: {front:?}");
     // The rudder (step 11) is reversed into the keel: the keel ends at the
-    // tail on a slant from the wing root to its lower edge, which begins
-    // 12 mm ahead of the tail. No paper of the keel lies behind the slant.
+    // tail on a slant from the wing root to its lower edge. Picture 11 puts
+    // the end of the slant two of the keel's depths ahead of the tail, by
+    // brackets read to about 2 mm: 13 to 13.8 mm with picture 10's depth.
+    // Picture 13 draws the slant at 1 to 2; no paper of the keel lies
+    // behind it.
     let bottom = keel.iter().filter(|corner| corner.y < -depth + 0.01).map(|corner| corner.x - tail);
     let start = bottom.fold(f64::MAX, f64::min);
-    assert!((start - 12.0).abs() < 0.01, "the lower edge of the keel begins {start} mm ahead of the tail");
+    assert!((11.0..=15.8).contains(&start), "the lower edge of the keel begins {start} mm ahead of the tail");
     assert!(
         keel.iter().all(|corner| corner.y >= -(corner.x - tail) / 2.0 - 0.01),
         "paper of the keel behind the rudder"
     );
-    // The fins (step 12) stand up at both wing tips, as wide as the keel.
+    // The fins (step 12) stand up at both wing tips, "the same width as the
+    // fuselage" (the book's words): as wide as the keel.
     for side in [-1.0, 1.0] {
         let fin: Vec<DVec3> = fins.iter().copied().filter(|corner| corner.z * side > 0.0).collect();
         assert!(!fin.is_empty(), "no fin on the side {side}");
@@ -396,6 +417,46 @@ fn the_zero_fighter_has_the_shape_of_the_books_pictures() {
         .map(|panel| mm(&panel.centroid()))
         .collect();
     assert!(tilted.is_empty(), "paper that is neither keel nor fin and not level, at {tilted:?}");
+}
+
+/// Step 9.2 folds the free flap of the diamond "over to the right on line
+/// 8": in the packet, with the nose at the bottom and the keel on the right
+/// (at x = 74 mm), the paper that the step moves lies left of line 8 (at
+/// x = 68 mm) before it and between line 8 and the keel after it.
+#[test]
+fn the_zero_fighter_folds_the_flap_of_step_9_2_towards_the_keel() {
+    let (before, after) = (zero_fighter_after(20), zero_fighter_after(21));
+    let moved: Vec<(DVec2, DVec2)> = after
+        .facets()
+        .iter()
+        .filter_map(|facet| {
+            let was = before.locate(PaperPoint(facet.outline.centroid()))?;
+            let is = facet.packet_outline().centroid();
+            (was.distance(is) > 1e-6).then_some((was * 1000.0, is * 1000.0))
+        })
+        .collect();
+    assert!(!moved.is_empty(), "step 9.2 moves no paper");
+    assert!(
+        moved.iter().all(|(was, is)| was.x < 68.0 && (68.0..74.0).contains(&is.x)),
+        "the moved paper, from and to (mm): {moved:?}"
+    );
+}
+
+/// Picture 9.4: after step 9.3 the lock is the triangle above line 7 and,
+/// beside it, a square of 6 × 6 mm between line 8 and the keel, whose top
+/// edge runs at the height of the diamond's top corner (6 mm above line 7)
+/// out to the keel. In the packet, with the nose at the bottom: an edge of
+/// paper along y = 99.75 mm from x = 68 to 74 mm.
+#[test]
+#[ignore = "step 9.2 is an approximation: it makes no square beside the lock (docs/folding/zero-fighter.md)"]
+fn the_zero_fighter_lock_has_the_outline_of_picture_9_4() {
+    let packet = zero_fighter_after(22);
+    let on_top_edge = |(a, b): (DVec2, DVec2)| {
+        let (a, b) = (a * 1000.0, b * 1000.0);
+        (a.y - 99.75).abs() < 0.01 && (b.y - 99.75).abs() < 0.01 && a.x.min(b.x) < 68.5 && a.x.max(b.x) > 73.5
+    };
+    let square = packet.facets().iter().any(|facet| facet.packet_outline().edges().any(on_top_edge));
+    assert!(square, "no edge of paper along the top of the square beside the lock");
 }
 
 fn check_plane(

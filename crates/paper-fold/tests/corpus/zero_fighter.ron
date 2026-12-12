@@ -16,17 +16,24 @@
 //   reading is good to about ±1 mm.
 // - Line 11 meets the keel 12 mm below the tail, twice the depth of the
 //   keel, as the brackets of picture 11 show (good to about ±2 mm).
-// Everything after line 7 follows from it. Line 8 runs through the middle
-// of the nose edge below line 7 (the tick in picture 8), parallel to the
-// keel; after the squash it is the diagonal of the diamond. Line 10, the
+// Line 8 is read from picture 8 too: it draws both ends of line 8 at 45°,
+// a tick on the nose edge below line 7 (at its middle) and a tick on the
+// keel just below line 7. We take the line through the first tick
+// parallel to the keel, the diagonal of the diamond after the squash,
+// because pictures 9.2 and 10 put the fold there; the 6 mm keel holds
+// either way. Line 10, the
 // wing fold, is line 8 over the whole plane: picture 10 draws it along the
 // edge of the nose lock. So the keel is 6 mm deep, half of the diamond; in
 // the picture it measures 6.5 to 6.9 mm on A5. The fins of line 12 are
 // 6 mm wide, "the same width as the fuselage" (the book's words).
 // Step 9.2 ("lift open the pockets while you fold the free flap over to the
-// right on line 8") is our reading: a tuck of the diamond's top flap along
-// line 8. It is the one move along line 8 after which the wings fold on
-// line 10; without it the lock holds paper of both halves across line 10.
+// right on line 8") is an approximation: a valley fold of the diamond's top
+// flap alone along line 8. It is the one move along line 8 after which the
+// wings fold on line 10. The book's pictures 9.3 and 9.4 show more: beside
+// the triangle of the lock, a square of 6 × 6 mm between line 8 and the
+// keel, whose top edge runs at the height of the diamond's top corner out
+// to the keel. The program has no paper edge there. What it may change:
+// the layers at the nose, and so the weight forward of the wings.
 //
 // Guide creases: the book pinches the middle of the sheet and the halving
 // marks of step 2 with short creases; here they are whole guide creases
@@ -179,10 +186,11 @@
             flaps: Only([0, 1, 2]),
         ),
         // 20 (step 9.2): Fold the free flap of the diamond over to the
-        // right on line 8 and into the pockets: a tuck along the diagonal of
-        // the diamond that runs parallel to the keel, from its bottom corner
-        // to its top corner.
-        Tuck(
+        // right on line 8: a valley fold of the top flap alone along the
+        // diagonal of the diamond that runs parallel to the keel. Nothing
+        // lies on that flap, so a tuck would be the same fold (D43). An
+        // approximation: see the head comment.
+        Fold(
             line: Through(((0.08, 0.08775)), ((0.068, 0.08775))),
             direction: Valley,
             flaps: Only([0]),
