@@ -70,7 +70,9 @@ Every number lies inside the expectation; nothing contradicts it. The model call
 
 ## Fold it by hand on the fold screen
 
-Not yet checked: no test drives these clicks yet (2026-12-12). Each line is made by the tool named, but the order of the clicks and the moments to press "Other side" are written from the program, not tried on the screen.
+The test `the_zero_fighter_folds_by_its_list_of_clicks` (`crates/paper-app/src/fold_stage/tests/zero_fighter.rs`) does items 3 to 18 through the screen and gets the preset's paper after each (2026-12-12). **The screen refuses item 19**, the tuck of step 9.2: the list of moves offers a tuck only for the flaps that a plain fold on the line can move, and a plain valley fold there moves all flaps or none, so "Flaps" stays off, and a tuck of all flaps has nothing above it. The engine folds the step; the screen cannot yet. Items 20 to 27 are written from the program and not tried on the screen.
+
+A measured point: press on an edge where no mark is. The card shows the distance from the mark where the yellow line starts, and the measure counts from the nearest mark on that edge, not from the corner of the paper. The numbers below are for the marks the screen shows at that moment.
 
 With a mouse and a keyboard. The keys: 1 "Point to point", 2 "Edge to edge", 3 "Two points", 4 "Align"; V valley, M mountain, C crease; T opens "Other folds"; Enter folds the line that waits. "Other side" makes the other part of the paper move. After each step, compare the view with the step's picture in the book. The plane is mirror-symmetric, but every line is folded on its own: the pairs of the program are two steps each.
 
@@ -90,9 +92,9 @@ With a mouse and a keyboard. The keys: 1 "Point to point", 2 "Edge to edge", 3 "
 14. Line 6: click the two points where the edges of the loose tip at the top meet the folded edges of the corner flaps of lines 5. Press "Flaps" and choose the tip alone, then press Enter: the tip folds down.
 15. Step 7, fold in half away from you: press M, click the top end of the centre crease and the nose point at the bottom. If the left half moves, press "Other side": the right half goes behind. Press Enter.
 16. Line 7: press C. Press on the keel (the right edge) near the nose where no mark is; the card shows a distance: type 12 (mm from the nose). Press on the slanted nose edge where no mark is and type 16.971 (12 mm × √2: the edge runs at 45°). Press Enter.
-17. Line 8: press 4. Click the middle of the nose edge between the nose and line 7, then click the crease of line 7. Press Enter.
-18. Step 9.1, the squash: press 3 and V, click the two ends of line 7. Press T and choose "Squash". Yellow dots mark three places where the nose can open; choose the dot on the keel and press Enter. The nose is now a small diamond on line 7; the list shows two steps.
-19. Step 9.2: click the bottom corner and the top corner of the diamond. If the keel side moves, press "Other side". Press T and choose "Tuck". Press "Flaps" and choose the top flap alone. Press Enter.
+17. Line 8: press 3 (C is still on). Press on the nose edge halfway between the nose and line 7, between the two marks there, and type 8.485 (6 mm × √2, from the nose). Press on the tail edge (the top edge) about 10 mm from the keel and type 6. Press Enter. The middle of a folded edge is no mark, so "Align" cannot take it.
+18. Step 9.1, the squash: press V. Click the end of line 7 on the keel. Press on the nose edge about 3 mm below the mark that lies 7.75 mm above line 7, and type 10.96 (7.75 mm × √2): the card counts from that mark, and the point lands on the end of line 7, which is no mark. Press T and choose "Squash". If yellow dots mark several places where the nose can open, choose the dot on the keel. Press Enter. The nose is now a small diamond on line 7; the list shows two steps.
+19. Step 9.2: click the bottom corner and the top corner of the diamond. If the keel side moves, press "Other side". Press "Flaps" and choose the top flap alone, then press T and choose "Tuck". Press Enter. **Refused today:** "Flaps" stays off and "Tuck" says "No layers lie above this flap here." To go on, open the preset with "Open this plane" and walk its steps instead.
 20. Step 9.3: press M, click the left and the right corner of the diamond (the two ends of line 7). The half below moves; press Enter.
 21. Line 10: press 4 and C. Click the top corner of the lock, then the crease of line 7 along the top of the lock. Press Enter.
 22. Line 11: press 3. Click the end of line 10 on the tail edge (the top edge). Press on the keel near the tail where no mark is and type 12 (mm from the tail corner). Press Enter.

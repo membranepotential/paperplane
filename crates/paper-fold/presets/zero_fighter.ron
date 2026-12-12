@@ -158,12 +158,11 @@
         // from the nose (the edge runs at 45°).
         Crease(Through(((0.074, 0.09375)), ((0.062, 0.09375)))),
         // 17 (line 8): Crease through the middle of the nose edge below
-        // line 7, at a right angle to line 7: parallel to the keel, 6 mm
-        // from it (Align: the middle on the fold, line 7 onto itself).
-        Crease(Aligned(
-            pair: (OnFold(((0.068, 0.08775))), LineOntoItself((((0.062, 0.09375)), ((0.074, 0.09375))))),
-            lands: ((0.074, 0.09375)),
-        )),
+        // line 7, parallel to the keel, 6 mm from it: through the point of
+        // the nose edge 6 mm × √2 = 8.485 mm from the nose and the point of
+        // the tail edge 6 mm from the keel. The middle of a folded edge is no
+        // landmark, so "Align" cannot take it; two measured points can.
+        Crease(Through(((0.068, 0.08775)), ((0.068, 0.21)))),
         // 18, 19 (book step 9.1): Squash the nose on line 7 with the keel
         // as its spine: the nose opens into a diamond of 12 mm on line 7.
         // The fold screen makes both steps from the hinge, line 7: an

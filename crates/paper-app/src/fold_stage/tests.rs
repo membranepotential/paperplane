@@ -36,6 +36,7 @@ mod shaping;
 mod snapshots;
 mod squash;
 mod third_review;
+mod zero_fighter;
 
 /// Events for the next frame of the runner. The runner has no action for a
 /// button or a finger that stays down over several frames, which is how a
