@@ -97,6 +97,17 @@ impl Lay {
         let (u, v) = (at.perp_dot(self.second) / cross, self.first.perp_dot(at) / cross);
         self.at + self.along * u + self.across * v
     }
+
+    /// The point of the paper at a place of the panel's plane: the way back
+    /// of [`Lay::place`]. A place beside the plane is taken to its foot on it.
+    pub fn paper_of(&self, place: DVec3) -> DVec2 {
+        let at = place - self.at;
+        let (aa, ac, cc) = (self.along.dot(self.along), self.along.dot(self.across), self.across.dot(self.across));
+        let (a, c) = (at.dot(self.along), at.dot(self.across));
+        let det = aa * cc - ac * ac;
+        let (u, v) = ((a * cc - c * ac) / det, (c * aa - a * ac) / det);
+        self.origin + self.first * u + self.second * v
+    }
 }
 
 /// The part of a panel on one side of the mirror line, in the packet frame.

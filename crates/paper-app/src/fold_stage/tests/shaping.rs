@@ -1,16 +1,20 @@
 //! The Shape step: the sliders of the folds that open, the bends, and what
 //! the engine refuses.
 
+use std::sync::Arc;
+
 use paper_fold::{FoldProgram, Preset, build};
 use paper_geom::DVec2;
 
-use super::Player;
 use super::folding::{H, HALF, W, fold_the_dart};
+use super::{Device, Player};
+use crate::fold_stage::folding::MIRROR_PEN;
 use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::shaping::{angle_of, signed_angle};
 use crate::fold_stage::steps::Role;
-use crate::fold_stage::{Action, ShapeControl, orient};
+use crate::fold_stage::{Action, Bending, ShapeControl, orient, text};
 use crate::plane::Origin;
+use crate::ui::theme;
 
 fn dart() -> Player {
     let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
@@ -117,7 +121,7 @@ fn a_bend_is_drawn_turned_and_removed_as_a_pair() {
     assert!(player.app.control("bend-0").is_none());
 
     player.push("bend-add");
-    assert!(matches!(player.action(), Action::Bending(Gesture::Idle)));
+    assert!(matches!(player.action(), Action::Bending(Bending { gesture: Gesture::Idle, beside: false })));
     player.app.advance(0.5);
     player.click_at(player.at(0.04, 0.0));
     player.click_at(player.at(0.0, 0.015));
@@ -157,6 +161,71 @@ fn a_bend_without_mirror_bends_one_side() {
     player.push("bend-commit");
     assert_eq!(player.program().shape.bends.len(), 1);
     assert!(player.app.shows_text("Not symmetric: bend 1 has no partner"), "{:?}", player.app.texts());
+}
+
+/// D114: "Bend a corner" leaves the plane in its shape and the view where
+/// it is. The two points of the line are marked on the plane, a click or
+/// tap beside it says so, and the preview shows the bend made on the plane.
+/// With a mouse and with a finger.
+#[test]
+fn a_bend_line_is_marked_on_the_plane_in_its_shape() {
+    for mut player in
+        [Player::desktop(Origin::Preset(Preset::ClassicDart)), Player::phone(Origin::Preset(Preset::ClassicDart))]
+    {
+        let finger = player.device == Device::Finger;
+        player.push("step-shape");
+        player.show_shape_controls();
+        player.push("bend-remove-0");
+        player.close_the_sheet();
+        player.app.advance(0.5);
+        let camera = |player: &Player| player.app.scene().expect("a frame ran").camera;
+        let shown = |player: &Player| {
+            let paper = player.app.scene().and_then(|scene| scene.paper.clone());
+            paper.expect("the view shows paper").geometry
+        };
+        let shaped = Arc::clone(player.plane().flight_ready().expect("the dart shapes").geometry());
+        let before = camera(&player);
+
+        player.push("bend-add");
+        player.app.advance(0.5);
+        assert_eq!(camera(&player), before, "{finger}: nothing in the view moves (D92)");
+        assert_eq!(*shown(&player), *shaped, "{finger}: the plane keeps its shape");
+        player.click_at(player.view().left_bottom() + egui::vec2(10.0, -10.0));
+        let beside = text::bend_beside(finger);
+        assert!(player.hint_line().contains(&beside), "{finger}: {:?}", player.hint_line());
+
+        player.click_at(player.at(0.04, 0.0));
+        player.click_at(player.at(0.0, 0.015));
+        let waits = "The corner bends on both wings. Not bent yet.";
+        assert!(player.hint_line().iter().any(|line| line == waits), "{finger}: {:?}", player.hint_line());
+        assert!(shown(&player).panels().len() > shaped.panels().len(), "{finger}: the preview shows the bend made");
+        assert_eq!(camera(&player), before, "{finger}");
+        player.push("bend-commit");
+        assert_eq!(player.program().shape.bends.len(), 2, "{finger}");
+    }
+}
+
+/// Row 26: while a bend line is laid with "Mirror" on, the mirror line
+/// shows on the plane, drawn as in the Fold step; with "Mirror" off it does
+/// not.
+#[test]
+fn the_mirror_line_shows_on_the_plane_while_a_bend_line_is_laid() {
+    let mut player = dart();
+    let pencil = theme::scene_colour(MIRROR_PEN.colour());
+    let mirror_line = |player: &Player| {
+        let lines = &player.app.scene().expect("a frame ran").lines;
+        lines.iter().filter(|line| line.colour == pencil).map(|line| line.from.distance(line.to)).sum::<f64>()
+    };
+    assert_eq!(mirror_line(&player), 0.0, "at rest the plane shows no mirror line");
+    player.push("bend-add");
+    player.app.advance(0.5);
+    assert!(player.state().mirror);
+    // The long centre line of the A4 sheet is 297 mm long; dashes leave gaps.
+    let shown = mirror_line(&player);
+    assert!(shown > 0.1 && shown < 0.3, "{shown} m of the mirror line");
+    player.push("fold-mirror");
+    assert!(!player.state().mirror);
+    assert_eq!(mirror_line(&player), 0.0, "with Mirror off it goes");
 }
 
 /// What is wrong with the way a hand-folded dart stands in its frame, if

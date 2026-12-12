@@ -380,14 +380,15 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 
 **Inputs.** The same `fold_stage::show` with `FoldView::Shaped`; leaving the Shape step ends any `Action` that belongs to the Fold step (`Action::in_view`).
 
-**States.** At rest the action is `Line(Gesture::Idle)` and the step shows the shaped plane with a slider per fold that can open and per bend. "Bend a corner" makes it `Action::Bending(Gesture<FlapPick>)`: the player draws the bend's line on the packet laid flat, with the same `Gesture` as a fold line; Enter makes the bend, Escape ends it. A slider moved past what the engine accepts keeps its last value that works; `FoldState::refused` holds a `ShapeRefusal` with the control (`ShapeControl::Hinge` or `Bend`) and the reason, which the control shows.
+**States.** At rest the action is `Line(Gesture::Idle)` and the step shows the shaped plane with a slider per fold that can open and per bend. "Bend a corner" makes it `Action::Bending(Bending)`: the player marks the bend's line on the shaped plane as it stands in the view, with the same `Gesture` as a fold line, and `Bending::beside` says that the last click or tap met no paper ([D114](../../docs/interface/README.md#d114-a-bend-line-is-marked-on-the-shaped-plane)); Enter makes the bend, Escape ends it. The line is stored on the finished packet, as before. A slider moved past what the engine accepts keeps its last value that works; `FoldState::refused` holds a `ShapeRefusal` with the control (`ShapeControl::Hinge` or `Bend`) and the reason, which the control shows.
 
 **One frame.** `shaping::show` reads Escape and Enter, refreshes `Sight` for the packet seen from above, and draws either the shaped plane with its sliders (`shaped`) or the bend in progress (`bending`). The returned `Command` goes through `FoldState::apply`. A refusal new in this frame is noted once for the journal. The balance is worked out when the pointer is up, not while a slider moves.
 
 | File | What it holds |
 |---|---|
 | `fold_stage/shaping.rs` | The Shape step's frame, the sliders, the bend in progress. |
-| `fold_stage/orient.rs` | Where the nose of a shaped plane is and which way is up (D27). |
+| `fold_stage/aim.rs` | Where the pointer falls on the shaped plane, and where a place of the finished packet shows on it, seen by the viewer (D114). |
+| `fold_stage/orient.rs` | Where the nose of a shaped plane is and which way is up (D27), and where a point of the sheet lies on a panel (`Lay`). |
 | `fold_stage/settle.rs` | What of the shape an edit of the steps keeps. |
 | `fold_stage/panels.rs` | The balance drawing. |
 

@@ -104,9 +104,9 @@ fn the_shape_step_shows_the_plane_and_its_sliders() {
     }
 }
 
-/// A bend line drawn across a rear corner of the flat dart.
+/// A bend line marked across a rear corner of the dart in its shape (D114).
 #[test]
-fn a_bend_line_waits_on_the_flat_plane() {
+fn a_bend_line_waits_on_the_shaped_plane() {
     for (mut player, device) in players(Origin::Preset(Preset::ClassicDart)) {
         player.push("step-shape");
         if player.device == Device::Finger {

@@ -31,7 +31,7 @@ pub use input::{Keys, pressed_anew, read_pointer};
 use measure_card::measure_card;
 use notes::note_line;
 use reason_card::reason_card;
-pub use scene::{Table, draw_grips, draw_line, exaggeration, lens};
+pub use scene::{Table, draw_grips, exaggeration, lens};
 use scene::{draw_measure, draw_proposal};
 pub use spines::spines_of;
 use tool_row::{Row, tool_row};
@@ -67,7 +67,7 @@ const YAW: Angle = Angle::from_degrees(0.0);
 const PITCH: Angle = Angle::from_degrees(58.0);
 
 /// The mirror line on the paper: a centre line, as in a technical drawing.
-const MIRROR_PEN: Pen = Pen::new(Ink::Pencil, Weight::Regular, Dash::DashDot);
+pub(super) const MIRROR_PEN: Pen = Pen::new(Ink::Pencil, Weight::Regular, Dash::DashDot);
 
 /// The question whether the later steps may go, while it is open: its
 /// dialog, and the answer if the player gave one in this frame. `None`

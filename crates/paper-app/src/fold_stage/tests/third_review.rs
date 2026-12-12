@@ -10,7 +10,7 @@ use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::pattern_view::PatternView;
 use crate::fold_stage::pick::{Picks, Ticks};
 use crate::fold_stage::propose::{Draft, FlapPick};
-use crate::fold_stage::{Action, FoldTool, Kind, sliders, text};
+use crate::fold_stage::{Action, Bending, FoldTool, Kind, sliders, text};
 use crate::plane::Origin;
 use crate::ui::pen::Pen;
 use crate::ui::room::FOR_A_FINGER;
@@ -287,8 +287,7 @@ fn a_bend_line_over_two_flaps() -> Player {
         *picks.anchors().iter().find(|anchor| anchor.on_packet.distance(place) < 1e-9).expect("a point lies there")
     };
     let draft = Draft::Through { from: anchor(0.0, 0.139_856_394_920_123_7), to: anchor(HALF, H) };
-    player.app.core_mut().app_mut().fold.action =
-        Action::Bending(Gesture::Proposed { draft, pick: FlapPick::Suggested });
+    player.app.core_mut().app_mut().fold.action = Action::Bending(Bending::waiting(draft, FlapPick::Suggested));
     player.app.advance(0.1);
     assert!(player.can_press("fold-flaps"), "two flaps lie on each other there: {:?}", player.hint_line());
     player
@@ -296,7 +295,7 @@ fn a_bend_line_over_two_flaps() -> Player {
 
 fn bend_line(player: &Player) -> Option<(Draft, FlapPick)> {
     match player.action() {
-        Action::Bending(Gesture::Proposed { draft, pick }) => Some((*draft, *pick)),
+        Action::Bending(Bending { gesture: Gesture::Proposed { draft, pick }, .. }) => Some((*draft, *pick)),
         _ => None,
     }
 }
