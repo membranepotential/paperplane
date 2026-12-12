@@ -14,7 +14,7 @@ use super::{Device, Player};
 use crate::fold_stage::align::{self, Aligning};
 use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::pick::{Picks, Ticks};
-use crate::fold_stage::propose::Draft;
+use crate::fold_stage::propose::{Draft, Move};
 use crate::fold_stage::{Action, FoldTool};
 use crate::plane::Origin;
 use crate::ui::text as shell_text;
@@ -739,4 +739,112 @@ fn the_lines_of_a_pair_can_be_left_with_cancel_escape_or_a_new_press() {
         let Aligning::Half { first, .. } = aligning(&player) else { panic!("a new line: {:?}", player.action()) };
         assert!(matches!(first, align::Said::Through(_)), "{:?}: the corner is the first action", player.device);
     }
+}
+
+/// The steps of "Align and squash" in `docs/TRY-IT.md` (item 7.4), done
+/// as written from a fresh blank sheet with a mouse, "Mirror" as it
+/// starts. A player who leaves "Mirror" on reads what to do.
+#[test]
+fn the_try_it_steps_of_align_and_squash_work_as_written() {
+    use super::squash::{SKY_KING_HINGE, sky_king};
+    let mut player = Player::desktop(Origin::BlankSheet);
+    let (w, h) = size(&player);
+    let steps = |player: &Player| player.program().steps.len();
+    let undo = |player: &mut Player| player.key_with(egui::Modifiers::COMMAND, Key::Z);
+    let a_line_waits = |player: &Player| {
+        let waits = matches!(player.action(), Action::Line(Gesture::Proposed { .. }));
+        assert!(waits, "a line waits: {:?}; the hint says {:?}", player.action(), player.hint_line());
+    };
+    assert!(player.state().mirror, "a blank sheet starts with Mirror on");
+    // Step 3 with Mirror on: refused, and the hint says what to do.
+    player.key(Key::Num4);
+    assert_eq!(player.state().tool, FoldTool::Align, "first key; hint {:?}", player.hint_line());
+    player.click_sheet(0.0, 0.0);
+    player.drag_sheet((w, 0.0), (0.0, h / 3.0));
+    assert!(player.hint_says("Switch Mirror off"), "{:?}", player.hint_line());
+    player.key(Key::Escape);
+
+    // 1. Switch "Mirror" off.
+    player.push("fold-mirror");
+    assert!(!player.state().mirror);
+    // 2. Press 4.
+    player.key(Key::Num4);
+    assert_eq!(player.state().tool, FoldTool::Align);
+    assert!(player.app.shows_text("4"), "the key shows on the button");
+    // 3. Click the lower left corner, drag the lower right corner onto the
+    // left edge, press Enter.
+    player.click_sheet(0.0, 0.0);
+    assert!(player.hint_says("The fold goes through this point."), "{:?}", player.hint_line());
+    player.drag_sheet((w, 0.0), (0.0, h / 3.0));
+    waiting(&player);
+    player.key(Key::Enter);
+    player.settle();
+    assert_eq!(steps(&player), 1, "Enter folds");
+    // 4. Undo; crease the diagonal with "Two points"; back to Valley and Align.
+    undo(&mut player);
+    player.settle();
+    assert_eq!(steps(&player), 0);
+    player.key(Key::Num3);
+    player.key(Key::C);
+    player.click_sheet(0.0, 0.0);
+    player.click_sheet(w, h);
+    player.key(Key::Enter);
+    player.settle();
+    assert!(matches!(player.program().steps.as_slice(), [Step::Crease(_)]), "{:?}", player.program().steps);
+    player.key(Key::V);
+    player.key(Key::Num4);
+    // 5. The middle of the left edge onto the crease, the upper left corner
+    // onto the right edge: two lines; 4 for the next, Enter takes it, Enter
+    // folds.
+    player.drag_sheet((0.0, h / 2.0), (w / 3.0, h / 3.0));
+    player.drag_sheet((0.0, h), (w, h / 3.0));
+    let Aligning::Choosing(choice) = aligning(&player).clone() else { panic!("{:?}", player.action()) };
+    assert!(choice.lines.len() >= 2, "{} lines", choice.lines.len());
+    assert!(player.hint_says("2 lines fit both picks."), "{:?}", player.hint_line());
+    player.key(Key::Num4);
+    player.key(Key::Enter);
+    waiting(&player);
+    player.key(Key::Enter);
+    player.settle();
+    assert_eq!(steps(&player), 2, "the line folds");
+    // 6. Undo both; fold in half with "Point to point"; the hinge with "Two
+    // points"; T, "Squash", Enter; one undo takes both steps back.
+    undo(&mut player);
+    undo(&mut player);
+    player.settle();
+    assert_eq!(steps(&player), 0);
+    player.key(Key::Num1);
+    player.drag_sheet((0.0, 0.0), (0.0, h));
+    player.key(Key::Enter);
+    player.settle();
+    assert_eq!(steps(&player), 1, "folded in half");
+    player.key(Key::Num3);
+    player.click_sheet(w / 2.0, h / 2.0);
+    player.click_sheet(0.0, h);
+    a_line_waits(&player);
+    player.key(Key::T);
+    player.app.advance(0.0);
+    player.push(&format!("move-choice-{}", Move::ALL.iter().position(|how| *how == Move::Squash).expect("listed")));
+    player.key(Key::Enter);
+    player.settle();
+    assert_eq!(steps(&player), 3, "the squash makes two steps: {:?}", player.hint_line());
+    undo(&mut player);
+    assert_eq!(steps(&player), 1, "one undo takes both back");
+    // 7. The Sky King's file, its hinge along the last crease: the dots.
+    player.open(sky_king());
+    if player.state().mirror {
+        player.push("fold-mirror");
+    }
+    player.key(Key::Num3);
+    let ends = [0.105, 0.13175].map(|y| player.at_place(DVec2::new(SKY_KING_HINGE, y)));
+    ends.into_iter().for_each(|at| player.click_at(at));
+    a_line_waits(&player);
+    player.key(Key::T);
+    player.app.advance(0.0);
+    player.push(&format!("move-choice-{}", Move::ALL.iter().position(|how| *how == Move::Squash).expect("listed")));
+    assert!(player.hint_says("The yellow dots mark them"), "{:?}", player.hint_line());
+    player.key(Key::ArrowRight);
+    player.app.advance(0.0);
+    player.key(Key::Enter);
+    assert_eq!(steps(&player), 14, "the squash folds at the spine chosen: {:?}", player.hint_line());
 }

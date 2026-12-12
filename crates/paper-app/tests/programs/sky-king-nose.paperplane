@@ -1,0 +1,99 @@
+// The Sky King before its squash, a plane file to open with "Open a file" (docs/TRY-IT.md, item 7.4).
+// Its nose opens at three folds: draw the hinge through the two ends of the crease of step 11.
+(
+    paper: (
+        size: (
+            width: 0.297,
+            height: 0.21,
+        ),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Crease(Free(
+            point: (0.0, 0.105),
+            direction: 0.0,
+        )),
+        Fold(
+            line: Through(((0.0, 0.105)), ((0.105, 0.21))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.0, 0.105))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (0.1358, 0.0),
+                direction: 90.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Crease(Free(
+            point: (0.1358, 0.105),
+            direction: 45.0,
+        )),
+        Crease(Free(
+            point: (0.1358, 0.105),
+            direction: 315.0,
+        )),
+        Fold(
+            line: Free(
+                point: (0.1358, 0.1665),
+                direction: 22.5,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (0.24080000000000001, 0.0),
+                direction: 157.5,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (0.1358, 0.105),
+                direction: 45.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (0.1358, 0.105),
+                direction: 135.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Crease(Free(
+            point: (0.16255, 0.0),
+            direction: 90.0,
+        )),
+        Fold(
+            line: Free(
+                point: (0.0, 0.105),
+                direction: 180.0,
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+        orientation: (
+            axis: Free(
+                point: (0.0, 0.0),
+                direction: 90.0,
+            ),
+            up: TowardViewer,
+        ),
+    ),
+)

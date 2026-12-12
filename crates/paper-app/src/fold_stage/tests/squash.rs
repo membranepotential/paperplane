@@ -68,27 +68,25 @@ fn the_boomerang_squashes_from_the_list_and_undoes_in_one() {
 }
 
 /// The Sky King before its squash (the numbers of `paper_fold`'s test of
-/// it, hinge at 162.55 mm): its nose opens at three folds.
+/// it, hinge at 162.55 mm), as the plane file the "Try it" list opens: its
+/// nose opens at three folds.
+const SKY_KING: &str = include_str!("../../../tests/programs/sky-king-nose.paperplane");
+
+/// The program of [`SKY_KING`], read as "Open a file" reads it.
+pub(super) fn sky_king() -> FoldProgram {
+    crate::storage::format::PlaneFile::read(SKY_KING, "sky-king-nose.paperplane").expect("the file opens").program
+}
+
+/// Where the hinge of the Sky King's squash runs on the packet: along its
+/// last crease, at this distance from the tail.
+pub(super) const SKY_KING_HINGE: f64 = 0.16255;
+
+/// The Sky King of [`SKY_KING`] open, its hinge drawn and waiting.
 pub(super) fn sky_king_hinge(player: Player) -> Player {
-    let landscape = Paper { size: SheetSize { width: 0.297, height: 0.21 }, ..Paper::A4_80 };
-    let through = |a: (f64, f64), b: (f64, f64)| LineSpec::Through(mm(a.0, a.1), mm(b.0, b.1));
-    let kx = 162.55;
-    let steps = vec![
-        Step::Crease(free_mm(0.0, 105.0, 0.0)),
-        fold(through((0.0, 105.0), (105.0, 210.0)), Direction::Valley),
-        fold(through((105.0, 0.0), (0.0, 105.0)), Direction::Valley),
-        fold(free_mm(135.8, 0.0, 90.0), Direction::Valley),
-        Step::Crease(free_mm(135.8, 105.0, 45.0)),
-        Step::Crease(free_mm(135.8, 105.0, 315.0)),
-        fold(free_mm(135.8, 166.5, 22.5), Direction::Valley),
-        fold(free_mm(240.8, 0.0, 180.0 - 22.5), Direction::Valley),
-        fold(free_mm(135.8, 105.0, 45.0), Direction::Valley),
-        fold(free_mm(135.8, 105.0, 135.0), Direction::Valley),
-        Step::Crease(free_mm(kx, 0.0, 90.0)),
-        fold(free_mm(0.0, 105.0, 180.0), Direction::Mountain),
-    ];
-    let mut player = opened(player, landscape, steps);
-    player.draw_the_line_of(&fold(free_mm(kx, 0.0, 90.0), Direction::Valley)).expect("the hinge draws");
+    let program = sky_king();
+    let mut player = opened(player, program.paper, program.steps);
+    let hinge = LineSpec::Free { point: DVec2::new(SKY_KING_HINGE, 0.0), direction: Angle::from_degrees(90.0) };
+    player.draw_the_line_of(&fold(hinge, Direction::Valley)).expect("the hinge draws");
     player
 }
 
