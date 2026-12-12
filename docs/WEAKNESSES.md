@@ -8,16 +8,16 @@ Sources are abbreviated: "row N" is a row of [REQUESTS.md](REQUESTS.md); R13 to 
 
 ## Counts
 
-93 rows on 2026-12-12 (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11, and rows 118 and 119 left with the tests written from it; rows 28 and 29 left with the layers that hang on each other (D94, D102), which added rows 122 and 123; rows 3 to 6, 16, 18 to 23, 32, 48 and 49 left with bundle 5, and rows 109 and 110 with "too small" (D111); row 124 was added; the numbers of the other rows stay). Counted by a script over the rows of the list: each row's rank is its importance and feasibility cells, and the area is its area cell.
+96 rows on 2026-12-12 (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11, and rows 118 and 119 left with the tests written from it; rows 28 and 29 left with the layers that hang on each other (D94, D102), which added rows 122 and 123; rows 3 to 6, 16, 18 to 23, 32, 48 and 49 left with bundle 5, and rows 109 and 110 with "too small" (D111); row 124 was added; rows 125 to 127 came from the corpus flights of 2026-12-12; the numbers of the other rows stay). Counted by a script over the rows of the list: each row's rank is its importance and feasibility cells, and the area is its area cell.
 
 | Rank | 1A | 1B | 1C | 2A | 2B | 2C | 3A | 3B | 3C |
 |---|---|---|---|---|---|---|---|---|---|
-| Rows | 0 | 0 | 1 | 8 | 22 | 10 | 22 | 21 | 9 |
+| Rows | 0 | 0 | 1 | 8 | 22 | 11 | 22 | 22 | 10 |
 
 | Area | Rows | of them rank 1 | rank 2 |
 |---|---|---|---|
 | throw screen | 10 | 0 | 7 |
-| flight model | 15 | 0 | 7 |
+| flight model | 18 | 0 | 8 |
 | fold screen | 10 | 0 | 10 |
 | tests and tools | 15 | 0 | 1 |
 | gallery and saving | 7 | 0 | 2 |
@@ -101,6 +101,7 @@ One row has rank 1: row 27, which needs a new method (1C). No row is 1A or 1B. T
 | 74 | The shadow of a plane high in the hall flickers | Turned 0.5° per frame its darkness changes by 6 % at 3 m, 21 % at 5 m, 40 % at 9 m | look | TRY-IT shadows row; `docs/rendering/README.md` D75 "Still open"; G5 "Weak or open" | 2 | C: needs a coverage level; D33 rejected the second texture WebGL2 forbids | **not planned** | An experiment (my proposal) whether coverage fits into the existing shadow texture |
 | 75 | A real dart's keel stands open when it lies free; ours is shut | | look | row 105 (second part); P1; `measurements.md` photos; ROADMAP step 5 | 2 | C: the rest angle is unmeasured | waits for the owner (experiment 4), then step 5 | Experiment 4 (how far the keel opens with time) |
 | 76 | The turn-over and the fold animation move a rigid flap | No page turn from a corner | look | rows 9, 101; ROADMAP "Later"; A1 #55 | 2 | C: needs a spring mesh while folding | ROADMAP "Later" only, no step | After 4c: test whether its mesh can drive a turning flap |
+| 125 | Three book planes, trimmed by the corpus's rule, take no speed gently: the rule stops at the edge of balance | With flat wings Very Easy, Javelin and Icarus are nose-heavy. At the first balanced rise of the trim rule (0.5 to 2 mm) they glide 27° to 28° steep at 8 to 9 m/s and take no speed gently; they take speeds from a rise of 1.0 to 3.0 mm on, and Very Easy and Icarus take a toss of 4 to 6 m/s from 3.5 to 4 mm on. Icarus dives from a toss and glides 20 m from a strong throw, where its book says the opposite. 5 misses and 2 entries not decided of the corpus flights | flight model | row 128; [corpus.md, "The book planes at the first balanced rise"](flight/corpus.md#the-book-planes-at-the-first-balanced-rise) | 2 | C: unknown whether real planes need that much elevator; a new trim rule would make the four book planes seen | not planned; a fix chosen with the corpus numbers in view makes the four book planes seen ([corpus.md, rule 5](flight/corpus.md#the-rule-for-the-test)) | Measurement 1 of the corpus page: the Very Easy's up-bend after adjusting and the speeds of its throws |
 | **3B** | | | | | | | | |
 | 123 | Small pits where a piece sinks below every piece beside it | Suzanne 1.5 mm at four times the thickness, Heavy Nosed 0.3 mm at the real thickness; not seen in the pictures from above. The rules that remove the pits open a keel (0.1 to 1.76 mm), so none was built | look | D94 "open question"; ignored test `no_piece_sinks_deeper_than_every_piece_beside_it`; report L2 | 3 | B | not planned | |
 | 77 | The phugoid of a plate balanced near the quarter chord is 54 % long | | flight model | limit 1; ignored test `validation.rs:183` | 3 | B | not planned | |
@@ -123,6 +124,7 @@ One row has rank 1: row 27, which needs a new method (1C). No row is 1A or 1B. T
 | 94 | Suzanne's dihedral varies along the wing; the preset has one hinge angle | | gallery and saving | `docs/folding/README.md` "Open points"; ROADMAP step 5 | 3 | B | planned: step 5 | |
 | 95 | No ground effect | | flight model | `docs/flight/README.md` "What the model leaves out"; `model.md` 14.4 | 3: below 1 % of distance | B: needs a formula with a source | ROADMAP "Later" only | |
 | 96 | The layer check leaves out facets thinner than 20 nm; `levels_of_parts` compares every pair | | fold engine | T4 "What stays weak"; RF-fold | 3 | B | not planned | |
+| 127 | The dart with its nose folded back 40 mm has a smaller static margin than with 20 mm | 4.3 % against 4.8 % of the length (11.9 mm against 14.1 mm), trim angle 5.06° against 4.77°; the centre of plan area says about 2 mm the other way | flight model | row 128; [corpus.md, "The nose folded back by 40 mm"](flight/corpus.md#the-nose-folded-back-by-40-mm) | 3 | B: why the lattice moves the neutral point forward is not checked | not planned; a fix chosen with the corpus numbers in view makes the nose-fold planes seen ([corpus.md, rule 5](flight/corpus.md#the-rule-for-the-test)) | |
 | **3C** | | | | | | | | |
 | 97 | The air does not see bending inside a chord | A tab pressed flat and a lengthwise bend are invisible to the air; about 0.9° of trim at 20 m/s missing | bending | D60, D69; TRY-IT bending row; FX4; R15 #2 | 3: hard throws | C: two couplings made a mode grow (FX3, FX4); needs a lattice with panel edges on creases | in work: "bending experiments" (STATUS `Now`) | That experiment |
 | 98 | The borders between flight modes of a plate lie wrong; no bounding | Glides where Li's plates bound; `weighted-plate` glides at 4.7 against 3.1 to 3.6 | flight model | limit 2; ignored tests `validation.rs:258`, `:272`; research 16; R15 #9 | 3 (2 once the weighted sheet is a player's plane, step 5) | C | in work: step 3 "air experiments"; slice 4b | The air experiments with a lift that follows with a delay (R15 rank 3) |
@@ -133,6 +135,7 @@ One row has rank 1: row 27, which needs a new method (1C). No row is 1A or 1B. T
 | 103 | The Zip Dart does not fly as folded | Tail-heavy; not in the gallery | gallery and saving | row 68; Z | 3 | C | waits for a real one | A real Zip Dart folded as the corpus does and thrown |
 | 104 | Moves left out: reverse fold that opens a tip at two places at once, partial opening of a reverse fold, sink folds; no tape, no cuts. The squash fold (D109) and lines from two alignments (D108) are in the engine; the fold screen has no tool for either | A taped Suzanne cannot be folded; the squash folds of the Zero Fighter and the Sky King fold in the engine and cannot be made on the fold screen | fold engine | `docs/folding/README.md` "What stays out"; `tucks-and-reverse-folds.md` "What stays out"; `fold-moves.md`; TRY-IT tucks row; ROADMAP step 6 | 3: no gallery plane needs them | C: a new fold operation | planned: the decision of step 6 | |
 | 105 | Uneven folds and moving air are not modelled | Presets are exact mirror images; the hand error tilts the release only | flight model | `model.md` 14.9, 14.10; ROADMAP "Later" (wind) | 3: by design | C | ROADMAP "Later" (wind) | |
+| 126 | Very Easy glides worse than the Nakamura lock | Best glide ratio 3.45 against 3.73, at the same lift: more friction, more drag of the upright surfaces and of the side-edge vortices; Collins made it to compete with the Nakamura lock | flight model | row 128; [corpus.md, "Very Easy against the Nakamura lock"](flight/corpus.md#very-easy-against-the-nakamura-lock) | 3 | C: the source gives no number | not planned; a fix chosen with the corpus numbers in view makes Very Easy seen ([corpus.md, rule 5](flight/corpus.md#the-rule-for-the-test)) | Measurement 1 of the corpus page, thrown with the Nakamura lock in one session |
 
 Not counted as weaknesses, because they are wanted features with a place in the plan: flick throw (row 54), a first-fold tutorial (row 95), story mode (row 28), wind tunnel view (rows 22, 42), FOLD import, wind and an outdoor scene, sound, Steam (rows 29, 38), hosting (row 36), versions of a plane (row 94), Very Easy and Javelin, the weighted sheet as a plane.
 
@@ -157,6 +160,7 @@ Rows of rank 1 and 2 that no step of [the plan](ROADMAP.md) and no line of `STAT
 | 122 | 2B | Groove along the centre crease as wide at the tail as at the nose | |
 | 68 | 2C | Flights shorter and steeper than real | Step 3's targets keep "the presets that fly well"; none asks for longer glides |
 | 69 | 2C | Three presets roll off | No step names it |
+| 125 | 2C | Book planes take no speed at the corpus's trim | Measurement 1 of the corpus page, no step |
 | 70 | 2C | Paper flat between folds (camber) | Slice 4c covers bending under load, not a curl at rest |
 | 74 | 2C | Shadow of a high plane flickers | |
 | 76 | 2C | Rigid flap in the fold animation | "Later" only, no step |
@@ -225,3 +229,4 @@ The 1C row and the 2C rows do not fit a fix round. They need measurements or exp
 - The running "air experiments" and "bending experiments" cover rows 27, 72, 97 and 98.
 - The owner's experiments 1, 2 (place B), 4, 5, 6 and 7 from `docs/flight/measurements.md` cover rows 27, 68, 70, 71, 75 and 101.
 - Rows 69 (roll-off) and 74 (shadow flicker) have no experiment anywhere yet. Rows 35 and 73 wait for slice 4e. Row 36 needs the owner's word on exact replay for the scan (row 53).
+- Measurement 1 of the corpus page ([flight/corpus.md, "What the owner can measure"](flight/corpus.md#what-the-owner-can-measure)) covers rows 125 and 126.

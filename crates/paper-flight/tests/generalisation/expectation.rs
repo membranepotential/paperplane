@@ -7,13 +7,8 @@
 //! for all planes, written before any flight; it is in
 //! `docs/flight/corpus.md`, "How the words of a source become a test".
 //!
-//! This round only checks that the entries are whole. The test of the later
-//! round reads them and flies the planes.
-
-#![allow(
-    dead_code,
-    reason = "the flight test of the later round reads every part; the fold test of this round reads only some"
-)]
+//! The fold test checks that the entries are whole; `flight.rs` flies the
+//! planes and decides the entries.
 
 use paper_flight::{BalanceVerdict, FlightClass};
 use paper_fold::Preset;
@@ -33,6 +28,10 @@ pub enum Work {
 
 /// How firm a statement of a source is: the codes of the survey of
 /// 2026-12-11 (`docs/flight/corpus.md`, "Firmness").
+#[allow(
+    dead_code,
+    reason = "the scale of the survey; no entry of this batch is a record, a measurement or a site's number"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Firmness {
     /// R: a record or a contest with a known thrower.
@@ -152,7 +151,7 @@ impl Class {
 }
 
 /// A number that the flight model gives for a plane. Each names where the
-/// test of the later round reads it. The model does not give every number
+/// flying program (`flight.rs`) reads it. The model does not give every number
 /// for every plane: a plane without a balance has no glide speed. An entry
 /// that asks for such a number is reported as not decided, with the reason
 /// (`docs/flight/corpus.md`, "The rule for the test").
