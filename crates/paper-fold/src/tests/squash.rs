@@ -261,7 +261,7 @@ fn a_hinge_built_on_paper_that_the_reverse_fold_moves_is_stated_as_a_free_line()
     let now = crate::resolve_line(&opened, &hinge).unwrap().constructed;
     assert!(now.dir().perp_dot(lay.dir()).abs() > 0.05, "the construction still gives {now:?}");
     let Step::Fold { line: LineSpec::Free { point, direction }, .. } = flatten else { panic!("{flatten:?}") };
-    assert!(lay.signed_distance(*point).abs() < 1e-12 && (direction.degrees() - 20.0).abs() < 1e-9, "{flatten:?}");
+    assert!(point.distance(v) < 1e-9 && (direction.degrees() - 20.0).abs() < 1e-9, "through the corner: {flatten:?}");
     let on_the_free_line = squashed(&in_half, &free(v.x, v.y, 20.0), FlapChoice::All, Direction::Valley, None);
     assert_eq!(made.after.facets().len(), on_the_free_line.after.facets().len());
     for place in places(&made.after, DVec2::new(0.105, 0.297)) {

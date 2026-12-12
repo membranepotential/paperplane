@@ -15,7 +15,7 @@ use paper_geom::{Angle, ConvexPolygon, DVec2, Line2, Side};
 use super::fuzz::check_packet;
 use super::squash::{folded, free_mm, sky_king_before_its_squash, suzy_lock_before_its_squash};
 use crate::joined::{Joined, components, lies_on};
-use crate::motion::{Half, MOST_LOOSE_LAYERS, NoSpineAt, Ways, halves, same_line};
+use crate::motion::{Half, Landing, MOST_LOOSE_LAYERS, NoSpineAt, Ways, halves, hangs_on, same_line};
 use crate::overlap::{edge_lines, overlap};
 use crate::program::Motion;
 use crate::squash::FoldCut;
@@ -258,6 +258,22 @@ fn a_corner_folded_over_both_layers_holds_the_tip_shut() {
     assert_eq!(against_the_old_rule(&cut, ReverseWay::Inside), Some(Against::SidesLieInEachOther));
 }
 
+/// The same paper as a mirror image: the left half folded onto the right
+/// one, the free corner at x = 0.21. The refusal names the corner of the
+/// lower layer here too, the piece that lies on the wrong side, though
+/// every other piece of the tip comes before it on the sheet.
+#[test]
+fn the_paper_that_holds_a_tip_shut_is_named_wherever_it_lies_on_the_sheet() {
+    let left_onto_right = fold(free(WIDTH / 2.0, 0.0, 90.0), Direction::Valley);
+    let corner = fold(through((0.183, HEIGHT), (WIDTH, 0.27)), Direction::Valley);
+    let held = a4(&[left_onto_right, corner]);
+    let tip = reverse(through((WIDTH / 2.0, 0.15), (WIDTH, 0.25)), ReverseWay::Inside, None);
+    let (spines, place) = refused_for_its_spine(&held, &tip, WhyNoSpine::HeldShut);
+    assert_eq!(spines, [], "the tip opens nowhere");
+    let flap = &held.facets()[place.facet];
+    assert!(flap.outline.contains(DVec2::new(0.205, 0.292)), "the corner of the lower layer holds it: {place:?}");
+}
+
 /// A sheet folded so that the upper layer covers half of the lower one,
 /// and the same with a far corner of the lower layer folded over, where
 /// the upper layer does not reach. The corner touches nothing of the
@@ -329,6 +345,29 @@ fn a_name_must_lie_on_a_fold_of_the_tip_that_opens() {
         let [spine] = spines.as_slice() else { panic!("one place can be named: {spines:?}") };
         assert!((spine.0.x - 0.105).abs() < 1e-9 && spine.0.y > 0.2, "{spine:?} lies on the keel in the tip");
         assert_eq!(folded_on(&before, &reverse(across_the_keel(45.0), ReverseWay::Inside, Some(*spine))), unnamed);
+    }
+}
+
+/// A sheet folded in quarters, and the corner where its two folded edges
+/// meet. The tip opens at one place, between the two layers of the second
+/// fold. Two folds of the sheet join its sides there: the keel below the
+/// first fold and the keel above it. The place is named by the one that
+/// comes first on the sheet, whichever half of the sheet the pile lists
+/// first. Either fold names the place.
+#[test]
+fn a_place_is_named_by_the_first_of_its_folds_on_the_sheet() {
+    let middle = DVec2::new(WIDTH / 2.0, HEIGHT / 2.0);
+    for first in [Direction::Valley, Direction::Mountain] {
+        let quarters = a4(&[fold(free(0.0, HEIGHT / 2.0, 180.0), first), in_half()]);
+        let line = || through((WIDTH / 2.0, HEIGHT / 2.0 + 0.06), (0.085, HEIGHT / 2.0));
+        let corner = |spine| reverse(line(), ReverseWay::Inside, spine);
+        let unnamed = folded_on(&quarters, &corner(None));
+        let (spines, _) = refused_for_its_spine(&quarters, &corner(Some(at(0.09, 0.16))), WhyNoSpine::NoFold);
+        let [spine] = spines.as_slice() else { panic!("one place can be named: {spines:?}") };
+        assert!(spine.0.distance(middle - 0.03 * DVec2::Y) < 1e-9, "{spine:?} with the first fold a {first:?}");
+        for either in [spine.0, middle + 0.03 * DVec2::Y] {
+            assert_eq!(folded_on(&quarters, &corner(Some(PaperPoint(either)))), unnamed, "{either:?} names the place");
+        }
     }
 }
 
@@ -689,12 +728,34 @@ fn against_the_old_rule(cut: &FoldCut, way: ReverseWay) -> Option<Against> {
     })
 }
 
+/// True if the old rule folds the reverse fold: it finds its two halves,
+/// the other rules of a step accept them, and the packet passes the checks
+/// of the fuzz test.
+fn folds_by_the_old_rule(packet: &Packet, cut: &FoldCut, way: ReverseWay) -> bool {
+    let (pieces, moving) = cut.pieces();
+    let Some([lower, upper]) = halves_by_the_old_rule(&pieces, &cut.joined, &cut.line, &moving) else { return false };
+    let (lower_turns, upper_turns) = match way {
+        ReverseWay::Inside => (Direction::Valley, Direction::Mountain),
+        ReverseWay::Outside => (Direction::Mountain, Direction::Valley),
+    };
+    let half = |members: Vec<usize>, direction| {
+        let hangs_on = hangs_on(&pieces, &cut.joined, &cut.line, &members);
+        Half { members, direction, landing: Landing::Against { hangs_on } }
+    };
+    let outlines: Vec<ConvexPolygon> = cut.parts.iter().map(|part| part.facet.packet_outline()).collect();
+    let cut_packet = CutPacket { packet, parts: &cut.parts, outlines: &outlines, joined: &cut.joined, line: &cut.line };
+    let folded = cut_packet.land(Motion::Reverse(way), vec![half(lower, lower_turns), half(upper, upper_turns)]);
+    folded.is_ok_and(|next| check_packet(&next).is_ok())
+}
+
 /// What the random programs met.
 #[derive(Debug, Default)]
 struct Met {
     /// Reverse folds for which the old rule finds its two halves, by how
-    /// D110 answers, and those of each kind that fold now.
+    /// D110 answers; those of each kind that the old rule folds, to paper
+    /// that passes the checks; and those of each kind that fold now.
     against_the_old_rule: BTreeMap<Against, usize>,
+    of_them_folded_before: BTreeMap<Against, usize>,
     of_them_fold: BTreeMap<Against, usize>,
     /// Reverse folds without a name that fold.
     reversed: usize,
@@ -707,8 +768,9 @@ struct Met {
     /// Reverse folds without a name that are refused for the spine, by
     /// the reason.
     refused: BTreeMap<String, usize>,
-    /// Reverse folds that fold by the name of one of the places that the
-    /// refusal without a name carries.
+    /// The places of these refusals, each tried by its name, and those of
+    /// them that fold.
+    tried_by_name: usize,
     reversed_by_name: usize,
     /// Squash folds that fold, and those of them that need a name.
     squashed: usize,
@@ -760,10 +822,13 @@ fn try_reverse(
     met: &mut Met,
 ) -> Option<(Step, Packet)> {
     let step = |spine| Step::Reverse { line, way, flaps: flaps.clone(), spine };
-    let against = FoldCut::of(packet, &line, &flaps).ok().and_then(|cut| against_the_old_rule(&cut, way));
+    let cut = FoldCut::of(packet, &line, &flaps).ok();
+    let against = cut.as_ref().and_then(|cut| against_the_old_rule(cut, way));
     let unnamed = fold_step(packet, &step(None));
-    if let Some(against) = against {
+    if let (Some(against), Some(cut)) = (against, &cut) {
         *met.against_the_old_rule.entry(against).or_default() += 1;
+        let folded_before = folds_by_the_old_rule(packet, cut, way);
+        *met.of_them_folded_before.entry(against).or_default() += usize::from(folded_before);
         *met.of_them_fold.entry(against).or_default() += usize::from(unnamed.is_ok());
         let program: Vec<Step> = so_far.iter().cloned().chain([step(None)]).collect();
         let shortest = met.shortest.entry(against).or_insert_with(|| program.clone());
@@ -784,6 +849,7 @@ fn try_reverse(
             *met.refused.entry(format!("{why:?}")).or_default() += 1;
             let mut made = None;
             for spine in candidates {
+                met.tried_by_name += 1;
                 match fold_step(packet, &step(Some(spine))) {
                     Ok(next) => {
                         check_packet(&next).unwrap_or_else(|why| panic!("after {:?}: {why}", step(Some(spine))));
@@ -930,9 +996,10 @@ fn random_reverse_folds_and_squashes_keep_the_paper_whole_and_fold_as_before() {
 /// more than a minute.
 ///
 /// Where the rule before D110 finds its two halves, D110 answers as
-/// [`Against`] says, and `of_them_fold` counts the steps that then fold:
-/// the three kinds that differ are all refused, the third kind because
-/// the way that the step names would put the tip through its own paper.
+/// [`Against`] says. `of_them_folded_before` counts the steps that the
+/// rule before folded, and `of_them_fold` those that fold now: the three
+/// kinds that differ are all refused now, the "other side below" kind
+/// because the way that the step names would put the tip through paper.
 ///
 /// A reverse fold without a name folds where the paper decides. Where it
 /// is refused for the spine, the reasons are counted, and each place of
@@ -946,10 +1013,17 @@ fn random_reverse_folds_and_squashes_in_1500_programs() {
     let met = random_programs(1500, 0x9E37_79B9_7F4A_7C15);
     let against = [(AsBefore, 589), (OtherSideBelow, 2), (SidesLieInEachOther, 51), (NotJoined, 2)];
     assert_eq!(met.against_the_old_rule, counted(against));
+    let folded_before = [(AsBefore, 234), (OtherSideBelow, 0), (SidesLieInEachOther, 6), (NotJoined, 0)];
+    assert_eq!(met.of_them_folded_before, counted(folded_before));
     let fold = [(AsBefore, 234), (OtherSideBelow, 0), (SidesLieInEachOther, 0), (NotJoined, 0)];
     assert_eq!(met.of_them_fold, counted(fold));
-    let reversed = (met.reversed, met.reversed_only_now, met.reversed_beside_a_loose_layer, met.reversed_by_name);
-    assert_eq!(reversed, (799, 565, 237, 128), "the reverse folds that fold");
+    let reversed = (met.reversed, met.reversed_only_now, met.reversed_beside_a_loose_layer);
+    assert_eq!(reversed, (799, 565, 237), "the reverse folds that fold without a name");
+    assert_eq!(
+        (met.tried_by_name, met.reversed_by_name),
+        (2129, 128),
+        "the names that were tried, and those that fold"
+    );
     let refused = [("HeldShut", 323), ("LooseLayer", 83), ("NoFold", 861), ("Several", 760), ("SideNotHeld", 40)];
     assert_eq!(met.refused, named(refused), "the reverse folds without a name that are refused for the spine");
     let squashed = (met.squashed, met.squashed_by_name, met.squashed_on_a_free_hinge);

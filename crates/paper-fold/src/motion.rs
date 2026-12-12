@@ -177,7 +177,7 @@ pub(crate) fn halves(
 }
 
 /// The staying pieces that `members` are joined to along `line`.
-fn hangs_on(pieces: &[(&Facet, bool)], joined: &[Joined], line: &Line2, members: &[usize]) -> Vec<usize> {
+pub(crate) fn hangs_on(pieces: &[(&Facet, bool)], joined: &[Joined], line: &Line2, members: &[usize]) -> Vec<usize> {
     let found: BTreeSet<usize> = joined
         .iter()
         .filter_map(|joined| {
@@ -353,11 +353,12 @@ impl Reading {
 /// may go with either, as long as the lower side stays under the upper
 /// one. Each such choice is a way to open the tip ([`Ways::OneOf`]), and
 /// the other rules of a fold step decide between them: paper that would
-/// pass through paper, or is blocked, does not fold. If exactly one way
-/// folds, the paper decides and the step needs no name. If more than one
-/// folds, the step is refused with the places; it can name the place by a
-/// point of the sheet on its spine. No step can name the side of a layer
-/// in the opening.
+/// pass through paper, or is blocked, does not fold. A place folds if
+/// exactly one of its ways folds. If the places that fold all give the
+/// same paper, the paper decides and the step needs no name
+/// ([`Ways::fold`]). If not, the step is refused with the places; it can
+/// name the place by a point of the sheet on its spine. No step can name
+/// the side of a layer in the opening.
 pub(crate) struct Tip<'a> {
     pieces: &'a [(&'a Facet, bool)],
     joined: &'a [Joined],

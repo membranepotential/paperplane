@@ -229,10 +229,12 @@ fn make(
 /// [`Direction::Valley`] the upper side, onto the packet; with
 /// [`Direction::Mountain`] the lower side, under it.
 ///
-/// Where the flap can open in several ways, it is squashed in the only way
-/// in which both steps fold. With none or more than one such way, the
-/// squash is refused with the spines to choose from, and `spine` names one
-/// by a point of the paper on it.
+/// Where the flap can open in several ways, the two steps decide as the
+/// rules of a step do for a reverse fold (D110): a spine squashes if both
+/// steps fold in exactly one of its ways, and the flap is squashed if the
+/// spines that squash all give the same two steps. If not, the squash is
+/// refused with the spines to choose from, and `spine` names one by a
+/// point of the paper on it.
 ///
 /// Nothing is folded unless both steps fold. The steps can be put into a
 /// program as they are.
