@@ -97,13 +97,14 @@ Three rules set the order:
 | Fold and shape screen (`fold_stage/`) | S8: the fold screen's four remarks | S9: handles in the view of the Shape step | The Zero Fighter in the gallery; then the fold animation with bending paper |
 | Flight (`paper-flight`) | P1: the blank sheet, an investigation | Tests for the gaps of the mutation run | What the owner's measurements decide |
 | Saving (`storage/`) | F1: the system's file dialog | | |
-| Designs and docs (no code) | The design of the fold animation with bending paper | The page of all stored pictures, the rest of the docs audit | |
+| Designs and docs (no code) | D4: [TRY-IT.md](TRY-IT.md) rewritten as a guide to what the program can do (request 179), when bundle 12 is on `main` | The design of the fold animation with bending paper | The page of all stored pictures, the rest of the docs audit |
 
 **The order.** A row starts when its lane is free and the rows it names are done.
 
 | # | Work | Requests and weakness rows | Why here | Done when |
 |---|---|---|---|---|
 | 1 | Bundle 12: rounds T4, S8 and F1 | Requests 159 to 161, 165 to 168, 173, 175, 176; weaknesses 11, 13, 31 | The owner's newest remarks, each seen in normal use; three lanes, so they are built side by side | Each round has had its review and its fix round; all ten checks pass; the owner has new builds and [TRY-IT.md](TRY-IT.md) says what to try |
+| 1a | D4: [TRY-IT.md](TRY-IT.md) rewritten as a whole | Request 179 | The owner tests from this page, and three rounds change what it describes; one writer after they land, not three beside each other | The page is ordered by screen and feature, explains each feature, and its list of what is new names bundle 12 |
 | 2 | P1: why the stiff sheet ends vertical, why the bending sheet dives at 14 m/s, why no bend is seen | Requests 170 to 172 | It changes no screen and runs beside row 1; its answer decides rows 4 and 6 | The three questions are answered with numbers in `docs/flight/`; it names what the owner should measure |
 | 3 | S9: hinge angles and bends are dragged on the plane in the Shape step; a key for "Bend a corner" | Requests 162 to 164 | The owner's largest remark on the Shape step; it waits for S8 only because both change `fold_stage/` | A drag on a handle changes the plane at once; a picture lets the owner decide about the left panel (request 164) |
 | 4 | T5: what the flight shows. The bend of the paper is drawn; the arrows for weight, lift and drag ([D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does)) | Requests 172, 82; weakness 33 | Both draw on the flying plane, in the folder that T4 frees; the bend needs P1's answer first | A bending sheet is seen to bend by as much as the model computes; the arrows are as D115 says |
