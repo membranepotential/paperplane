@@ -69,7 +69,7 @@ paper-cli ─────▶ paper-flight, paper-fold
 | `paper-flight` | `FlightModel` (mass properties and aerodynamic surfaces of one plane), force model, integrator, throw, landing, `simulate()`. | paper-fold (only for `PlaneGeometry`), paper-geom |
 | `paper-render` | wgpu renderer: paper mesh, hall, shadows, lines, cameras. Draws to a window or to an image in memory. | paper-geom, paper-fold, wgpu, egui-wgpu |
 | `paper-app` | Event loop, the two stages, input, panels, web entry point. | all of the above, winit, egui |
-| `paper-cli` | Command-line tool without graphics: fly a fixture plane or a plane folded from a fold program file, print the result, write a trajectory (CSV) and a report (JSON). | paper-geom, paper-fold, paper-flight |
+| `paper-cli` | Command-line tool without graphics: fly a fixture plane or a plane folded from a fold program file, print the result, write a trajectory (CSV) and a report (JSON); or fold a plane without flying it and write its crease pattern as a FOLD file (`--export-fold`). | paper-geom, paper-fold, paper-flight |
 
 `paper-cli` exists so that tests, continuous integration and coding agents can check results without a window.
 

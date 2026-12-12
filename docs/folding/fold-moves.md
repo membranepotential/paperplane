@@ -167,7 +167,7 @@ If a test of a source fails, the function is cut back or replaced; no case per p
 
 ### What follows for the other crates
 
-Described here, not built.
+The fold animation and one entry of the step list for a squash are described here and not built. The other points are built or need nothing.
 
 - **The fold animation** shows the two steps one after the other, each as the step it is.
   - Step 1 is a reverse fold. At `V` four creases move together: the spine on both sides of `ℓ` and the two halves of `ℓ`. For a flat-foldable vertex of four creases with sector angles `α1` to `α4` (`α1 ≤ α2 < α3, α4`), Foschi, Hull and Ku give two modes ([Foschi, Hull, Ku 2022](#sources), Theorem 1): in the first, `ρ1 = ρ3`, `ρ2 = −ρ4`, and `tan(ρ2/2) = −cos((α1+α2)/2) / cos((α1−α2)/2) · tan(ρ1/2)`; in the second, `ρ1 = −ρ3`, `ρ2 = ρ4`, and `tan(ρ1/2) = sin((α1−α2)/2) / sin((α1+α2)/2) · tan(ρ2/2)` (`ρ > 0` valley). One angle drives the other three; the animation steps that angle from 0 to 180°. The sectors are those of D44 with `θ = φ/2`. Every reverse fold needs the same formulas.
@@ -186,7 +186,6 @@ Described here, not built.
 - **A loose layer in the opening** (D110, `LooseLayer`). A layer in the opening goes with the one side on which the steps fold. Where they fold on either side, the squash is refused at that spine, and no step can name the side. The Sky King with its hinge at 170.55 mm shows it: the squash folds at the keel, and the slanted folds are closed to the player.
 - **The planes of the table that are not folded.** Their step lists are in the readers' notes, not in the repository; each should become a corpus program. The Zero Fighter after its squash needs lines 8, 10, 11 and 12, which are in pictures only.
 - **The squash as one entry of the step list and one animation**, see above.
-- **`docs/research/08-planes-and-throws.md`** still calls the squash fold a move that is not built.
 
 ## Sources
 
