@@ -50,22 +50,21 @@ State on 2026-12-12, morning, after bundle 5 and the fold bundle.
 - Since bundle 5 (9868640): "Throw again" puts the plane back into the hand and "Repeat the throw" throws once more; the throw screen turns and zooms its own view in every phase; nothing moves under the pointer; the top speed is 25 m/s. In the flight, the air pushes a turning plate sideways (D103) and its loads on the bending shapes are renewed every step (D104).
 - Since the fold bundle (ba980fe): the fold engine has fold lines from two alignments (D108), the squash fold as two steps (D109) and a rule that reads from the paper where the tip of a reverse fold opens (D110). The fold screen has no tools for the first two yet. Below a smallest size one message replaces the screens (D111).
 - Layers hang on each other at their creases (9e67bdc, D102).
-- Checks: all ten parts of `tools/check` passed on each of the three merges, the last with 1,440 tests, 893 of them again on OpenGL, and the browser tests.
+- Since the flight bundle (2026-12-12): the mesh solved with exact angles is the tests' reference for bending (D105), and experiments E2, E3 and E4 are reported in [flight/next-model.md](flight/next-model.md); no flight changed. `tools/check` runs its tests side by side: 22 minutes on a quiet machine against 65 to 80 before ([request 147](REQUESTS.md)).
+- Checks: all ten parts of `tools/check` passed on each of the four merges, the last with 1,455 tests, 893 of them again on OpenGL, and the browser tests.
 
 **Built, but not on `main`:**
 
 | Round | What it changes | State |
 |---|---|---|
-| Flight N3 with experiments E2, E3, E4 | No flight changes. The mesh solved with exact angles is the tests' reference for bending (D105); the experiments report what the coupled shapes and the moment of Andersen's paper do | Reviewed and fixed; merged with `main` as branch `flight-bundle`; waits for its one full check |
-| A faster `tools/check` | The same checks and tests, run side by side, with optimised test builds ([request 147](REQUESTS.md)) | Built; its timing runs are running |
-| The flow simulation (experiment E1) | A tool, `tools/flow-sim`, that computes the air around a falling plate section | Reviewed: two of its results hold, three do not, and the tool fails three checks. It needs repairs before it merges |
+| The flow simulation (experiment E1) | A tool, `tools/flow-sim`, that computes the air around a falling plate section | Reviewed: three of its results hold, three do not, and the tool fails three checks. It needs repairs before it merges |
 
 No row of rank 1A is left in [the ranked list](WEAKNESSES.md); one row of rank 1C stays (how paper bends inside a part).
 
 **Not known yet:**
 
 - Whether the flight model holds for planes it was not set up on. The corpus (14 planes, 32 expectations, [flight/corpus.md](flight/corpus.md)) is on `main`; its flights have not run.
-- How paper bends inside a part (the one row of rank 1C). No method is chosen: experiment E2 passed 16 of its 17 rows and E3 missed on two presets, so D106 stays open and the program keeps its linear shapes ([flight/next-model.md](flight/next-model.md), on the branch `flight-bundle`).
+- How paper bends inside a part (the one row of rank 1C). No method is chosen: experiment E2 passed 16 of its 17 rows and E3 missed on two presets, so D106 stays open and the program keeps its linear shapes ([flight/next-model.md](flight/next-model.md)).
 - Whether a dropped flat sheet turns over. The flow simulation says yes in 4 of 5 runs, the owner's memory says no; his experiment 6 decides it.
 - What a thick folded front edge does to the air. The model sees every surface as a thin plate (request 131).
 - Which of the books' squash folds the two steps of D109 cover on real planes: the list is in [folding/fold-moves.md](folding/fold-moves.md#the-squash-folds-of-real-planes); none of these planes is folded as a corpus program yet.
