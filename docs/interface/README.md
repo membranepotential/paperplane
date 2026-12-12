@@ -597,7 +597,7 @@ In the Shape step a slider under the pointer, in the hand or with the keys shows
 
 ### Tucks and reverse folds
 
-The engine's rules are in [folding, D43 to D45](../folding/tucks-and-reverse-folds.md); the screen's choices are D56 and D57 above.
+The engine's rules are in [folding, D43 to D45 and D110](../folding/tucks-and-reverse-folds.md); the screen's choices are D56 and D57 above.
 
 - **The step list** names them: "Tuck" (a valley tuck as the player sees it) and "Mountain tuck", "Inside reverse fold", "Outside reverse fold"; a mirrored pair reads "Tucks, both sides" or "Inside reverse folds, both sides".
 - **Turning a step** makes a tuck the other way ("Make it a mountain tuck") and a reverse fold the other way ("Make it an outside reverse fold"); the partner of a pair is made again by the engine. If the engine does not fold the plane with the step turned, the row says "Made the other way, this step does not fold." and offers no button. Undo, redo, delete and Turn over treat these steps like folds.
@@ -679,7 +679,11 @@ How the code does it: [The Throw step](../../crates/paper-app/README.md#the-thro
 | `TooThick` | "Too many layers to fold this close to the edge." |
 | `PassesThrough` (tuck) | "To slide under the layers above, the flap would pass through the marked paper." |
 | `PassesThrough` (reverse fold) | "The tip would pass through the marked paper." |
-| `NoSpine` | "A reverse fold needs a flap folded in two, with the line across its fold." |
+| `NoSpine`, `NoFold` | "A reverse fold needs a flap folded in two, with the line across its fold." |
+| `NoSpine`, `Several` | "This tip can open at more than one of its folds. Choose another line, or fewer flaps." |
+| `NoSpine`, `HeldShut` | "The marked flap holds the tip shut. Unfold it first." |
+| `NoSpine`, `LooseLayer` | "The marked layer lies loose inside the tip, and nothing says which side it goes with. Choose another line." |
+| `NoSpine`, `SideNotHeld` | "The marked part of the tip hangs on no paper beyond the line, so nothing turns it. Choose another line." |
 
 - An empty state invites the next action. The steps list of a blank sheet reads: "A blank sheet. Drag a corner onto another point to make the first fold."
 

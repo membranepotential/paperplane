@@ -82,8 +82,9 @@ pub enum Step {
     Fold { line: LineSpec, direction: Direction, flaps: FlapChoice },
     /// Fold a flap by 180° into a pocket, right on or under the paper it hangs on (D43).
     Tuck { line: LineSpec, direction: Direction, flaps: FlapChoice },
-    /// Reverse the tip of a flap that is folded onto itself (D44).
-    Reverse { line: LineSpec, way: ReverseWay, flaps: FlapChoice },
+    /// Reverse the tip of a flap that is folded onto itself (D44). `spine` names by a
+    /// point of the paper where the tip opens, where it can open at more than one place (D110).
+    Reverse { line: LineSpec, way: ReverseWay, flaps: FlapChoice, spine: Option<PaperPoint> },
 }
 
 pub enum Direction { Valley, Mountain }
@@ -199,13 +200,13 @@ Input: a packet, a line in packet coordinates, a direction, and a flap choice.
 | The packet must not have too many facets. | A fold or a bend that would cut the paper into more than 2,000 facets (`Packet::MAX_FACETS`) is refused. See [running times and limits](#running-times-and-limits). | `TooManyFacets { facets }` |
 | The fold must not be too thick. | A flap of `k` layers bends around a radius of about `k · thickness`. `k` is the largest number of moving layers that lie on each other along the line. The fold is refused if no corner of the flap lies at least 3 radii from the line. The factor 3 is an estimate, see [open points](#open-points). | `TooThick { layers }` |
 | No paper may pass through paper. | Tucks and reverse folds only: their paper lands inside the packet, so the engine checks the new layer order with the conditions of a flat folding ([D43](tucks-and-reverse-folds.md#the-rule-against-paper-through-paper)). A plain fold lands outside and needs no such check. | `PassesThrough { by, at }` |
-| A reverse fold needs a flap with a spine. | Reverse folds only: the moved paper is folded onto itself along a crease that ends on the line, and falls into two halves there; of several such lines, the one with the newest fold is the spine, and two from the same step are refused ([D44](tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways)). | `NoSpine { at }` |
+| A reverse fold needs a tip that opens at one place between its layers. | Reverse folds only: the tip opens like a book, the paper below that place turning one way and the paper above it the other, joined only by folds on one straight line that runs to the line (the spine). The rule reads the paper as it lies, not the order of the steps. Where the paper leaves several places, the step names one by a point of the paper on its spine (`spine`); without a name it folds only if the places that fold give the same paper ([D110](tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers)). | `NoSpine { at, why, candidates }`; `why` is `NoFold`, `Several`, `HeldShut`, `LooseLayer` or `SideNotHeld` |
 
 Kawasaki's and Maekawa's theorems are not rules. Every packet satisfies them by construction. They are test oracles instead, see [the fuzz test](#the-fuzz-test).
 
 ### What step-by-step folds cannot do (yet)
 
-(Rewritten 2026-12-10.) The engine folds three kinds of move: the fold, the tuck and the reverse fold. The fold screen offers folds and crease steps only; its tools for the other two are in work. Some moves of origami stay out.
+(Rewritten 2026-12-10.) The engine folds three kinds of move: the fold, the tuck and the reverse fold. The fold screen reaches the other two from its button "Tuck, reverse" ([D89](../interface/README.md#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there)). Some moves of origami stay out.
 
 **What the engine can do.** Each move mirrors the paper it moves across the line, as a fold does. The moves differ in where that paper lands in the layers.
 
@@ -217,15 +218,15 @@ Kawasaki's and Maekawa's theorems are not rules. Every packet satisfies them by 
 
 Mirrored folds, symmetry and shaping treat the new moves as [D45](tucks-and-reverse-folds.md#d45-tucks-and-reverse-folds-pair-and-open-like-folds-where-paper-allows) says: a tuck pairs with a tuck and opens like a fold; a reverse fold pairs with a reverse fold of the same way and never opens. The corpus has one plane that needs both moves, the Zip Dart (`crates/paper-fold/tests/corpus/zip_dart.ron`). [model.md](model.md) explains the mathematics of all three.
 
-**What the fold screen cannot do yet.** It has no tool for a tuck and none for a reverse fold; both are in work. A program with these steps folds and flies, and the step list shows them, for now under the name of a fold, but the player cannot make them on the screen.
+**What the fold screen cannot do yet.** It has no tool for a squash fold or for a line from two alignments ([D109](fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has), [D108](aligned-lines.md)), and it cannot name the spine of a reverse fold: a tip that opens at more than one place is refused, with the reason (D110).
 
 **What stays out.**
 
 | Move | Why | Where it is argued |
 |---|---|---|
-| Reverse fold of a flap with two spines, or with more than two halves at the line | The engine cannot tell which layers go which way. It refuses such a flap as `NoSpine`; the player can reverse it in parts. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
+| Reverse fold that opens a tip at two places at once, each with its own two sides | One step turns two sides. A tip with several places to open is reversed at the one that the step names (D110); the player reverses the others in further steps. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
 | Reverse fold opened partly, or a keel opened with a reverse fold in it | Four creases meet at the tip and move together; one hinge angle per step cannot say that. | [D45, shaping](tucks-and-reverse-folds.md#shaping-d9) |
-| Squash fold, open sink | Not built. The squash fold is designed as a third motion of a flap with a spine ([D109](fold-moves.md#d109-the-squash-fold-is-a-third-motion-of-a-flap-with-a-spine)); a sink stays out. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
+| Open sink | A sink turns paper through itself. It stays out. The squash fold is built, as two steps that the engine makes from the hinge ([D109](fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)). | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
 | Crimp as one step | A crimp is two reverse folds and can be made as two steps. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
 | Tuck into a pocket that does not open onto the flap's own paper | No plane of the research needs it. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
 | Tape | Left out (decided 2026-12-09). Its main job is to hold layers together, which only matters once crease springs exist. | this page |
