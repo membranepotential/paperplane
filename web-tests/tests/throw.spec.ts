@@ -8,7 +8,7 @@
  * for a time: a flight lasts as long as the flight model says.
  */
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { open, press, settle, state, type ThrowState } from "./app";
+import { open, press, settle, state, untilOn, type ThrowState } from "./app";
 
 /** Milliseconds a throw by aim and hold is held: a third of the charge gauge. */
 const HOLD = 400;
@@ -64,8 +64,9 @@ async function openThrow(page: Page, testInfo: TestInfo): Promise<string[]> {
   return problems;
 }
 
-/** Presses a control without waiting for the program to rest: a flight follows. */
+/** Presses a control once it is on, without waiting for the program to rest: a flight follows. */
 async function pressAndGo(page: Page, name: string, testInfo: TestInfo) {
+  await untilOn(page, name);
   const rect = (await state(page)).controls[name];
   expect(rect, `control ${name} is on screen`).toBeTruthy();
   const [x, y] = [rect.x + rect.width / 2, rect.y + rect.height / 2];
@@ -116,9 +117,11 @@ test("a throw by aim and hold flies, lands, and the card says what happened", as
   await reaches(page, "landed");
   await expectACard(page);
   const { flight } = await thrown(page);
-  // Holding fills the gauge from the gentlest toss (2 to 3 m/s) towards a hard throw (27 m/s).
+  // Holding fills the gauge from the gentlest toss (2 to 3 m/s) towards a
+  // hard throw at the top speed, 25 m/s (`settings::FASTEST`); the error of
+  // the arm changes the direction, not the speed.
   expect(flight?.speed, "the hold threw harder than the gentlest toss").toBeGreaterThan(3);
-  expect(flight?.speed).toBeLessThan(27);
+  expect(flight?.speed, "no faster than the top speed").toBeLessThanOrEqual(25);
   expect(problems).toEqual([]);
 });
 

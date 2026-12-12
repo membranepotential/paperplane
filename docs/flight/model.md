@@ -688,7 +688,7 @@ $$\mathbf{q}_w = R_y(-\text{heading})\,R_z(\text{elevation}), \qquad \mathbf{v} 
 
 **The error of the hand** is not part of the flight crate. The throw screen of the app adds it before it calls the simulation (`released` in `crates/paper-app/src/throw_stage/settings.rs`; [D25](README.md#d25-what-a-small-error-of-the-release-does)):
 
-- The player charges a throw between the gentlest toss and 27 m/s; the speed is $V = V_{min} \left( 27 / V_{min} \right)^{charge}$, with $V_{min}$ the plane's slowest speed held between 2 and 3 m/s.
+- The player charges a throw between the gentlest toss and 25 m/s (`FASTEST`); the speed is $V = V_{min} \left( 25 / V_{min} \right)^{charge}$, with $V_{min}$ the plane's slowest speed held between 2 and 3 m/s.
 - A direction error of at most 0.5° (gentlest toss) to 4.0° (hardest throw), linear in the charge, in a random direction. It is split into elevation and heading.
 - A bank error of at most 1.0° to 6.0°, never smaller than a quarter of its bound, to a random side.
 - Speed and pitch offset are exact. The app sets no yaw offset and no spin.
@@ -1215,7 +1215,7 @@ All are choices ([D20](README.md#d20-a-flight-report-from-the-trajectory-and-the
 
 | Name in code | Value | Meaning |
 |---|---|---|
-| `Strength` | 5, 9, 27 m/s | toss, firm throw, hard throw |
+| `Strength` | 5, 9, 25 m/s | toss, firm throw, hard throw |
 | `GENTLEST`, `SLOWEST_HAND` | 3, 2 m/s | bounds of the gentlest toss |
 | `DIRECTION` | 0.5° to 4.0° | bound of the direction error, gentlest to hardest |
 | `BANK` | 1.0° to 6.0° | bound of the bank error |

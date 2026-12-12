@@ -220,6 +220,20 @@ export async function settle(page: Page) {
   );
 }
 
+/**
+ * Waits until control `name` is on screen and on. For a moment after the
+ * throw screen became another, its controls are off and take no press (D92,
+ * `Session::takes_presses`); a press then would be lost.
+ */
+export async function untilOn(page: Page, name: string) {
+  await expect
+    .poll(async () => (await state(page)).controls[name]?.enabled ?? false, {
+      message: `control ${name} is on`,
+      timeout: test.info().timeout * SETTLE_SHARE,
+    })
+    .toBe(true);
+}
+
 /** Taps with a finger on a phone and clicks with the mouse elsewhere, in the middle of a control. */
 export async function press(page: Page, name: string, testInfo: TestInfo) {
   const rect = (await state(page)).controls[name];
