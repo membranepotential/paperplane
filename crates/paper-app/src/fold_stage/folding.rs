@@ -31,7 +31,7 @@ pub use input::{Keys, pressed_anew, read_pointer};
 use measure_card::measure_card;
 use notes::note_line;
 use reason_card::reason_card;
-pub use scene::{Table, draw_grips, draw_line, exaggeration, lens};
+pub use scene::{Table, draw_grips, exaggeration, lens};
 use scene::{draw_measure, draw_proposal};
 pub use spines::spines_of;
 use tool_row::{Row, tool_row};
@@ -67,7 +67,7 @@ const YAW: Angle = Angle::from_degrees(0.0);
 const PITCH: Angle = Angle::from_degrees(58.0);
 
 /// The mirror line on the paper: a centre line, as in a technical drawing.
-const MIRROR_PEN: Pen = Pen::new(Ink::Pencil, Weight::Regular, Dash::DashDot);
+pub(super) const MIRROR_PEN: Pen = Pen::new(Ink::Pencil, Weight::Regular, Dash::DashDot);
 
 /// The question whether the later steps may go, while it is open: its
 /// dialog, and the answer if the player gave one in this frame. `None`
@@ -266,7 +266,7 @@ fn draw(
     let row = match state.pattern {
         PatternView::Large { .. } => {
             let command = pattern_view::show(ui, frame.view.rect, state, plane);
-            Row { command, hovered: None, detail: None, free: egui::Rect::NOTHING }
+            Row { command, hovered: None, detail: None, told: None, free: egui::Rect::NOTHING }
         }
         PatternView::InPanel => {
             tool_row(ui, frame, state, waiting.zip(proposal.as_ref()), &offered, &offered_moves, shown, keys)
@@ -340,6 +340,8 @@ fn draw(
             None => None,
         })
         .or_else(|| doing(state, &picks, gesture, aimed, proposal.as_ref(), reason.as_deref(), how, metrics.touch));
+    // Why an off button that was pressed is off (row 115).
+    let doing = tools::with_told(doing, row.told.clone());
     // While its line is chosen again, the step's problem is what the player
     // is mending: the hint line says how, not the problem again.
     let mending = matches!(under_way, Some(Aligning::Choosing(choice)) if choice.again.is_some());

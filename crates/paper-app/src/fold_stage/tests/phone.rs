@@ -1,17 +1,18 @@
 //! The narrow layout with a finger: everything the desktop does, with the
 //! tools in lists, the panels in the sheet and undo in the top bar.
 
-use egui::Rect;
-use paper_fold::{Preset, build};
+use egui::{Key, Modifiers, Rect};
+use paper_fold::{FoldError, Preset, build};
 use paper_geom::{DVec2, DVec3};
 
 use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre, fold_the_dart, shape_the_dart};
 use super::{Device, Player, frame_shift, same_panels};
 use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::propose::{Draft, Pick};
-use crate::fold_stage::{Action, FoldTool, Kind};
+use crate::fold_stage::{Action, FoldTool, Kind, text};
 use crate::plane::Origin;
 use crate::ui::room::FOR_A_FINGER;
+use crate::ui::text::fold_error;
 use crate::ui::theme;
 
 /// The smallest target a finger hits (D18 "Touch"), in points.
@@ -43,6 +44,96 @@ fn a_finger_folds_and_shapes_the_classic_dart_on_a_phone() {
     player.push("undo");
     player.push("undo");
     assert!(player.program().shape.bends.is_empty());
+}
+
+/// Weakness row 115: a finger does not rest on a button, so the tip of an
+/// off button never shows on a phone. A tap on one says its reason in the
+/// hint line instead, in the Fold and the Shape step, until the next press.
+#[test]
+fn a_tap_on_an_off_button_says_why_it_is_off() {
+    let mut player = Player::phone(Origin::Preset(Preset::ClassicDart));
+    assert!(!player.can_press("fold-move"), "\"Other folds\" waits for a line (D89)");
+    tap(&mut player, "fold-move");
+    assert!(player.hint_line().iter().any(|line| line == text::MOVES_NEED_A_LINE), "{:?}", player.hint_line());
+    player.click_at(player.view().center());
+    assert!(!player.hint_line().iter().any(|line| line == text::MOVES_NEED_A_LINE), "the next press takes it away");
+
+    player.push("step-shape");
+    player.push("bend-add");
+    player.app.advance(0.5);
+    player.click_at(player.at(0.04, 0.0));
+    player.click_at(player.at(0.0, 0.015));
+    assert!(!player.can_press("fold-flaps"), "one choice of flaps: {:?}", player.hint_line());
+    tap(&mut player, "fold-flaps");
+    assert!(player.hint_line().iter().any(|line| line == text::ONE_FLAP), "{:?}", player.hint_line());
+}
+
+/// A tap on the button `name`, also while it is off, and the frame after
+/// it that the tap asks for: the reason of an off button shows from then.
+fn tap(player: &mut Player, name: &str) {
+    player.click_at(player.app.control(name).expect("the button shows").rect.center());
+    player.app.advance(0.0);
+}
+
+/// Review R34: a tap on the grey button of a refused line leaves the
+/// refusal's reason in the hint line, in the Fold and the Shape step.
+#[test]
+fn a_tap_on_the_grey_button_of_a_refused_line_keeps_the_reason() {
+    let mut player = Player::phone(Origin::BlankSheet);
+    player.tool(FoldTool::TwoPoints);
+    player.click_at(player.at(0.0, 0.0));
+    player.click_at(player.at(W, 0.0));
+    let reason = fold_error(&FoldError::LineMissesPaper);
+    let shows_reason = |player: &Player| player.app.texts().iter().any(|text| text.text.starts_with(reason));
+    assert!(shows_reason(&player), "{:?}", player.hint_line());
+    assert!(!player.can_press("fold-commit"));
+    tap(&mut player, "fold-commit");
+    assert!(shows_reason(&player), "the reason stays: {:?}", player.hint_line());
+
+    let mut player = Player::phone(Origin::Preset(Preset::ClassicDart));
+    player.push("step-shape");
+    player.push("bend-add");
+    player.app.advance(0.5);
+    player.click_at(player.at(0.0, 0.0));
+    player.click_at(player.at(0.04, 0.0));
+    let refused = player.hint_line();
+    assert!(!player.can_press("bend-commit"), "a line along an edge does not bend: {refused:?}");
+    tap(&mut player, "bend-commit");
+    assert_eq!(player.hint_line(), refused, "the reason stays");
+    assert!(!player.hint_line().iter().any(|line| line == text::BEND_NEEDS_A_LINE));
+}
+
+/// Review R34: the reason of a grey button shows only while the button is
+/// still off for it, and a key or a step change ends it.
+#[test]
+fn the_reason_of_a_grey_button_ends_when_it_is_no_longer_true() {
+    // While a list is open, the other buttons are off with the reason
+    // that the list is open; a press on one closes the list, and with it
+    // the reason.
+    let mut player = Player::phone(Origin::BlankSheet);
+    crease_the_centre(&mut player);
+    aim_the_corner_fold(&mut player);
+    player.push("fold-move");
+    assert!(matches!(player.action(), Action::Choosing(_)), "the list is open: {:?}", player.action());
+    tap(&mut player, "fold-mirror");
+    assert!(!matches!(player.action(), Action::Choosing(_)), "the list is closed");
+    assert!(!player.hint_line().iter().any(|line| line == text::LIST_OPEN), "{:?}", player.hint_line());
+
+    let mut player = Player::phone(Origin::Preset(Preset::ClassicDart));
+    let says = |player: &Player| player.hint_line().iter().any(|line| line == text::MOVES_NEED_A_LINE);
+    for end in ["Escape", "undo", "a step change"] {
+        tap(&mut player, "fold-move");
+        assert!(says(&player), "{end}: {:?}", player.hint_line());
+        match end {
+            "Escape" => player.key(Key::Escape),
+            "undo" => player.key_with(Modifiers::COMMAND, Key::Z),
+            _ => {
+                player.push("step-shape");
+                player.push("step-fold");
+            }
+        }
+        assert!(!says(&player), "{end} ends the reason: {:?}", player.hint_line());
+    }
 }
 
 /// What a finger presses is at least 44 points high and wide.

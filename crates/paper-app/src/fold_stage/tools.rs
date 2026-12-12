@@ -20,10 +20,11 @@
 //! sizes, and with them the places, follow from the row's buttons alone,
 //! never from the state.
 
-use egui::{Color32, Key, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
+use egui::{Color32, Event, Key, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
 use paper_fold::ReverseWay;
 use paper_geom::DVec3;
 
+use super::hint::Said;
 use super::propose::{Kind, Move};
 use super::{FoldTab, FoldTool, text};
 use crate::screen::{PanelAreas, ScreenFrame};
@@ -264,6 +265,10 @@ pub struct Drawn {
     /// list whose button is not is closed by its screen: what it chose
     /// from is gone.
     pub opener: Option<Rect>,
+    /// Why the off button the player pressed last is off, while it still
+    /// is: its present tip (weakness row 115). A finger does not rest on a
+    /// button, so on a touch screen the tip never shows.
+    pub told: Option<String>,
 }
 
 /// The size of each button of `tools`: that of its widest label.
@@ -333,6 +338,18 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
     };
     let mut pressed = None;
     let mut opener = None;
+    // The off button pressed last is forgotten at the next press of the
+    // pointer or of a key: Escape, Enter, undo and the arrows change
+    // what the player is doing.
+    let anew = ui.input(|input| {
+        input.pointer.any_pressed()
+            || input.raw.events.iter().any(|event| matches!(event, Event::Key { pressed: true, .. }))
+    });
+    if anew {
+        ui.ctx().data_mut(|data| data.remove::<TestId>(told_id()));
+    }
+    let asked: Option<TestId> = ui.ctx().data(|data| data.get_temp(told_id()));
+    let mut told = None;
     let mut draw_row = |ui: &mut Ui, row: &[Tool<'a>], placed: &[Rect], pressed_at: fn(usize) -> Pressed| {
         for (index, (tool, rect)) in row.iter().zip(placed).enumerate() {
             if !view.contains_rect(*rect) {
@@ -341,6 +358,18 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
             let tool = beside_the_list(tool);
             if button(ui, &tool, *rect) {
                 pressed = Some(pressed_at(index));
+            }
+            // The button's own response: a click on a list over it is not
+            // a click on it.
+            let clicked = || ui.ctx().read_response(egui::Id::unique(tool.id.as_str())).is_some_and(|r| r.clicked());
+            if tool.look == FreeLook::Off && clicked() {
+                // Shown from the next frame on, while the button is still
+                // off: a press that closes a list turns it on again.
+                ui.ctx().data_mut(|data| data.insert_temp(told_id(), tool.id.clone()));
+                ui.ctx().request_repaint();
+            }
+            if tool.look == FreeLook::Off && asked.as_ref() == Some(&tool.id) {
+                told = Some(tool.tip.to_owned());
             }
             if rows.open == Some(tool.id.as_str()) && tool.look != FreeLook::Off {
                 opener = Some(*rect);
@@ -354,7 +383,21 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
     if rows.waits {
         draw_row(ui, &rows.line, &line_placed, Pressed::Line);
     }
-    Drawn { pressed, top: top_placed, line: line_placed, places, opener }
+    Drawn { pressed, top: top_placed, line: line_placed, places, opener, told }
+}
+
+/// What the player is `doing`, for the hint line, with the reason `told`
+/// of an off button they pressed: after a refusal, never in its place.
+pub fn with_told(doing: Option<Said>, told: Option<String>) -> Option<Said> {
+    match doing {
+        Some((_, Tone::Problem)) => doing,
+        _ => told.map(|told| (told, Tone::Guide)).or(doing),
+    }
+}
+
+/// Where the off button the player pressed last is kept, by its name.
+fn told_id() -> egui::Id {
+    egui::Id::unique("fold-off-button-told")
 }
 
 /// What the player did in a list that a button of the rows opened, in one

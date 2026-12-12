@@ -1,15 +1,22 @@
 //! The Shape step: the sliders of the folds that open, the bends, and what
 //! the engine refuses.
 
-use paper_fold::{FoldProgram, Preset, build};
-use paper_geom::DVec2;
+use std::sync::Arc;
 
-use super::Player;
+use egui::Key;
+use paper_fold::{FoldProgram, Preset, build};
+use paper_geom::{DVec2, DVec3};
+
 use super::folding::{H, HALF, W, fold_the_dart};
+use super::{Device, Player};
+use crate::fold_stage::folding::MIRROR_PEN;
 use crate::fold_stage::gesture::Gesture;
-use crate::fold_stage::shaping::{angle_of, signed_angle};
-use crate::fold_stage::{Action, ShapeControl, orient};
+use crate::fold_stage::shaping::{SHAPE_SPOT, angle_of, signed_angle};
+use crate::fold_stage::steps::Role;
+use crate::fold_stage::{Action, Bending, ShapeControl, orient, text};
 use crate::plane::Origin;
+use crate::ui::pen::Pen;
+use crate::ui::theme;
 
 fn dart() -> Player {
     let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
@@ -116,7 +123,7 @@ fn a_bend_is_drawn_turned_and_removed_as_a_pair() {
     assert!(player.app.control("bend-0").is_none());
 
     player.push("bend-add");
-    assert!(matches!(player.action(), Action::Bending(Gesture::Idle)));
+    assert!(matches!(player.action(), Action::Bending(Bending { gesture: Gesture::Idle, beside: false })));
     player.app.advance(0.5);
     player.click_at(player.at(0.04, 0.0));
     player.click_at(player.at(0.0, 0.015));
@@ -156,6 +163,120 @@ fn a_bend_without_mirror_bends_one_side() {
     player.push("bend-commit");
     assert_eq!(player.program().shape.bends.len(), 1);
     assert!(player.app.shows_text("Not symmetric: bend 1 has no partner"), "{:?}", player.app.texts());
+}
+
+/// D114: "Bend a corner" leaves the plane in its shape and the view where
+/// it is. The two points of the line are marked on the plane, a click or
+/// tap beside it says so, and the preview shows the bend made on the plane.
+/// With a mouse and with a finger.
+#[test]
+fn a_bend_line_is_marked_on_the_plane_in_its_shape() {
+    for mut player in
+        [Player::desktop(Origin::Preset(Preset::ClassicDart)), Player::phone(Origin::Preset(Preset::ClassicDart))]
+    {
+        let finger = player.device == Device::Finger;
+        player.push("step-shape");
+        player.show_shape_controls();
+        player.push("bend-remove-0");
+        player.close_the_sheet();
+        player.app.advance(0.5);
+        let camera = |player: &Player| player.app.scene().expect("a frame ran").camera;
+        let shown = |player: &Player| {
+            let paper = player.app.scene().and_then(|scene| scene.paper.clone());
+            paper.expect("the view shows paper").geometry
+        };
+        let shaped = Arc::clone(player.plane().flight_ready().expect("the dart shapes").geometry());
+        let before = camera(&player);
+
+        player.push("bend-add");
+        player.app.advance(0.5);
+        assert_eq!(camera(&player), before, "{finger}: nothing in the view moves (D92)");
+        assert_eq!(*shown(&player), *shaped, "{finger}: the plane keeps its shape");
+        player.click_at(player.view().left_bottom() + egui::vec2(10.0, -10.0));
+        let beside = text::bend_beside(finger);
+        assert!(player.hint_line().contains(&beside), "{finger}: {:?}", player.hint_line());
+
+        // While the second point is dragged, the plane shows as the pointer
+        // meets it, so the dots lie on the paper they stand for (R34 7).
+        player.down(player.at(0.04, 0.0));
+        player.to(player.at(0.02, 0.008));
+        player.to(player.at(0.0, 0.015));
+        assert!(matches!(player.action(), Action::Bending(Bending { gesture: Gesture::Dragging { .. }, .. })));
+        assert_eq!(*shown(&player), *shaped, "{finger}: unbent while the point is dragged");
+        player.up(player.at(0.0, 0.015));
+        let waits = "The corner bends on both wings. Not bent yet.";
+        assert!(player.hint_line().iter().any(|line| line == waits), "{finger}: {:?}", player.hint_line());
+        assert!(shown(&player).panels().len() > shaped.panels().len(), "{finger}: the preview shows the bend made");
+        assert_eq!(camera(&player), before, "{finger}");
+        player.push("bend-commit");
+        assert_eq!(player.program().shape.bends.len(), 2, "{finger}");
+    }
+}
+
+/// Row 26: while a bend line is laid with "Mirror" on, the mirror line
+/// shows on the plane, drawn as in the Fold step; with "Mirror" off it does
+/// not.
+#[test]
+fn the_mirror_line_shows_on_the_plane_while_a_bend_line_is_laid() {
+    let mut player = dart();
+    let pencil = theme::scene_colour(MIRROR_PEN.colour());
+    let mirror_line = |player: &Player| {
+        let lines = &player.app.scene().expect("a frame ran").lines;
+        lines.iter().filter(|line| line.colour == pencil).map(|line| line.from.distance(line.to)).sum::<f64>()
+    };
+    assert_eq!(mirror_line(&player), 0.0, "at rest the plane shows no mirror line");
+    player.push("bend-add");
+    player.app.advance(0.5);
+    assert!(player.state().mirror);
+    // The long centre line of the A4 sheet is 297 mm long; dashes leave gaps.
+    let shown = mirror_line(&player);
+    assert!(shown > 0.1 && shown < 0.3, "{shown} m of the mirror line");
+    player.push("fold-mirror");
+    assert!(!player.state().mirror);
+    assert_eq!(mirror_line(&player), 0.0, "with Mirror off it goes");
+}
+
+/// Review R34, point 6: with "Mirror" off a bend line crosses both wings
+/// of the packet, and a bend takes one of them. The green line shows only
+/// on the wing that bends, and the hint line says that only the paper with
+/// the green line bends. The first offer is the upper wing of the packet,
+/// whichever wing the player pointed at; "Flaps" offers the lower wing
+/// alone too.
+#[test]
+fn with_mirror_off_the_bend_line_shows_only_on_the_wing_that_bends() {
+    let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
+    let mut unbent = player.program().clone();
+    unbent.shape.bends.clear();
+    player.open(unbent);
+    player.push("step-shape");
+    player.push("fold-mirror");
+    let shaped = Arc::clone(player.plane().flight_ready().expect("shapes").geometry());
+    let tip = |x: f64| SHAPE_SPOT + orient::on_plane(shaped.panels(), DVec2::new(x, 0.001)).expect("on the plane");
+    let (left, right) = (tip(0.001), tip(W - 0.001));
+    let green = theme::scene_colour(Pen::VALLEY.colour());
+    let wings = |player: &Player| {
+        let lines = &player.app.scene().expect("a frame ran").lines;
+        let near = |tip: DVec3| {
+            let green = lines.iter().filter(|line| line.colour == green);
+            green.filter(|line| ((line.from + line.to) / 2.0).distance(tip) < 0.05).count()
+        };
+        (near(left) > 0, near(right) > 0)
+    };
+    let only_green = |player: &Player| player.hint_line().iter().any(|line| line == text::bend_waiting(1, true));
+    for (first, second) in [((0.04, 0.0), (0.0, 0.015)), ((W - 0.04, 0.0), (W, 0.015))] {
+        player.push("bend-add");
+        player.app.advance(0.5);
+        player.click_at(player.at(first.0, first.1));
+        player.click_at(player.at(second.0, second.1));
+        assert!(player.can_press("bend-commit"), "the line bends: {:?}", player.hint_line());
+        assert_eq!(wings(&player), (true, false), "the upper wing, the left one, bends first");
+        assert!(only_green(&player), "the line crosses the other wing too: {:?}", player.hint_line());
+        player.push("fold-flaps");
+        player.push("flap-choice-1");
+        assert_eq!(wings(&player), (false, true), "\"Flaps\" bends the lower wing alone");
+        assert!(only_green(&player), "{:?}", player.hint_line());
+        player.key(Key::Escape);
+    }
 }
 
 /// What is wrong with the way a hand-folded dart stands in its frame, if
@@ -212,4 +333,32 @@ fn a_hand_folded_dart_stands_upright_in_every_order_of_its_sliders() {
     player.slide("hinge-5", 90.0, WHOLE);
     assert_eq!(stands_wrong(player.program(), false), None, "the keel alone");
     assert!(player.plane().flight_ready().is_ok());
+}
+
+/// Weakness row 25: the keel of the Nakamura lock and of Suzanne, opened
+/// and set back, leaves the plane as it started. On the way the nose the
+/// screen finds turns by more than 0.1°, which stored another axis, and the
+/// name said ", changed".
+#[test]
+fn a_keel_opened_and_set_back_leaves_the_plane_unchanged() {
+    for preset in [Preset::NakamuraLock, Preset::Suzanne] {
+        let mut player = Player::desktop(Origin::Preset(preset));
+        player.push("step-shape");
+        // The screen names Suzanne's keel by its step only: the fold that
+        // opens alone.
+        let openings = &player.state().insight.openings;
+        let keel = openings.iter().find(|opening| opening.role == Role::Keel);
+        let keel = keel.or_else(|| openings.iter().find(|opening| opening.steps.len() == 1));
+        let step = keel.unwrap_or_else(|| panic!("{preset:?}: {openings:?}")).steps[0];
+        let (name, degrees) = (format!("hinge-{step}"), angle_of(player.program(), step));
+        let away = if degrees > 90.0 { degrees - 10.0 } else { degrees + 10.0 };
+        player.slide(&name, away, WHOLE);
+        assert_eq!(angle_of(player.program(), step), away, "{preset:?}: the keel opened");
+        player.slide(&name, degrees, WHOLE);
+        assert_eq!(angle_of(player.program(), step), degrees, "{preset:?}: the keel is back");
+        assert_eq!(player.program(), &preset.program(), "{preset:?}");
+        assert!(!player.plane().source().changed, "{preset:?}");
+        let named = format!("{}, changed", preset.name());
+        assert!(!player.app.texts().iter().any(|text| text.text.contains(&named)), "{preset:?}");
+    }
 }

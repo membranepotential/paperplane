@@ -41,6 +41,8 @@
 //! - `sight`: what is derived from the packet in the view, kept until the
 //!   packet or the side it is seen from changes.
 //! - `bench`: where the flat packet lies in the world.
+//! - `aim`: where the pointer falls on the shaped plane, and where a place
+//!   of the packet shows on it: a bend line is marked there (D114).
 //! - `folding` draws the Fold step, `shaping` the Shape step, `panels` the
 //!   lists and drawings both share.
 //!
@@ -58,6 +60,7 @@
 //!
 //! Text lives in [`text`].
 
+mod aim;
 mod align;
 mod bench;
 mod folding;
@@ -270,7 +273,7 @@ impl Menu {
     /// that waited behind it waits again.
     fn closed(&self) -> Action {
         match *self {
-            Menu::BendFlaps { draft, flaps } => Action::Bending(Gesture::Proposed { draft, pick: flaps }),
+            Menu::BendFlaps { draft, flaps } => Action::Bending(Bending::waiting(draft, flaps)),
             _ => match self.waiting() {
                 Some(Waiting { draft, pick }) => Action::Line(Gesture::Proposed { draft, pick }),
                 None => Action::default(),
@@ -310,12 +313,28 @@ enum Action {
     /// A list of the free rows is open: of the Fold step, or the flaps of
     /// a bend line in the Shape step.
     Choosing(Menu),
-    /// Shape step: choosing the line of a bend, on the packet laid flat.
-    /// A bend has no move: only its flaps are chosen.
-    Bending(Gesture<FlapPick>),
+    /// Shape step: choosing the line of a bend, on the shaped plane (D114).
+    Bending(Bending),
     /// Fold step: a line of "Align" under way, not yet a line that waits
     /// (D112). Once it is one, it waits as `Line(Gesture::Proposed)`.
     Aligning(Aligning),
+}
+
+/// A bend line under way in the Shape step (D114). A bend has no move:
+/// only its flaps are chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Bending {
+    gesture: Gesture<FlapPick>,
+    /// The last click or tap met no paper of the plane. The hint line says
+    /// so until the next press.
+    beside: bool,
+}
+
+impl Bending {
+    /// The bend line `draft` waits for its button, with `flaps`.
+    fn waiting(draft: Draft, flaps: FlapPick) -> Bending {
+        Bending { gesture: Gesture::Proposed { draft, pick: flaps }, beside: false }
+    }
 }
 
 impl Default for Action {
@@ -762,7 +781,8 @@ impl FoldState {
             Command::MirrorLine(mirror) => {
                 // The two halves of the plane are other paper now.
                 let mirrored = FoldProgram { mirror, ..plane.program().clone() };
-                let mirrored = shaping::with_its_nose_found(mirrored, self.insight.folded(plane));
+                let written = &plane.start_program().shape.orientation;
+                let mirrored = shaping::with_its_nose_found(mirrored, self.insight.folded(plane), written);
                 self.edit_program(plane, mirrored);
             }
             shape @ (Command::Hinge { .. }
@@ -795,7 +815,7 @@ impl FoldState {
     fn change_line(&mut self, change: impl FnOnce(Draft, Pick) -> (Draft, Pick)) {
         match &mut self.action {
             Action::Line(Gesture::Proposed { draft, pick }) => (*draft, *pick) = change(*draft, *pick),
-            Action::Bending(Gesture::Proposed { draft, pick: flaps }) => {
+            Action::Bending(Bending { gesture: Gesture::Proposed { draft, pick: flaps }, .. }) => {
                 let (changed, pick) = change(*draft, Pick::of(Move::Fold).with_flaps(*flaps));
                 (*draft, *flaps) = (changed, pick.flaps);
             }

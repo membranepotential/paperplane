@@ -29,6 +29,8 @@ pub(in crate::fold_stage) struct Row {
     /// The second line of an entry of the list of moves, for the hint
     /// line, where the entries are one line each.
     pub(super) detail: Option<&'static str>,
+    /// Why the off button pressed last is off, while it is.
+    pub(super) told: Option<String>,
     pub(super) free: Rect,
 }
 
@@ -398,7 +400,7 @@ pub(super) fn tool_row(
         }
     });
     let (chosen, hovered, detail) = from_list.unwrap_or((None, None, None));
-    Row { command: command.or(chosen), hovered, detail, free: drawn.places.free }
+    Row { command: command.or(chosen), hovered, detail, told: drawn.told, free: drawn.places.free }
 }
 
 fn kind_id(kind: Kind) -> TestId {

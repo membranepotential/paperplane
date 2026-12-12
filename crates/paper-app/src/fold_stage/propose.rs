@@ -349,7 +349,7 @@ impl FlapRun {
 const FLAPS_FOR_EVERY_RUN: usize = 8;
 
 /// The runs a player can choose from, of `total` flaps.
-fn every_run(total: usize) -> Vec<FlapRun> {
+pub(super) fn every_run(total: usize) -> Vec<FlapRun> {
     let mut runs: Vec<FlapRun> = if total <= FLAPS_FOR_EVERY_RUN {
         (0..total).flat_map(|first| (1..=total - first).map(move |count| FlapRun { first, count })).collect()
     } else {

@@ -12,7 +12,7 @@ use super::{Device, Player};
 use crate::fold_stage::bench;
 use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::propose::{Draft, Move, Pick};
-use crate::fold_stage::{Action, FoldTool, Kind, Menu, ShapeControl, ShapeRefusal, Waiting, text};
+use crate::fold_stage::{Action, Bending, FoldTool, Kind, Menu, ShapeControl, ShapeRefusal, Waiting, text};
 use crate::plane::Origin;
 use crate::ui::room::FOR_A_FINGER;
 
@@ -136,7 +136,7 @@ fn a_plane_that_does_not_fold_says_so_in_every_state_of_the_hint_line() {
         player.app.core_mut().app_mut().fold.refused = Some(refusal);
         player.app.advance(0.0);
         player.says_it_does_not_fold("a refused change of the shape");
-        player.take(Action::Bending(Gesture::Idle));
+        player.take(Action::Bending(Bending::default()));
         player.says_it_does_not_fold("a bend line");
         player.click_at(player.at(0.02, 0.0));
         player.says_it_does_not_fold("the first point of a bend line");

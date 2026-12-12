@@ -4,8 +4,9 @@
 //! A fold that can open has a slider for its angle: 180° is pressed flat,
 //! as folded. The two folds of a mirrored pair share one slider until the
 //! player takes them apart. A bend is a slight fold along a new line; the
-//! player draws that line on the packet laid flat, between two points of
-//! its edges.
+//! player marks that line on the shaped plane, between two points of its
+//! edges (D114). The line is stored on the finished packet, as the engine
+//! cuts a bend there.
 //!
 //! A change the engine refuses is not made: the control keeps its last
 //! value that works, and says why it goes no further.
@@ -14,30 +15,32 @@ use std::sync::Arc;
 
 use egui::{Pos2, Ui};
 use paper_fold::{
-    Bend, BuildError, Direction, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner, Packet,
-    Shape, ShapeError, Up, ViewFrom, flaps, partner_bend, resolve_line, shape,
+    Bend, BuildError, Direction, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner,
+    Orientation, Packet, PlaneGeometry, Shape, ShapeError, Up, ViewFrom, flaps, partner_bend, resolve_line, shape,
 };
-use paper_geom::{Angle, DVec2, DVec3, Line2};
-use paper_render::{Exaggeration, Pose};
+use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Line2};
+use paper_render::Pose;
 
-use super::bench::Bench;
-use super::folding::{self, Table, exaggeration, read_pointer};
-use super::gesture::{Gesture, Reach};
+use super::aim::{self, Aim};
+use super::folding::{self, MIRROR_PEN, read_pointer};
+use super::gesture::{Gesture, Grip, Reach};
 use super::hint;
 use super::orient::{Folded, SAME_ANGLE, on_plane, orientation_of};
 use super::panels::Measured;
 use super::pattern_view::{self, PatternView};
-use super::pick::{Picks, Ticks};
-use super::propose::{Draft, FlapPick, FlapRun, Flaps, Kind, Moved, halves_lie_on_each_other, left_of};
+use super::pick::Ticks;
+use super::propose::{Draft, FlapPick, FlapRun, Flaps, every_run, halves_lie_on_each_other};
 use super::sight::{self, AskedBend};
 use super::steps::{Drag, Held, Opening, other_way};
 use super::tools::{self, Glyph, Pressed, Rows, Tool};
 use super::{
-    Action, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Record, ShapeControl, ShapeRefusal, panels, text,
+    Action, Bending, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Record, ShapeControl, ShapeRefusal, panels,
+    text,
 };
 use crate::plane::{FlightReady, Plane};
 use crate::screen::{
-    CameraRequest, Ghost, GhostTone, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame, ScreenOutput,
+    CameraRequest, Ghost, GhostTone, Mark, MarkKind, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame,
+    ScreenOutput,
 };
 use crate::ui::pen::Pen;
 use crate::ui::registry::TestId;
@@ -52,9 +55,6 @@ const SHEET_RADIUS: f64 = 0.18;
 /// The camera on the shaped plane: from the front left.
 const YAW: Angle = Angle::from_degrees(-38.0);
 const PITCH: Angle = Angle::from_degrees(22.0);
-/// The camera on the packet laid flat for a bend line: from above the tail.
-const FLAT_YAW: Angle = Angle::from_degrees(0.0);
-const FLAT_PITCH: Angle = Angle::from_degrees(58.0);
 
 /// A fold pressed flat, in degrees: no hinge.
 const SHUT: f64 = 180.0;
@@ -64,6 +64,16 @@ const BEND_LIMIT: f64 = 45.0;
 const NEW_BEND: Angle = Angle::from_degrees(5.0);
 /// Half the length of the cross on the place a refusal names, in metres.
 const CROSS: f64 = 0.006;
+/// A panel of the plane with a bend that waits counts as bending where a
+/// corner lies farther than this from where it lies now, in metres: more
+/// than a paper's thickness, by which a facet the bend cuts may change its
+/// height, and less than 5° moves a corner 3 mm from the line.
+const BENDS: f64 = 2e-4;
+
+/// How far beside a bend line the paper is probed for whether it bends,
+/// in metres: at the bend's first angle of 5°, 3 mm from the line move
+/// by 0.26 mm, more than `BENDS`.
+const BESIDE: f64 = 3e-3;
 
 /// The tool that draws a bend line: through two points.
 const BEND_TOOL: FoldTool = FoldTool::TwoPoints;
@@ -79,8 +89,15 @@ pub fn angle_of(program: &FoldProgram, step: usize) -> f64 {
 /// The nose and the upper side are found again: they follow from the
 /// angles, whatever the order in which they were set. A slider set to the
 /// angle it has, or moved away and back, gives the program it started from.
-/// `folded` is the program's finished packet.
-pub fn with_hinges(program: &FoldProgram, folded: Folded<'_>, steps: &[usize], degrees: f64) -> FoldProgram {
+/// `folded` is the program's finished packet; `written` is the orientation
+/// the plane started with, see [`with_its_nose_found`].
+pub fn with_hinges(
+    program: &FoldProgram,
+    folded: Folded<'_>,
+    written: &Orientation,
+    steps: &[usize],
+    degrees: f64,
+) -> FoldProgram {
     let degrees = degrees.round().clamp(0.0, SHUT);
     let angle = Angle::from_degrees(degrees);
     let mut changed = program.clone();
@@ -99,7 +116,7 @@ pub fn with_hinges(program: &FoldProgram, folded: Folded<'_>, steps: &[usize], d
     if changed.shape.hinges == program.shape.hinges {
         return changed;
     }
-    with_its_nose_found(changed, folded)
+    with_its_nose_found(changed, folded, written)
 }
 
 /// The angle of a bend with its direction as a sign: a valley bend, which
@@ -135,17 +152,22 @@ pub fn with_bend_angle(program: &FoldProgram, bends: &[usize], degrees: f64) -> 
 /// `orient`. A plane that does not shape keeps the ones it has. A part that
 /// is found as the program has it stays as it is written: the axis while it
 /// points where the found nose points on the packet, the upper side while
-/// it is the same. So a preset or a saved plane keeps the axis it was
-/// written with, and its program does not change when its orientation
-/// does not. `folded` is the program's finished packet.
-pub fn with_its_nose_found(mut program: FoldProgram, folded: Folded<'_>) -> FoldProgram {
+/// it is the same. Else a part that is found as `written` has it is written
+/// as there: `written` is the orientation the plane started with, so a keel
+/// opened and set back, whose found nose turned by more than 0.1° on the
+/// way, gives the program the plane started with (weakness row 25). So a
+/// preset or a saved plane keeps the axis it was written with, and its
+/// program does not change when its orientation does not. `folded` is the
+/// program's finished packet.
+pub fn with_its_nose_found(mut program: FoldProgram, folded: Folded<'_>, written: &Orientation) -> FoldProgram {
     if let Some(found) = orientation_of(folded, program.mirror, &program.shape.hinges) {
         let orientation = &mut program.shape.orientation;
-        if !same_nose(folded.packet, &orientation.axis, &found.axis) {
-            orientation.axis = found.axis;
+        let nose = |axis: &LineSpec| same_nose(folded.packet, axis, &found.axis);
+        if !nose(&orientation.axis) {
+            orientation.axis = if nose(&written.axis) { written.axis } else { found.axis };
         }
         if !same_up(orientation.up, found.up) {
-            orientation.up = found.up;
+            orientation.up = if same_up(written.up, found.up) { written.up } else { found.up };
         }
     }
     program
@@ -179,8 +201,8 @@ pub struct BendOffer {
     pub bends: Vec<Bend>,
     /// The bend line on the packet.
     pub line: Line2,
-    /// The paper beyond the line, which bends.
-    pub corner: Vec<Moved>,
+    /// The plane with the bends made at their first angle: the preview.
+    pub shaped: Arc<PlaneGeometry>,
     pub flaps: Flaps,
     /// The choices of flaps the engine accepts: so many from the top.
     pub legal: Vec<FlapRun>,
@@ -205,11 +227,14 @@ pub struct BendRefusal {
 /// What a bend line the player has chosen comes to.
 pub type BendProposal = Result<BendOffer, Box<BendRefusal>>;
 
+/// The bends one choice of flaps adds and the plane they make, or why
+/// that choice does not bend.
+type Attempt = Result<(Vec<Bend>, PlaneGeometry), BendWhy>;
+
 /// The bends that the line `draft` would add to `shape`, or why not. The
 /// flaps are chosen as for a fold: see `propose`.
 pub fn propose_bend(
     packet: &Packet,
-    picks: &Picks,
     now: &Shape,
     draft: Draft,
     mirror: Option<MirrorLine>,
@@ -221,7 +246,7 @@ pub fn propose_bend(
         .map_err(|error| Box::new(BendRefusal { why: BendWhy::Line(error), line: None }))?;
     let refused = |why: BendWhy| Box::new(BendRefusal { why, line: Some(line) });
     let total = flaps(packet, &spec).map_err(|error| refused(BendWhy::Line(error)))?.len().max(1);
-    let attempt = |run: FlapRun| -> Result<Vec<Bend>, BendWhy> {
+    let attempt = |run: FlapRun| -> Attempt {
         let flaps = run.choice(total);
         let bend = Bend { line: spec, direction: Direction::Valley, angle: NEW_BEND, flaps };
         let mut bends = vec![bend.clone()];
@@ -236,26 +261,31 @@ pub fn propose_bend(
         let mut tried = now.clone();
         tried.bends.extend(bends.iter().cloned());
         match shape(packet, &tried) {
-            Ok(_) => Ok(bends),
+            Ok(shaped) => Ok((bends, shaped)),
             Err(ShapeError::Bend { error, .. }) => Err(BendWhy::Line(error)),
             Err(error) => Err(BendWhy::Shape(error)),
         }
     };
-    // A bend takes flaps from the top, as a valley fold does.
-    let mut tried: Vec<(FlapRun, Result<Vec<Bend>, BendWhy>)> =
-        (1..=total).map(FlapRun::top).map(|run| (run, attempt(run))).collect();
+    // With "Mirror" on a bend takes flaps from the top, as a valley fold
+    // does, and its mirror image the same on the other side. With it off
+    // every run is tried, so that "Flaps" also offers a lower wing alone
+    // (R34); the first offer still counts from the top.
+    let runs = if mirror.is_some() { (1..=total).map(FlapRun::top).collect() } else { every_run(total) };
+    let mut tried: Vec<(FlapRun, Attempt)> = runs.into_iter().map(|run| (run, attempt(run))).collect();
     let legal: Vec<FlapRun> = tried.iter().filter(|(_, bends)| bends.is_ok()).map(|(run, _)| *run).collect();
     let in_half = mirror.is_some_and(|mirror| halves_lie_on_each_other(packet, &mirror));
     let paired =
-        || tried.iter().filter(|(_, bends)| bends.as_ref().is_ok_and(|bends| bends.len() == 2)).map(|(run, _)| *run);
-    let suggested = paired().max().filter(|_| in_half).or(legal.iter().copied().max());
+        || tried.iter().filter(|(_, made)| made.as_ref().is_ok_and(|(bends, _)| bends.len() == 2)).map(|(run, _)| *run);
+    let from_the_top = legal.iter().copied().filter(|run| run.first == 0).max();
+    let suggested = paired().max().filter(|_| in_half).or(from_the_top).or(legal.first().copied());
     let chosen = match pick {
         FlapPick::Run(run) if legal.contains(&run) => run,
         _ => suggested.unwrap_or(FlapRun::top(total)),
     };
-    let (_, bends) = tried.swap_remove(chosen.count - 1);
-    let bends = bends.map_err(refused)?;
-    Ok(BendOffer { bends, line, corner: left_of(picks, &line), flaps: Flaps { chosen, total }, legal })
+    let at = tried.iter().position(|(run, _)| *run == chosen).unwrap_or(tried.len() - 1);
+    let (_, made) = tried.swap_remove(at);
+    let (bends, shaped) = made.map_err(refused)?;
+    Ok(BendOffer { bends, line, shaped: Arc::new(shaped), flaps: Flaps { chosen, total }, legal })
 }
 
 /// The place a refused shape names, on the paper.
@@ -290,16 +320,17 @@ impl FoldState {
     pub(super) fn apply_to_shape(&mut self, plane: &mut Plane, command: Command) {
         let program = plane.program();
         let folded = self.insight.folded(plane);
+        let written = &plane.start_program().shape.orientation;
         match command {
             Command::Hinge { steps, degrees } => {
                 let Some(&first) = steps.first() else { return };
-                let changed = with_hinges(program, folded, &steps, degrees);
+                let changed = with_hinges(program, folded, written, &steps, degrees);
                 self.reshape(plane, changed, ShapeControl::Hinge(first), Some(Drag::Hinge(first)));
             }
             Command::Apart { steps, apart } => {
                 let Some(&first) = steps.first() else { return };
                 if !apart {
-                    let together = with_hinges(program, folded, &steps, angle_of(program, first));
+                    let together = with_hinges(program, folded, written, &steps, angle_of(program, first));
                     self.reshape(plane, together, ShapeControl::Hinge(first), None);
                 }
                 self.apart = self.apart.with(&steps, apart);
@@ -318,7 +349,7 @@ impl FoldState {
                 });
                 self.edit_program(plane, changed);
             }
-            Command::BendStart => self.action = Action::Bending(Gesture::Idle),
+            Command::BendStart => self.action = Action::Bending(Bending::default()),
             Command::Bend(bends) => {
                 let mut changed = program.clone();
                 changed.shape.bends.extend(bends);
@@ -371,29 +402,30 @@ fn pointed_creases(plane: &Plane, steps: &[usize]) -> Vec<paper_fold::Crease> {
     sight::creases_made(plane, first, last + 1)
 }
 
-/// How many pieces a line of the sheet is drawn in on the shaped plane:
-/// enough to follow a panel's edge where the line crosses it.
-const LINE_PIECES: usize = 32;
-
 /// Draws the line of the sheet from `from` to `to` on the shaped plane at
 /// `pose`, in the pieces that lie on a panel.
-fn draw_on_plane(
-    scene: &mut SceneContent,
-    geometry: &paper_fold::PlaneGeometry,
-    pose: Pose,
-    from: DVec2,
-    to: DVec2,
-    pen: Pen,
-) {
-    let points: Vec<Option<DVec3>> = (0..=LINE_PIECES)
-        .map(|at| from.lerp(to, at as f64 / LINE_PIECES as f64))
-        .map(|point| on_plane(geometry.panels(), point).map(|at| pose.transform_point(at)))
-        .collect();
-    for pair in points.windows(2) {
-        if let [Some(a), Some(b)] = pair {
-            scene.polyline(&[*a, *b], pen);
-        }
+fn draw_on_plane(scene: &mut SceneContent, geometry: &PlaneGeometry, pose: Pose, from: DVec2, to: DVec2, pen: Pen) {
+    let place = |point| on_plane(geometry.panels(), point).map(|at| pose.transform_point(at));
+    for piece in aim::pieces(place, from, to) {
+        scene.polyline(&piece, pen);
     }
+}
+
+/// The paper the Shape step shows: the shaped plane, or the flat packet of
+/// a plane the engine refuses to shape.
+fn shown_paper(plane: &Plane) -> Option<&Arc<PlaneGeometry>> {
+    plane.flight_ready().ok().map(FlightReady::geometry).or(plane.flat())
+}
+
+/// The camera of the Shape step on the paper `shown`, with the top rows
+/// `rows_height` high over the view. The same at rest and while a bend line
+/// is marked, so that nothing moves when one starts (D92, D114).
+fn camera(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>, shown: Option<&PlaneGeometry>, rows_height: f32) -> CameraRequest {
+    let subject = shown
+        .and_then(|geometry| Bounds::of(geometry, Pose::at(SHAPE_SPOT)))
+        .unwrap_or(Bounds { centre: SHAPE_SPOT, radius: SHEET_RADIUS });
+    let orbit = Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM };
+    CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)))
 }
 
 /// "Bend a corner" in the top row: off while the plane does not fold, on
@@ -440,14 +472,16 @@ fn mirror_button(state: &FoldState) -> Tool<'static> {
 /// for every line, as in the Fold step; "Flaps" opens the list of the
 /// flaps the bend can move, which is open while `list_open`. While no line
 /// waits the row does not show, and its buttons, all off, only keep their
-/// places.
-fn bend_line_row(offer: Option<&BendOffer>, list_open: bool) -> Vec<Tool<'static>> {
+/// places. A line that is `refused` turns them off with a tip that says
+/// so.
+fn bend_line_row(offer: Option<&BendOffer>, refused: bool, list_open: bool) -> Vec<Tool<'static>> {
     let look = |on: bool, chosen: bool| match (on, chosen) {
         (false, _) => FreeLook::Off,
         (true, true) => FreeLook::Chosen,
         (true, false) => FreeLook::Plain,
     };
-    let tip = |on: bool, tip: &'static str| if on { tip } else { text::BEND_NEEDS_A_LINE };
+    let off = if refused { text::NO_BEND } else { text::BEND_NEEDS_A_LINE };
+    let tip = |on: bool, tip: &'static str| if on { tip } else { off };
     let several = offer.is_some_and(|offer| offer.legal.len() > 1);
     let button = |id: &'static str, label: &'static str, glyph, look, tip, opens| Tool {
         id: TestId::new(id),
@@ -500,12 +534,13 @@ fn shaped(
     let folds = plane.fold_failure().is_none();
     let touch = widgets::metrics(ui).touch;
     let notes = [text::SHAPE_ACTION, &text::bend_action(touch)];
+    let mut told = None;
     let rows_height = if state.pattern == PatternView::InPanel {
         let rows = Rows {
             top: vec![bend_button(folds, false), mirror_button(state)],
             note: text::SHAPE_ACTION,
             notes: &notes,
-            line: bend_line_row(None, false),
+            line: bend_line_row(None, false, false),
             waits: false,
             open: None,
             below: 0.0,
@@ -517,6 +552,7 @@ fn shaped(
             Some(Pressed::Line(_)) | None => None,
         };
         command = command.or(pressed);
+        told = drawn.told;
         drawn.places.free.top() - frame.view.rect.top()
     } else {
         command = command.or(pattern_view::show(ui, frame.view.rect, state, plane));
@@ -526,6 +562,7 @@ fn shaped(
         .or_else(|| shell_text::plane_problem(plane, |step| state.row_of_step(step)));
     let refused =
         state.refused.as_ref().map(|refusal| (text::shape_refusal(&refusal.error, row_of(state)), Tone::Problem));
+    let refused = tools::with_told(refused, told);
     let rest = || {
         let next = if state.insight.openings.is_empty() { text::NOTHING_OPENS } else { text::SHAPE_HINT };
         (next.to_owned(), Tone::Guide)
@@ -534,7 +571,7 @@ fn shaped(
     let line = hint::line(problem, refused, rest, |text| widgets::hint_fits(ui, hint_place, text));
     widgets::hint_line(ui, hint_place, &line.text, line.tone);
 
-    let geometry = plane.flight_ready().ok().map(FlightReady::geometry).or(plane.flat());
+    let geometry = shown_paper(plane);
     let pose = Pose::at(SHAPE_SPOT);
     let mut scene = SceneContent::default();
     // A cross on the paper that is in the way of the refused change.
@@ -553,18 +590,13 @@ fn shaped(
             draw_on_plane(&mut scene, geometry, pose, crease.from, crease.to, Pen::MARKER);
         }
     }
-    let subject = geometry
-        .and_then(|geometry| Bounds::of(geometry, pose))
-        .unwrap_or(Bounds { centre: SHAPE_SPOT, radius: SHEET_RADIUS });
     scene.paper = geometry.map(|geometry| Placed { geometry: Arc::clone(geometry), pose });
-    let orbit = Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM };
-    let camera =
-        CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)));
+    let camera = camera(ui, frame, geometry.map(Arc::as_ref), rows_height);
     (ScreenOutput::new(scene, camera), command)
 }
 
-/// The Shape step while the player draws a bend line: the packet laid
-/// flat, with a point every five millimetres along its edges.
+/// The Shape step while the player marks a bend line: on the shaped plane,
+/// with a point every five millimetres along its edges (D114).
 fn bending(
     ui: &mut Ui,
     frame: &ScreenFrame<'_, FoldTab>,
@@ -573,13 +605,15 @@ fn bending(
     commit: bool,
 ) -> (ScreenOutput, Option<Command>) {
     let packet = plane.packet();
-    let flat = plane.flat();
-    let thicker = flat.map_or(Exaggeration::NONE, exaggeration);
+    let paper = shown_paper(plane);
+    let pose = Pose::at(SHAPE_SPOT);
     let picks = Arc::clone(&state.sight.picks);
-    let table = Table { packet, bench: Bench::new(SHAPE_SPOT, packet, flat.map(Arc::as_ref), thicker), picks: &picks };
     let metrics = widgets::metrics(ui);
-    let to_window = |at: DVec2| table.to_window(frame.view, at);
-    let on_packet = |at: Pos2| table.bench.pick(&frame.view.ray(at));
+    // Where the pointer is, also in the frame in which a finger lifts.
+    let at = ui.input(|input| input.pointer.interact_pos());
+    let aim = Aim::new(paper.map_or(&[][..], |paper| paper.panels()), SHAPE_SPOT, packet, frame.view, at);
+    let to_window = |at: DVec2| aim.to_window(at);
+    let on_packet = |at: Pos2| aim.on_packet(at);
     let reach = Reach {
         picks: &picks,
         to_screen: &to_window,
@@ -589,17 +623,26 @@ fn bending(
     };
 
     let mut pointer = Pointer::Camera;
-    if let Action::Bending(gesture) = &mut state.action {
-        *gesture = gesture.after(BEND_TOOL, &read_pointer(ui, frame.view), &reach);
+    if let Action::Bending(bending) = &mut state.action {
+        let input = read_pointer(ui, frame.view);
+        let gesture = bending.gesture.after(BEND_TOOL, &input, &reach);
+        // A click that meets no paper and no point says so until the next
+        // press (D114). A point on the plane's edge may lie a hair beside it.
+        let beside = match (input.clicked, input.pressed) {
+            (Some(at), _) => aim.paper_at(at).is_none() && reach.grip_at(BEND_TOOL, at, None).is_none(),
+            (None, Some(_)) => false,
+            (None, None) => bending.beside,
+        };
+        *bending = Bending { gesture, beside };
         if gesture.holds_the_pointer() {
             pointer = Pointer::Screen;
         }
     }
     // Behind the open list of its flaps the bend line waits.
-    let (gesture, list_open) = match state.action {
-        Action::Bending(gesture) => (gesture, false),
-        Action::Choosing(Menu::BendFlaps { draft, flaps }) => (Gesture::Proposed { draft, pick: flaps }, true),
-        _ => (Gesture::Idle, false),
+    let (Bending { gesture, beside }, list_open) = match state.action {
+        Action::Bending(bending) => (bending, false),
+        Action::Choosing(Menu::BendFlaps { draft, flaps }) => (Bending::waiting(draft, flaps), true),
+        _ => (Bending::default(), false),
     };
     let mirror = state.mirror.then_some(plane.program().mirror);
     let chosen = gesture.draft(BEND_TOOL, &reach);
@@ -607,19 +650,20 @@ fn bending(
     let proposal = chosen.map(|(draft, flaps)| {
         let now = &plane.program().shape;
         let asked = AskedBend { draft, flaps, mirror, among: now.bends.clone() };
-        state.sight.bend.get(asked, || propose_bend(packet, &picks, now, draft, mirror, flaps)).clone()
+        state.sight.bend.get(asked, || propose_bend(packet, now, draft, mirror, flaps)).clone()
     });
     let state = &*state;
     let waits = matches!(gesture, Gesture::Proposed { .. });
 
     let mut command = side_panels(ui, frame, state, plane).command;
     let offer = proposal.as_ref().and_then(|proposal| proposal.as_ref().ok()).filter(|_| waits);
+    let refused = waits && matches!(proposal, Some(Err(_)));
     let notes = [text::SHAPE_ACTION, &text::bend_action(metrics.touch)];
     let rows = Rows {
         top: vec![bend_button(true, true), mirror_button(state)],
         note: notes[1],
         notes: &notes,
-        line: bend_line_row(offer, list_open),
+        line: bend_line_row(offer, refused, list_open),
         waits,
         open: match &state.action {
             Action::Choosing(menu) => Some(menu.opener()),
@@ -671,10 +715,18 @@ fn bending(
             let lone = state.insight.lone_fold().map(row_of(state));
             Some((text::bend_refusal(&refusal.why, row_of(state), lone), Tone::Problem))
         }
-        (Some(Ok(offer)), _) => Some((text::bend_waiting(offer.bends.len()).to_owned(), Tone::Guide)),
+        (Some(Ok(offer)), _) => {
+            let crossed = offer.bends.iter().filter_map(|bend| resolve_line(packet, &bend.line).ok());
+            let crossed = crossed.map(|line| aim.on_paper(&line.line).len()).sum::<usize>();
+            let some = crossed > bending_line(packet, &aim, paper.map(Arc::as_ref), offer).len();
+            Some((text::bend_waiting(offer.bends.len(), some).to_owned(), Tone::Guide))
+        }
+        (None, _) if beside => Some((text::bend_beside(metrics.touch), Tone::Problem)),
         (None, Gesture::Chosen(_) | Gesture::Dragging { .. }) => Some((text::BEND_SECOND.to_owned(), Tone::Guide)),
         (None, _) => None,
     };
+    let told = drawn.as_ref().and_then(|drawn| drawn.told.clone());
+    let doing = tools::with_told(doing, told);
     let hint_place = folding::hint_place(frame);
     let line = hint::line(
         folding::fold_problem(state, plane),
@@ -692,35 +744,93 @@ fn bending(
         Gesture::Lost | Gesture::Touched { .. } => None,
     };
     let mut scene = SceneContent::default();
-    if !waits {
-        folding::draw_grips(&mut scene, &table, BEND_TOOL, gesture.first(), aimed);
-    }
-    match &proposal {
-        Some(Ok(offer)) => {
-            folding::draw_line(&mut scene, &table, &offer.line, Pen::VALLEY);
-            let polygons = offer
-                .corner
-                .iter()
-                .map(|piece| piece.from.iter().map(|&at| table.bench.to_world(at)).collect())
-                .collect();
-            scene.ghost = Some(Ghost { polygons, tone: GhostTone::Allowed });
-        }
-        Some(Err(refusal)) => {
-            if let Some(line) = &refusal.line {
-                folding::draw_line(&mut scene, &table, line, Pen::PROBLEM);
+    // The mirror line while "Mirror" is on, as in the Fold step (row 26).
+    if let Some(mirror) = mirror.and_then(|mirror| mirror.on_paper(packet.paper())) {
+        let sheet = packet.paper().size;
+        let corners = [(0.0, 0.0), (sheet.width, 0.0), (sheet.width, sheet.height), (0.0, sheet.height)];
+        let outline = ConvexPolygon::new(corners.iter().map(|&(x, y)| DVec2::new(x, y)).collect());
+        if let Some((enter, exit)) = outline.ok().and_then(|outline| outline.line_interval(&mirror)) {
+            for piece in aim::pieces(|at| aim.world(at), mirror.at(enter), mirror.at(exit)) {
+                scene.polyline(&piece, MIRROR_PEN);
             }
         }
-        None => {}
+    }
+    if !waits {
+        let marks = |places: Vec<DVec2>, kind: MarkKind| -> Vec<Mark> {
+            places.into_iter().flat_map(|at| aim.images(at)).map(|image| Mark { at: image.world, kind }).collect()
+        };
+        scene
+            .marks
+            .extend(marks(picks.landmarks().iter().map(|anchor| anchor.on_packet).collect(), MarkKind::Landmark));
+        let held = gesture.first().into_iter().chain(aimed).filter_map(|grip| match grip {
+            Grip::Point(anchor) => Some(anchor.on_packet),
+            Grip::Edge(_) | Grip::Spot(_) => None,
+        });
+        scene.marks.extend(marks(held.collect(), MarkKind::SnapTarget));
+    }
+    let lines: Vec<([DVec3; 2], Pen)> = match &proposal {
+        Some(Ok(offer)) => bending_line(packet, &aim, paper.map(Arc::as_ref), offer)
+            .into_iter()
+            .flat_map(|(from, to)| aim.pieces(from, to))
+            .map(|piece| (piece, Pen::VALLEY))
+            .collect(),
+        Some(Err(refusal)) => {
+            refusal.line.iter().flat_map(|line| aim.line(line)).map(|piece| (piece, Pen::PROBLEM)).collect()
+        }
+        None => Vec::new(),
+    };
+    for (piece, pen) in &lines {
+        scene.polyline(piece, *pen);
     }
     if metrics.touch
         && let Gesture::Dragging { pointer, .. } = gesture
     {
-        folding::lens(ui, frame.view, &table, pointer, aimed, None, Kind::Valley);
+        aim.lens(ui, pointer, picks.landmarks(), aimed, &lines);
     }
-    scene.paper = flat.map(|flat| Placed { geometry: Arc::clone(flat), pose: table.bench.pose() });
-    let orbit = Orbit { subject: table.bench.bounds(packet), yaw: FLAT_YAW, pitch: FLAT_PITCH, room: ROOM };
-    let orbit = tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame));
-    (ScreenOutput { scene, camera: CameraRequest::Orbit(orbit), pointer, animating: false, request: None }, command)
+    // The paper that bends as a ghost, and once the line waits the plane
+    // with the bend made. While a point is dragged the plane stays as the
+    // pointer meets it, so that the dots lie on the paper they stand for
+    // (R34).
+    let shown = match &proposal {
+        Some(Ok(offer)) => {
+            scene.ghost = paper.map(|paper| bending_ghost(paper, &offer.shaped, pose));
+            if waits { Some(&offer.shaped) } else { paper }
+        }
+        _ => paper,
+    };
+    scene.paper = shown.map(|shown| Placed { geometry: Arc::clone(shown), pose });
+    let camera = camera(ui, frame, paper.map(Arc::as_ref), rows_height);
+    (ScreenOutput { scene, camera, pointer, animating: false, request: None }, command)
+}
+
+/// The bend line of `offer` on the paper that bends: of the layers it
+/// crosses, those where the paper beside it moves between `now` and the
+/// plane with the bend made, as segments of the sheet. With "Mirror" off
+/// a line crosses both wings of the packet and bends one of them.
+fn bending_line(packet: &Packet, aim: &Aim<'_>, now: Option<&PlaneGeometry>, offer: &BendOffer) -> Vec<(DVec2, DVec2)> {
+    let lines = offer.bends.iter().filter_map(|bend| resolve_line(packet, &bend.line).ok());
+    let crossed = lines.flat_map(|line| aim.on_paper(&line.line));
+    let moves = |paper: DVec2| match now.map(|now| on_plane(now.panels(), paper)) {
+        Some(Some(was)) => on_plane(offer.shaped.panels(), paper).is_some_and(|is| is.distance(was) > BENDS),
+        _ => true,
+    };
+    crossed
+        .filter(|&(from, to)| {
+            let (middle, across) = ((from + to) / 2.0, (to - from).perp().normalize_or_zero() * BESIDE);
+            moves(middle + across) || moves(middle - across)
+        })
+        .collect()
+}
+
+/// The panels of `bent` that lie elsewhere than the same paper of `now`:
+/// the paper a bend that waits moves, as a ghost in the world.
+fn bending_ghost(now: &PlaneGeometry, bent: &PlaneGeometry, pose: Pose) -> Ghost {
+    let moved = bent.panels().iter().filter(|panel| {
+        let mut corners = panel.paper_points().iter().zip(panel.outline());
+        corners.any(|(&paper, &at)| on_plane(now.panels(), paper).is_none_or(|was| was.distance(at) > BENDS))
+    });
+    let polygons = moved.map(|panel| panel.outline().iter().map(|&at| pose.transform_point(at)).collect()).collect();
+    Ghost { polygons, tone: GhostTone::Allowed }
 }
 
 /// The panels beside the view, or the open tab of the sheet on a phone.
@@ -921,6 +1031,7 @@ mod tests {
     use paper_fold::{PaperPoint, Preset, build, fold};
 
     use super::*;
+    use crate::fold_stage::pick::Picks;
 
     fn dart() -> FoldProgram {
         Preset::ClassicDart.program()
@@ -933,12 +1044,12 @@ mod tests {
         assert_eq!(angle_of(&dart, 6), 90.0);
         assert_eq!(angle_of(&dart, 5), SHUT);
         let folded = Folded::of(&packet);
-        let wider = with_hinges(&dart, folded, &[6, 7], 100.4);
+        let wider = with_hinges(&dart, folded, &dart.shape.orientation, &[6, 7], 100.4);
         assert_eq!((angle_of(&wider, 6), angle_of(&wider, 7)), (100.0, 100.0));
         assert_eq!(wider.shape.orientation.up, dart.shape.orientation.up, "the wings are still above the keel");
-        let shut = with_hinges(&dart, folded, &[6, 7], 180.0);
+        let shut = with_hinges(&dart, folded, &dart.shape.orientation, &[6, 7], 180.0);
         assert!(shut.shape.hinges.is_empty());
-        let one = with_hinges(&dart, folded, &[7], 30.0);
+        let one = with_hinges(&dart, folded, &dart.shape.orientation, &[7], 30.0);
         assert_eq!(angle_of(&one, 6), 90.0);
         assert!((angle_of(&one, 7) - 30.0).abs() < 1e-9);
     }
@@ -952,7 +1063,10 @@ mod tests {
         bare.shape = Shape::default();
         let packet = fold(&bare).expect("the dart folds");
         let folded = Folded::of(&packet);
-        let set = |program: &FoldProgram, steps: &[usize], degrees: f64| with_hinges(program, folded, steps, degrees);
+        let written = bare.shape.orientation;
+        let set = |program: &FoldProgram, steps: &[usize], degrees: f64| {
+            with_hinges(program, folded, &written, steps, degrees)
+        };
         let keel_first = set(&set(&bare, &[5], 90.0), &[6, 7], 60.0);
         let wings_first = set(&set(&bare, &[6, 7], 60.0), &[5], 90.0);
         assert_eq!(keel_first, wings_first);
@@ -994,11 +1108,10 @@ mod tests {
         let mut unbent = preset.shape.clone();
         unbent.bends.clear();
         let mirror = Some(MirrorLine::LongCentreLine);
-        let offer =
-            propose_bend(&packet, &picks, &unbent, draft, mirror, FlapPick::Suggested).expect("the corner bends");
+        let offer = propose_bend(&packet, &unbent, draft, mirror, FlapPick::Suggested).expect("the corner bends");
         assert_eq!(offer.bends.len(), 2, "one bend per wing");
         assert_eq!((offer.flaps.chosen, offer.flaps.total), (FlapRun::top(1), 2), "the wing on top, of two");
-        assert!(!offer.corner.is_empty());
+        assert!(!offer.shaped.panels().is_empty());
 
         // The same plane as the preset's, once the angle is the preset's.
         let mut mine = preset.clone();
@@ -1012,7 +1125,7 @@ mod tests {
             }
         }
 
-        let alone = propose_bend(&packet, &picks, &unbent, draft, None, FlapPick::Suggested).expect("bends");
+        let alone = propose_bend(&packet, &unbent, draft, None, FlapPick::Suggested).expect("bends");
         assert_eq!(alone.bends.len(), 1, "without Mirror: one bend");
     }
 
@@ -1044,23 +1157,23 @@ mod tests {
             let folded = Folded::of(plane.packet());
             // A plane whose axis is not the one the screen finds gets that
             // one with its first change, and keeps it from then on.
-            let found = with_its_nose_found(program.clone(), folded) == program;
+            let written = program.shape.orientation;
+            let found = with_its_nose_found(program.clone(), folded, &written) == program;
             for opening in &insight.openings {
                 let degrees = angle_of(&program, opening.steps[0]);
                 if opening.steps.iter().any(|&step| angle_of(&program, step) != degrees) {
                     continue;
                 }
-                let set = |from: &FoldProgram, degrees: f64| with_hinges(from, folded, &opening.steps, degrees);
+                let set =
+                    |from: &FoldProgram, degrees: f64| with_hinges(from, folded, &written, &opening.steps, degrees);
                 assert_eq!(set(&program, degrees), program, "{name}, steps {:?} set to {degrees}°", opening.steps);
                 if found && build(&program).is_ok() {
+                    // Also a slider that turns the nose found by more than
+                    // 0.1° on the way, as the keel of some presets does
+                    // (weakness row 25).
                     let away = if degrees > 90.0 { degrees - 10.0 } else { degrees + 10.0 };
-                    let moved = set(&program, away);
-                    // A slider that turns the nose on the packet, as the keel of
-                    // some presets does by 0.1°, writes the axis that is found.
-                    if moved.shape.orientation.axis == program.shape.orientation.axis {
-                        assert_eq!(set(&moved, degrees), program, "{name}, steps {:?}", opening.steps);
-                        checked += 1;
-                    }
+                    assert_eq!(set(&set(&program, away), degrees), program, "{name}, steps {:?}", opening.steps);
+                    checked += 1;
                 }
             }
         }

@@ -11,7 +11,7 @@ use paper_geom::{DVec2, DVec3};
 use super::bench::Bench;
 use super::folding::exaggeration;
 use super::shaping::SHAPE_SPOT;
-use super::{Action, FoldState, FoldTool, Kind};
+use super::{Action, FoldState, FoldTool, Kind, orient};
 use crate::core::Core;
 use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
@@ -210,15 +210,14 @@ impl Player {
         matches!(self.app.core().app().stage(), Stage::Fold(FoldView::Shaped))
     }
 
-    /// The flat packet in the view: the one shown in the Fold step, the
-    /// finished one where a bend line is drawn in the Shape step.
+    /// The flat packet: the one shown in the Fold step, the finished one,
+    /// which a bend line is defined on, in the Shape step.
     fn packet(&self) -> &Packet {
         if self.shaping() { self.plane().packet() } else { self.plane().packet_after(self.shown()) }
     }
 
     fn flat(&self) -> &Arc<PlaneGeometry> {
-        let flat = if self.shaping() { self.plane().flat() } else { self.plane().flat_after(self.shown()) };
-        flat.expect("the packet lies flat")
+        self.plane().flat_after(self.shown()).expect("the packet lies flat")
     }
 
     /// The free part of the 3D view.
@@ -239,19 +238,25 @@ impl Player {
         Pos2::new((ndc.x as f32 + 1.0) / 2.0 * width, (1.0 - ndc.y as f32) / 2.0 * height)
     }
 
-    /// Where a place of the flat packet shows in the window.
+    /// Where a place of the flat packet shows in the window, in the Fold step.
     fn at_place(&self, on_packet: DVec2) -> Pos2 {
+        assert!(!self.shaping(), "the Shape step shows the plane in its shape: use `at`");
         let (packet, flat) = (self.packet(), self.flat());
-        let spot = if self.shaping() { SHAPE_SPOT } else { WORK_SPOT };
-        // The Shape step always looks at the packet from above.
-        let side = if self.shaping() { paper_fold::ViewFrom::Above } else { self.state().side };
-        let bench = Bench::new(spot, packet, Some(flat), exaggeration(flat)).seen_from(side);
+        let bench = Bench::new(WORK_SPOT, packet, Some(flat), exaggeration(flat)).seen_from(self.state().side);
         self.window(bench.to_world(on_packet))
     }
 
-    /// Where a point of the sheet shows in the window.
+    /// Where a point of the sheet shows in the window: on the flat packet
+    /// in the Fold step, on the plane in its shape in the Shape step (D114).
     fn at(&self, x: f64, y: f64) -> Pos2 {
-        let place = self.packet().locate(PaperPoint(DVec2::new(x, y))).expect("the point lies on the sheet");
+        let point = DVec2::new(x, y);
+        if self.shaping() {
+            let shown = self.plane().flight_ready().map(|ready| Arc::clone(ready.geometry()));
+            let shown = shown.ok().or_else(|| self.plane().flat().cloned()).expect("the Shape step shows paper");
+            let place = orient::on_plane(shown.panels(), point).expect("the point lies on the plane");
+            return self.window(SHAPE_SPOT + place);
+        }
+        let place = self.packet().locate(PaperPoint(point)).expect("the point lies on the sheet");
         self.at_place(place)
     }
 

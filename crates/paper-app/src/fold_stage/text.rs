@@ -98,6 +98,8 @@ pub const CREASE_NO_SIDE: &str = "A crease moves no paper, so it has no side tha
 pub const TOOL_MENU_TIP: &str = "How you choose the fold line. Keys: 1 to 5.";
 pub const KIND_MENU_TIP: &str = "What the line makes: a valley fold, a mountain fold or a crease. Keys: V, M, C.";
 pub const BEND_TIP: &str = "Bends the corner shown. Key: Enter.";
+/// Why the buttons of a refused bend line are off.
+pub const NO_BEND: &str = "This line does not bend: the hint line says why.";
 /// Why "Bend" and "Other side" are off before a bend line is chosen.
 pub const BEND_NEEDS_A_LINE: &str = "Pick two points on the edges of the plane first.";
 pub const NEAREST: &str = "Use the nearest line that works";
@@ -141,8 +143,7 @@ pub const ANGLE_NOTE: &str = "180° is pressed flat, as folded.";
 pub const BOTH_SIDES: &str = "Both sides alike";
 pub const BOTH_SIDES_TIP: &str = "Off: each side has its own slider, for a plane that is bent on purpose.";
 pub const ADD_BEND: &str = "Bend a corner";
-pub const ADD_BEND_TIP: &str =
-    "Lays the plane flat to draw a line. The paper beyond the line bends up or down a little.";
+pub const ADD_BEND_TIP: &str = "Mark a line on the plane. The paper beyond the line bends up or down a little.";
 pub const BEND_IT: &str = "Bend";
 /// "Flaps" of a bend line, and the title of the list it opens.
 pub const BEND_FLAPS_TIP: &str = "Several flaps lie on each other here. Choose which of them the bend moves.";
@@ -159,6 +160,11 @@ fn press(touch: bool) -> &'static str {
 
 pub fn bend_first(touch: bool) -> String {
     format!("{} a point on an edge. Points lie every 5 mm.", press(touch))
+}
+
+/// The hint line after a click or tap that met no paper of the plane (D114).
+pub fn bend_beside(touch: bool) -> String {
+    format!("That is beside the plane. {} a point on an edge of the plane.", press(touch))
 }
 
 /// Where the walk through the steps stands, in rows of the step list:
@@ -873,10 +879,12 @@ pub fn bend(number: usize, bends: usize) -> String {
     }
 }
 
-/// The hint line while a bend line waits for its button.
-pub fn bend_waiting(bends: usize) -> &'static str {
-    match bends {
-        1 => "The corner beyond this line bends. Not bent yet.",
+/// The hint line while a bend line waits for its button. `other_layers`:
+/// the line crosses paper that does not bend, which it is not drawn on.
+pub fn bend_waiting(bends: usize, other_layers: bool) -> &'static str {
+    match (bends, other_layers) {
+        (1, true) => "Only the paper with the green line bends. Not bent yet.",
+        (1, false) => "The corner beyond this line bends. Not bent yet.",
         _ => "The corner bends on both wings. Not bent yet.",
     }
 }
