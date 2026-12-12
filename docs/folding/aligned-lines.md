@@ -175,9 +175,17 @@ What the screen must show for each refusal, so that the player can act on it:
 | `NoneNear { nearest }` | After an edit of an earlier step: the step list offers "Choose the line again", which shows the paper before the step, the lines of the pair, and the stored landing and `nearest` marked. |
 | `TwoNear` | The same, with the two lines drawn, so that the player can choose one. |
 
-**A refused mirror image.** When the first fold of a pair moves features of the partner's construction, an `Aligned` partner usually fails as `Unaligned` (often `NoneNear` or `NoLine`). The other constructions fail as `NoPartner::NotAMirrorImage`, whose text says what happened: "This fold moves paper that its mirror image is built on." For an aligned line the player reads "The mirror image of this line finds no fold: this fold moves the paper it is built on. Switch Mirror off to fold one side only." (D112).
+**The mirror image of an aligned fold.** With "Mirror" on, the partner is the fold that makes the mirror image of the first crease on the sheet (D19), on the paper as the first fold leaves it (`Made::partner` in `crates/paper-fold/src/mirror.rs`). There are three cases.
+
+- **The first fold moves no feature of the partner's construction.** The mirrored construction gives the partner's line as before.
+- **It moves a feature.** A point is read where the first fold put it, and a segment in the pieces in which it now lies; a landing on any piece counts (`aligned::solve::pieces`). Where that still gives the mirror-image crease, the partner keeps the mirrored construction. Where it does not, the partner is the line through the two farthest points of the mirror-image crease. Either way, where the first fold turned the partner's paper over, the partner is made the other way on the packet (a valley becomes a mountain), so its crease is a valley where the first one is.
+- **It covers a feature.** The partner folds the flaps that hold the mirror image of the moved paper. If no run of flaps does, it is refused as `NoSuchFlaps`.
+
+A partner is refused only where no single fold makes the mirror-image crease: the first fold moved paper that the image crosses, so one fold through it creases one part the other way or creases more. An example is the "Try it" corner fold: A4 folded along the diagonal `y = x`, whose image `x + y = w` then runs through both the moved triangle and the paper under it, face to face. The player reads "No single fold makes the mirror image of this fold: this fold moves paper that the mirror image crosses. Switch Mirror off and fold each side by itself." For an aligned line whose mirrored construction also finds no fold, the text begins "No single fold makes the mirror image of this line: this fold moves the paper it is built on." (D112). The fuzz test asserts that no refused partner can be made by one fold: it tries the line through the image both ways, with every run of flaps, and prints how many partners of aligned folds were refused.
 
 ## Tests
+
+In `crates/paper-fold/src/tests/mirrored_aligned.rs`: one aligned fold of each of O4 to O7 with "Mirror" on, whose first fold lays the paper of its partner face down; each pair lies as the two folds made by hand.
 
 In `crates/paper-fold/src/aligned/tests.rs`:
 

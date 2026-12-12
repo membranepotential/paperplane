@@ -693,6 +693,9 @@ pub fn discard(later: usize) -> String {
 
 const WITHOUT_MIRROR: &str = "Switch Mirror off to fold one side only.";
 
+/// What the player does where no single fold makes the mirror image (D112).
+const EACH_SIDE_ALONE: &str = "Switch Mirror off and fold each side by itself.";
+
 /// A fold refused by the engine, for the line a tool made with the move
 /// `how`. The shell's words for a line that is no line speak of two points;
 /// two edges that lie on one line need their own.
@@ -732,10 +735,11 @@ pub fn refusal(
         Why::Fold(error) if nearest => format!("{} The grey line works.", refused(error)),
         Why::Fold(error) => refused(error),
         // An aligned line's mirror image is built on points that the fold
-        // itself moves (D112).
+        // itself moves, and no fold through its crease makes it (D112).
         Why::Partner(FoldError::Unaligned(_)) => {
             format!(
-                "The mirror image of this line finds no fold: this fold moves the paper it is built on. {WITHOUT_MIRROR}"
+                "No single fold makes the mirror image of this line: this fold moves the paper it is built on. \
+                 {EACH_SIDE_ALONE}"
             )
         }
         Why::Partner(error) => {
@@ -768,7 +772,10 @@ fn no_partner(none: &NoPartner, lone: Option<usize>) -> String {
         }
         (NoPartner::NoSuchFlaps, _) => format!("No flaps on the other side match this fold. {WITHOUT_MIRROR}"),
         (NoPartner::NotAMirrorImage, _) => {
-            format!("This fold moves paper that its mirror image is built on. {WITHOUT_MIRROR}")
+            format!(
+                "No single fold makes the mirror image of this fold: this fold moves paper that the mirror image \
+                 crosses. {EACH_SIDE_ALONE}"
+            )
         }
         (NoPartner::NoMirrorLine, _) => "The mirror line is no line. Use the centre line.".to_owned(),
         (NoPartner::Refused(error), _) => fold_error(error).to_owned(),

@@ -129,7 +129,7 @@ pub fn candidate_lines(packet: &Packet, pair: &Alignments) -> Result<Vec<Candida
 
 /// [`candidate_lines`] on a list of facets.
 fn candidates(facets: &[Facet], pair: &Alignments) -> Result<Vec<Candidate>, FoldError> {
-    solve::candidates(pair.pair(), |point| place(facets, point))
+    solve::candidates(pair.pair(), |point| place(facets, point), |segment| solve::pieces(facets, segment))
 }
 
 /// How far from the stored landing a candidate's moving feature may land,

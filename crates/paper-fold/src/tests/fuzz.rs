@@ -961,6 +961,21 @@ fn check_pairs(draw: &PairsDraw, tally: &mut Tally) -> Result<(), String> {
             }
             Err(error) => {
                 *tally.entry(format!("pair refused: {}", variant(&error))).or_default() += 1;
+                if let LineSpec::Aligned { .. } = step.line()
+                    && !matches!(error, PairError::First(_))
+                {
+                    *tally.entry(format!("aligned partner refused: {}", partner_refusal(&error))).or_default() += 1;
+                }
+                // D19: the partner is a fold whose crease is the mirror image
+                // of the step's. Where one fold makes it, it is not refused.
+                if !matches!(error, PairError::First(_))
+                    && let Some(hand) = partner_by_hand(&packet, &mirror, &step)
+                {
+                    return Err(format!(
+                        "the partner is refused as {error:?}, but one fold makes its crease: {hand:?}\n{step:?}\n{}",
+                        as_text(&steps)
+                    ));
+                }
                 continue;
             }
         };
@@ -981,6 +996,63 @@ fn check_pairs(draw: &PairsDraw, tally: &mut Tally) -> Result<(), String> {
         packet = pair.after;
     }
     Ok(())
+}
+
+/// What refuses the partner of a step, for the tally.
+fn partner_refusal(error: &PairError) -> String {
+    match error {
+        PairError::Partner { error: FoldError::Unaligned(why), .. } => format!("Unaligned {}", variant(why)),
+        PairError::Partner { error, .. } | PairError::NoPartner(NoPartner::Refused(error)) => variant(error),
+        PairError::NoPartner(none) => variant(none),
+        PairError::First(error) => variant(error),
+    }
+}
+
+/// A fold that a hand makes on the packet after `step`, the same move
+/// either way, along the line of the mirror image of the step's crease
+/// with any run of flaps, whose crease is that mirror image, valleys where
+/// it has valleys (D19). `None` if there is none.
+fn partner_by_hand(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Option<Step> {
+    let across = mirror.on_paper(packet.paper())?;
+    let (motion, _) = Motion::of(step)?;
+    let after = fold_step(packet, step).ok()?;
+    let Some(Some((_, crease))) = after.fold_creases().last() else { return None };
+    let image: Vec<(DVec2, DVec2, bool)> =
+        crease.iter().map(|piece| (across.reflect(piece.from), across.reflect(piece.to), piece.valley)).collect();
+    let near = |point: DVec2, valley: bool, pieces: &[(DVec2, DVec2, bool)]| {
+        pieces.iter().any(|&(a, b, its)| {
+            let along = b - a;
+            let at = ((point - a).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+            its == valley && point.distance(a + along * at) < 1e-5
+        })
+    };
+    let covers = |these: &[(DVec2, DVec2, bool)], those: &[(DVec2, DVec2, bool)]| {
+        these.iter().all(|&(a, b, valley)| [a, (a + b) / 2.0, b].iter().all(|&point| near(point, valley, those)))
+    };
+    let ends: Vec<DVec2> = image.iter().flat_map(|&(a, b, _)| [a, b]).collect();
+    let farthest = |from: DVec2| ends.iter().copied().max_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
+    let one = farthest(*ends.first()?)?;
+    let other = farthest(one)?;
+    for line in
+        [LineSpec::Through(PaperPoint(one), PaperPoint(other)), LineSpec::Through(PaperPoint(other), PaperPoint(one))]
+    {
+        let count = flaps(&after, &line).map_or(0, |flaps| flaps.len());
+        let runs =
+            (0..count).flat_map(|first| (first..count).map(move |last| FlapChoice::Only((first..=last).collect())));
+        for flaps in std::iter::once(FlapChoice::All).chain(runs) {
+            for motion in [motion, motion.turned_over()] {
+                let hand = motion.step(line, flaps.clone());
+                let Ok(made) = fold_step(&after, &hand) else { continue };
+                let Some(Some((_, pieces))) = made.fold_creases().last() else { continue };
+                let pieces: Vec<(DVec2, DVec2, bool)> =
+                    pieces.iter().map(|piece| (piece.from, piece.to, piece.valley)).collect();
+                if !pieces.is_empty() && covers(&pieces, &image) && covers(&image, &pieces) {
+                    return Some(hand);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// A bend of this angle turns its flap by almost nothing, so the parts of a
@@ -1107,6 +1179,9 @@ fn random_programs_keep_the_paper_whole() {
 fn a_pair_of_folds_leaves_the_program_symmetric() {
     let tally = run_checks(1000, seed(), pairs_draw(), check_pairs);
     println!("{tally:?}");
+    let refused: u64 =
+        tally.iter().filter(|(what, _)| what.starts_with("aligned partner refused")).map(|(_, count)| count).sum();
+    println!("partners of aligned folds refused: {refused}; none of them one fold makes");
     assert!(tally["pair folded"] > 100, "the run folded too few pairs: {tally:?}");
 }
 

@@ -408,9 +408,23 @@ fn features_on_each_other_are_refused_on_the_packet() {
         PointOntoLine { point: at(0.06, 0.2), line: seg((0.1, 0.05), (0.01, 0.05)) },
     );
     assert_eq!(candidate_lines(&packet, &dependent), Err(FoldError::Unaligned(Unaligned::Dependent)));
-    // A segment whose two points lie on each other.
-    let pointless = pair(OnFold(at(0.15, 0.25)), LineOntoItself(seg((0.15, 0.1), (0.06, 0.1))));
-    assert_eq!(candidate_lines(&packet, &pointless), Err(FoldError::LineUndefined));
+    // A segment whose two points lie on each other: the fold bent it, and
+    // both pieces lie on one line of the packet. The line square to it
+    // through the point is one line, each way.
+    let bent = pair(OnFold(at(0.15, 0.25)), LineOntoItself(seg((0.15, 0.1), (0.06, 0.1))));
+    let lines = candidate_lines(&packet, &bent).unwrap();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let pivot = packet.locate(at(0.15, 0.25)).unwrap();
+    assert!(lines.iter().all(|candidate| candidate.line.signed_distance(pivot).abs() < 1e-9), "{lines:?}");
+}
+
+/// The candidates of `pair` with `place` moving single points, and each
+/// segment as one piece between the places of its points.
+fn by_points(
+    pair: &crate::program::Pair,
+    place: impl Fn(PaperPoint) -> Result<DVec2, FoldError> + Copy,
+) -> Result<Vec<Candidate>, FoldError> {
+    solve::candidates(pair, place, |segment| solve::Track::between_ends(segment, &place).map(|track| vec![track]))
 }
 
 // Which of several lines: the landing, not an index.
@@ -462,7 +476,7 @@ fn near_a_double_root_an_edit_can_switch_to_the_other_root() {
     let [lower, upper] = was.as_slice() else { panic!("{was:?}") };
     assert!((lower.lands.0.x - 0.0999).abs() < 1e-9 && (upper.lands.0.x - 0.1001).abs() < 1e-9);
     let shift = DVec2::new(-2.5e-4, 0.0);
-    let moved = solve::candidates(o5.pair(), |point| Ok(if point == pivot { point.0 + shift } else { point.0 }));
+    let moved = by_points(o5.pair(), |point| Ok(if point == pivot { point.0 + shift } else { point.0 }));
     let now = moved.unwrap();
     let [continued, other] = now.as_slice() else { panic!("{now:?}") };
     assert!((continued.lands.0.x - 0.09948).abs() < 1e-5 && (other.lands.0.x - 0.10002).abs() < 1e-5, "{now:?}");
@@ -791,7 +805,7 @@ proptest! {
             if !separated || near_an_end(&pair, &candidates) {
                 continue;
             }
-            let moved = solve::candidates(pair.pair(), jitter).unwrap();
+            let moved = by_points(pair.pair(), jitter).unwrap();
             for candidate in &candidates {
                 let line = nearest(&moved, candidate.lands).unwrap().line;
                 prop_assert!(apart(&line, &candidate.line) < 1e-6, "{pair:?} {candidate:?} {line:?}");

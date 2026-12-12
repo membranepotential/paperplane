@@ -440,7 +440,7 @@ Two actions fix the line. The pair comes from the engine: of the `readings` of t
 | `NoLine`, or no candidate | the points and lines of the pair, red | "No fold fits both picks. Choose another point or line." |
 | `NoneNear`, after an edit of an earlier step | the step list says why and offers "Choose the line again": it shows the paper before the step, the lines of the pair, and the stored landing and the nearest landing marked | "This line no longer lands where it did. Choose it again, or delete it." |
 | `TwoNear`, after an edit | the same; the two lines drawn | "Two lines land where this one did. Choose one again, or delete it." |
-| the mirror image refused as `Unaligned` | the line, red | "The mirror image of this line finds no fold: this fold moves the paper it is built on. Switch Mirror off to fold one side only." |
+| the mirror image refused as `Unaligned`: no single fold makes it ([the cases](../folding/aligned-lines.md)) | the line, red | "No single fold makes the mirror image of this line: this fold moves the paper it is built on. Switch Mirror off and fold each side by itself." |
 
 A line chosen again replaces only the landing of its step: the pair it stores stays, so the same feature moves, and for O4 the side the stored landing names. The later steps stay. A step that "Mirror" made with its mirror image is chosen again with it: the image is made again from the line taken (`paper_fold::partner`) and replaces the next step if that step stores the image's pair. Otherwise the next step stays as it is, and if it no longer lands either, the step list offers it on its own.
 

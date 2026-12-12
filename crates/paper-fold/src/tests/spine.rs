@@ -90,7 +90,7 @@ fn layer_of(packet: &Packet, x: f64, y: f64) -> usize {
 /// The paper as it lies, without the history of its steps: for every facet
 /// where it lies, and the pile of facets at its middle from the bottom up.
 /// Two packets with the same list are the same folded paper.
-fn as_it_lies(packet: &Packet) -> Vec<String> {
+pub(super) fn as_it_lies(packet: &Packet) -> Vec<String> {
     let name = |point: DVec2| format!("({:.7}, {:.7})", point.x, point.y);
     let mut facets: Vec<String> = packet
         .facets()

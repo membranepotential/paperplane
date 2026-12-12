@@ -125,7 +125,7 @@ fn folds_that_are_no_mirror_image_of_another_say_so() {
     player.tool(FoldTool::PointToPoint);
     player.kind(Kind::Valley);
     player.drag(player.at(0.0, 0.0), player.at(W, H));
-    player.sees_a_refusal("This fold moves paper that its mirror image is built on.");
+    player.sees_a_refusal("No single fold makes the mirror image of this fold");
     player.push("fold-cancel");
     player.tool(FoldTool::TwoPoints);
     player.click_at(player.at(0.0, 0.0));
