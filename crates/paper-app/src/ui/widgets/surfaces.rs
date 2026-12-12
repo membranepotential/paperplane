@@ -183,18 +183,37 @@ pub fn busy_note(ui: &Ui, name: &'static str, within: Rect, text: &str) {
 }
 
 /// The whole window `screen` as one sheet of paper, with `text` in the
-/// middle of `inside`, wrapped to its width: what the shell shows in place
-/// of its screens on a screen too small for them (D111). It reads whole
-/// down to a window of 200 by 150 points; in a lower one its first lines
-/// show. It takes the pointer and has no control.
+/// middle of `inside`, each line centred: what the shell shows in place of
+/// its screens on a screen too small for them (D111). The text wraps at
+/// the narrowest width that needs no more lines than the card's width or
+/// the room does, so its lines come out about as long as each other and no
+/// word stands alone on the last. It reads whole down to a window of 200
+/// by 150 points; in a lower one its first lines show. It takes the
+/// pointer and has no control.
 pub fn message_page(ui: &mut Ui, name: &'static str, screen: Rect, inside: Rect, text: &str) {
     bar(ui, name, screen);
     let room = inside.shrink(theme::SPACE_3);
-    let width = theme::CARD_WIDTH.min(room.width()).max(0.0);
-    let font = FontId::proportional(theme::TEXT_BODY);
-    let galley = ui.ctx().fonts_mut(|fonts| fonts.layout(text.to_owned(), font, theme::INK, width));
-    let centred = Rect::from_center_size(room.center(), galley.size());
-    let at = egui::pos2(centred.left(), if centred.height() > room.height() { room.top() } else { centred.top() });
+    let widest = theme::CARD_WIDTH.min(room.width()).max(0.0);
+    let galley = ui.ctx().fonts_mut(|fonts| {
+        let mut wrapped = |width: f32| {
+            let font = FontId::proportional(theme::TEXT_BODY);
+            let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, theme::INK, width);
+            job.halign = egui::Align::Center;
+            fonts.layout_job(job)
+        };
+        let lines = wrapped(widest).rows.len();
+        // Halves the span between a width that needs more lines and one
+        // that does not, to within a point.
+        let (mut more, mut enough) = (0.0, widest);
+        while enough - more > 1.0 {
+            let width = (more + enough) / 2.0;
+            if wrapped(width).rows.len() > lines { more = width } else { enough = width }
+        }
+        wrapped(enough)
+    });
+    let centred = room.center() - galley.rect.center().to_vec2();
+    let top = if galley.rect.height() > room.height() { room.top() - galley.rect.top() } else { centred.y };
+    let at = egui::pos2(centred.x, top);
     ui.painter().galley(egui::emath::GuiRounding::round_ui(at), galley, theme::INK);
 }
 
