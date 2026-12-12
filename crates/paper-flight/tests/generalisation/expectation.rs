@@ -151,7 +151,7 @@ impl Class {
 }
 
 /// A number that the flight model gives for a plane. Each names where the
-/// test of the later round reads it. The model does not give every number
+/// flying program (`flight.rs`) reads it. The model does not give every number
 /// for every plane: a plane without a balance has no glide speed. An entry
 /// that asks for such a number is reported as not decided, with the reason
 /// (`docs/flight/corpus.md`, "The rule for the test").

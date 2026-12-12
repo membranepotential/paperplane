@@ -1,6 +1,6 @@
 # Flight: the corpus for the generalisation test
 
-**State on 2026-12-11: the flights are not run.** This page and the files it names were written before any plane of the corpus was flown in the flight model. Nobody has looked at lift, glide or distance of these planes in the model. A later round of [request 128](../REQUESTS.md) flies them and reports every hit and every miss.
+**State on 2026-12-12: the corpus is flown.** The planes, the expectations and the trim rule were written on 2026-12-11, before any plane of the corpus was flown in the flight model. The flights of 2026-12-12 decided the 32 expectations: 22 hits, 8 misses, 2 not decided ([the flights](#the-flights-of-2026-12-12)). A test holds every verdict. This round of [request 128](../REQUESTS.md) changed no constant, trim, band, entry or fold program.
 
 The corpus asks one question: does the flight model hold for planes that played no part in the choice of its constants? It holds 14 fold programs: 4 planes from books and 10 constructions of our own from the classic dart. For each plane it holds what its source says about its flight, as 32 expectations that a test can decide and 5 notes that no test can decide.
 
@@ -17,6 +17,9 @@ Where things are:
 | The list of planes, the trim rule in code | [`planes.rs`](../../crates/paper-flight/tests/generalisation/planes.rs) |
 | The numbers of the fold | [`measure.rs`](../../crates/paper-flight/tests/generalisation/measure.rs) |
 | The fold test | [`main.rs`](../../crates/paper-flight/tests/generalisation/main.rs): `cargo test -p paper-flight --test generalisation` |
+| The program that flies an entry | [`flight.rs`](../../crates/paper-flight/tests/generalisation/flight.rs) |
+| Its proof on the presets | [`seen.rs`](../../crates/paper-flight/tests/generalisation/seen.rs) |
+| The flights of the corpus and their recorded verdicts | [`held_out.rs`](../../crates/paper-flight/tests/generalisation/held_out.rs): `cargo test -p paper-flight --test generalisation -- --nocapture the_corpus_flies_as_recorded` |
 
 Terms used on this page:
 
@@ -246,9 +249,146 @@ Two papers hold measured numbers for planes that are presets: Miller 2021 (speed
 6. An entry that is wrong about its source is corrected here with the date and the reason, and the correction is reported beside the result.
 7. A change to a fold program after the flights is a new plane: the old result stays in the report.
 
+## The flights of 2026-12-12
+
+**Outcome.** Of the 32 expectations, 22 are hits, 8 are misses and 2 are not decided. The constructions hit 16 of 18. The book planes hit 6 of 14, miss 6 and leave 2 not decided. Five of the six misses of the book planes and both entries that are not decided have one cause: the trim rule stops at the first rise at which the model calls the plane balanced, and there the model gives each book plane a fast, steep glide at the edge of its balance ([below](#the-book-planes-at-the-first-balanced-rise)). No constant, trim, band, entry or fold program was changed.
+
+### How the planes were flown
+
+The program that flies an entry is `flight.rs` in the test folder:
+
+- It builds the plane as folded, or, for the trim rule, the program of each rise in turn until the model calls one balanced.
+- It reads the numbers from `FlightModel::handling` with the default air and parameters.
+- For a class it throws the plane as the throw screen's stiff paper flies it: through `simulate_paper` with the bending model that `paper-cli` builds, so a plane can fold up. The release is at the trim angle of attack, or at 5° for a plane without one, with level wings and no error. The class is that of `FlightReport::new`.
+- The **best glide ratio** is the greatest lift over drag of the polar at 5 m/s, from 0° to the stall angle in steps of 0.5°. 5 m/s is the speed of a toss and of the polars on the [flight page](README.md#what-the-model-can-reach).
+- A plane compared with takes the entry's trim if the trim rule can set it, otherwise it is as folded. This matters for entry 8 only: Very Easy is trimmed by the rule there too.
+
+Three choices were written into the program before any plane of the corpus flew:
+
+- **Takes the speeds.** A plane that glides but takes no speed gently has the empty set of speeds: a miss. A plane without a glide has no set: not decided.
+- **Fastest throw.** A plane that takes no speed has no fastest throw: not decided.
+- **A plane compared with** that the trim rule cannot trim has no number: not decided.
+
+Before the corpus flew, the program decided 19 entries of the same kinds about the presets the way the crate's tests and the flight page give them (`seen.rs`), and it was committed in that state (commit 5a3941c, "freeze"). It was not changed after the corpus flew. The test `the_corpus_flies_as_recorded` prints the table below and fails if a verdict moves. The tool `print_the_numbers_behind_the_decisions` prints the numbers that this section quotes.
+
+### Every entry
+
+The trim column says which plane was flown. "Elevator up 1.0 mm" means that the rear corners of both wing tips are bent up by 1.0 mm. The codes are those of [Firmness](#firmness).
+
+| # | Plane | Code | Trim | The claim | The model gave | Verdict |
+|---|---|---|---|---|---|---|
+| 1 | `very_easy` | C | elevator up 1.0 mm | class from 5 m/s, 0° up: Glide or StallAndRecovery | Glide | Hit |
+| 2 | `very_easy` | C | elevator up 1.0 mm | takes 4 to 6 m/s | it takes no speed: its path dips by more than 30° even from its level speed | Miss |
+| 3 | `very_easy` | C | as folded | best glide ratio not below `nakamura_lock` | 3.45 against 3.73 | Miss |
+| 4 | `javelin` | C | elevator up 2.0 mm | class from 9 m/s, 10° up: Glide | Glide | Hit |
+| 5 | `javelin` | C | elevator up 2.0 mm | fastest throw it takes from 8 to 60 | it takes no speed: its path dips by more than 30° even from its level speed | NotDecided |
+| 6 | `javelin` | H | elevator up 2.0 mm | bank after a release error of 3° from 0 to 29.9 | 6.2° | Hit |
+| 7 | `javelin` | C | as folded | best glide ratio below `suzanne` | 3.19 against 3.49 | Hit |
+| 8 | `javelin` | H | elevator up 2.0 mm | glide speed above `very_easy` | 7.95 m/s against 8.29 m/s | Miss |
+| 9 | `flying_leaf` | C | as folded | static margin above `the_basic` | -11.3 % of the length against -12.4 % of the length | Hit |
+| 10 | `flying_leaf` | H | as folded | verdict Balanced or NoseHeavy | Balanced | Hit |
+| 11 | `icarus` | C | elevator up 0.5 mm | class from 5 m/s, 0° up: Glide or StallAndRecovery | Dive | Miss |
+| 12 | `icarus` | C | elevator up 0.5 mm | takes 4 to 6 m/s | it takes no speed: its path dips by more than 30° even from its level speed | Miss |
+| 13 | `icarus` | C | elevator up 0.5 mm | class from 15 m/s, 10° up: Loop or Tumble or RepeatedStalls or FoldedUp | Glide | Miss |
+| 14 | `icarus` | C | elevator up 0.5 mm | fastest throw it takes from 0 to 9.99 | it takes no speed: its path dips by more than 30° even from its level speed | NotDecided |
+| 15 | `dart_nose_folded_20` | P | as folded | static margin above `classic_dart` | 4.8 % of the length against 4.0 % of the length | Hit |
+| 16 | `dart_nose_folded_40` | P | as folded | static margin above `dart_nose_folded_20` | 4.3 % of the length against 4.8 % of the length | Miss |
+| 17 | `dart_nose_folded_20` | P | as folded | trim angle below `classic_dart` | 4.8° against 5.0° | Hit |
+| 18 | `dart_nose_folded_40` | P | as folded | trim angle below `dart_nose_folded_20` | 5.1° against 4.8° | Miss |
+| 19 | `dart_dihedral_10` | P | as folded | sideslip stiffness above `classic_dart` | 3.152e-4 m³ against 2.173e-4 m³ | Hit |
+| 20 | `dart_dihedral_20` | P | as folded | sideslip stiffness above `dart_dihedral_10` | 3.216e-4 m³ against 3.152e-4 m³ | Hit |
+| 21 | `dart_anhedral_10` | P | as folded | sideslip stiffness below `classic_dart` | 1.266e-4 m³ against 2.173e-4 m³ | Hit |
+| 22 | `dart_dihedral_20` | P | as folded | stall speed not below `classic_dart` | 2.24 m/s against 1.94 m/s | Hit |
+| 23 | `dart_wing_wide` | P | as folded | stall speed 0.8 to 0.95 times `classic_dart` | 1.67 m/s against 1.94 m/s, ratio 0.861 | Hit |
+| 24 | `dart_wing_narrow` | P | as folded | stall speed 1.08 to 1.25 times `classic_dart` | 2.30 m/s against 1.94 m/s, ratio 1.188 | Hit |
+| 25 | `dart_wing_wide` | P | as folded | best glide ratio above `classic_dart` | 3.78 against 3.33 | Hit |
+| 26 | `dart_wing_narrow` | P | as folded | best glide ratio below `classic_dart` | 2.90 against 3.33 | Hit |
+| 27 | `dart_keel_corner_10` | P | as folded | glide speed 0.98 to 1.02 times `classic_dart` | 6.94 m/s against 6.95 m/s, ratio 0.999 | Hit |
+| 28 | `dart_keel_corner_20` | P | as folded | glide speed 0.98 to 1.02 times `classic_dart` | 6.93 m/s against 6.95 m/s, ratio 0.998 | Hit |
+| 29 | `dart_keel_corner_30` | P | as folded | glide speed 0.98 to 1.02 times `classic_dart` | 6.93 m/s against 6.95 m/s, ratio 0.998 | Hit |
+| 30 | `dart_keel_corner_10` | P | as folded | yaw stiffness below `classic_dart` | 1.421e-4 m³ against 1.783e-4 m³ | Hit |
+| 31 | `dart_keel_corner_20` | P | as folded | yaw stiffness below `dart_keel_corner_10` | 9.038e-5 m³ against 1.421e-4 m³ | Hit |
+| 32 | `dart_keel_corner_30` | P | as folded | yaw stiffness below `dart_keel_corner_20` | 3.492e-5 m³ against 9.038e-5 m³ | Hit |
+
+### Counts
+
+| Entries | Hits | Misses | Not decided |
+|---|---|---|---|
+| All 32 | 22 | 8 | 2 |
+| Book planes, 14 | 6 | 6 | 2 |
+| Constructions, 18 | 16 | 2 | 0 |
+| A class or a verdict, 5 | 3 | 2 | 0 |
+| An order between two planes, 17 | 13 | 4 | 0 |
+| A number with a unit, 10 | 6 | 2 | 2 |
+| Code C (the author's claim), 11 | 4 | 5 | 2 |
+| Code H (a hint), 3 | 2 | 1 | 0 |
+| Code P (physics), 18 | 16 | 2 | 0 |
+
+### The misses
+
+Each paragraph says what the source or physics says, what the model did, and what can be said about the cause. "Checked" means that the numbers quoted show it; "guess" means that nobody checked it.
+
+#### The book planes at the first balanced rise
+
+Entries 2, 8, 11, 12 and 13 are misses; entries 5 and 14 are not decided.
+
+**What the sources say.** Collins tells the reader to adjust the Very Easy; Toda and Dewar tell the reader to bend the rear edge of the wing up "a little". No book gives an amount. The trim rule therefore takes the first rise at which the model calls the plane balanced.
+
+**What the model did (checked).** With flat wings the model calls Very Easy, Javelin and Icarus nose-heavy: they balance near 0°, and Very Easy and Javelin have no glide there, Icarus one 73° steep. The rule stops at 1.0 mm for Very Easy, 2.0 mm for Javelin and 0.5 mm for Icarus. There each plane glides 26.5° to 27.9° below the horizon at 8.0 to 9.1 m/s, just inside the 30° that the verdict "balanced" allows. Its path then swings by more than 30° from every level throw, so the model says that the plane takes no speed. More elevator gives slower, flatter glides and a range of speeds:
+
+| Rise | Very Easy: glide, speeds it takes | Javelin: glide, speeds it takes | Icarus: glide, speeds it takes |
+|---|---|---|---|
+| 0.5 mm | 10.6 m/s, 41° down; nose-heavy | 12.3 m/s, 54° down; nose-heavy | **9.1 m/s, 27° down; none** |
+| 1.0 mm | **8.3 m/s, 28° down; none** | 10.3 m/s, 38° down; nose-heavy | 7.4 m/s, 21° down; 6.1 to 9.6 m/s |
+| 2.0 mm | 6.3 m/s, 21° down; 5.2 to 8.2 m/s | **8.0 m/s, 27° down; none** | 5.9 m/s, 18° down; 4.5 to 8.2 m/s |
+| 3.0 mm | 5.3 m/s, 19° down; 4.2 to 7.2 m/s | 6.8 m/s, 23° down; 6.7 to 7.4 m/s | 5.2 m/s, 18° down; 4.0 to 7.1 m/s |
+| 4.0 mm | 4.8 m/s, 19° down; 3.8 to 6.4 m/s | 6.0 m/s, 21° down; 5.3 to 7.4 m/s | 4.8 m/s, 18° down; 3.8 to 6.5 m/s |
+
+The rise of the rule is in bold. What follows for each entry (checked):
+
+- **2 and 12**, "takes 4 to 6 m/s": at the rise of the rule the plane takes no speed. Very Easy takes the whole band at 4.0 mm (3.8 to 6.4 m/s), Icarus from 3.5 mm on (3.9 to 6.8 m/s); one step lower both start at 4.0 m/s, rounded.
+- **11**, Icarus tossed at 5 m/s: its glide is 9.1 m/s fast, and a toss at a little more than half of that dives into the floor after 4.0 m. From 1.0 mm on the same toss is a glide.
+- **13**, Icarus thrown at 15 m/s: 1.6 times the speed at which it flies level, and it glides 19.7 m. The stiffness check does not fold it up. From 2.5 mm on the same throw loops, which the entry counts as a hit.
+- **8**, Javelin "built for speed" against Very Easy: the rule gives Javelin twice the rise of Very Easy, and more elevator means a slower glide. At the same rise, from 2.0 to 4.0 mm, Javelin glides faster than Very Easy at every rise (8.0 against 6.3 m/s at 2.0 mm).
+- **5 and 14**, the fastest throw: the plane takes no speed, so the model gives no fastest throw. At the rises where it takes speeds, Javelin's fastest is 7.4 to 7.6 m/s, below the 8 m/s of entry 5; Icarus' is 6.5 to 9.6 m/s, below the 10 m/s of entry 14.
+
+**The cause.** The rule takes the plane at the edge of its balance, and the model's bound of 30° puts that edge at a glide that is fast and steep (checked). Whether the real planes need 3 mm of rise, an elevator bent by 8° to 9°, before they take a toss, as the model says, is not known. It is a **guess** that the model makes these planes more nose-heavy than real ones; the classic dart needed a bend of 2.1 mm in the model too ([the trim of the presets](README.md#the-trim-of-the-presets)). Measurement 1 below would settle it for the Very Easy: the up-bend after adjusting, and the speeds of its throws.
+
+The flights at every rise are now in view. A trim rule chosen after this page would be chosen with them in view, and by rule 5 the four book planes would then move to the seen planes.
+
+#### Very Easy against the Nakamura lock
+
+Entry 3 is a miss.
+
+**What the source says.** Collins designed the Very Easy as a higher-performance plane to compete with the Nakamura lock. A contest is won on distance or time aloft; the entry asks for the best glide ratio as the number that stands for both.
+
+**What the model did (checked).** Very Easy, as folded, reaches 3.45 at 9.0°; the Nakamura lock reaches 3.73 at 8.5°. The two carry nearly the same lift there (lift coefficient 0.235 and 0.238). The drag of Very Easy is higher (drag coefficient 0.0683 against 0.0636), and the drag that comes with lift is the same (0.0269 against 0.0268 from the lattice). The difference lies in three parts: friction of the level paper (0.0211 against 0.0197), the upright surfaces (0.0094 against 0.0079) and the vortices along the side edges (0.0109 against 0.0091).
+
+**The cause.** The model gives Very Easy more drag that does not come from its lift (checked). Why its level paper rubs more per plan area, and why its upright surfaces cost more, was not checked. A **guess**: its keel is larger for the size of its wing.
+
+#### The nose folded back by 40 mm
+
+Entries 16 and 18 are misses; entries 15 and 17, the 20 mm fold against the dart, are hits.
+
+**What physics says.** The fold takes plan area from the front and leaves the centre of mass nearly where it was. The entries took the centre of the plan area as the place where added lift acts: it moves back by 0.90 mm and 3.36 mm, the centre of mass by 0.14 mm and 1.11 mm. So the expected effect of the 40 mm fold over the 20 mm fold is about 2 mm on a plane 273 mm long.
+
+**What the model did (checked).** The centre of mass leads the neutral point of small angles by 12.5 mm on the dart, 14.1 mm with the 20 mm fold and 11.9 mm with the 40 mm fold (4.0 %, 4.8 % and 4.3 % of the length). The trim angle follows the same order: 5.02°, 4.77° and 5.06°.
+
+**The cause.** The model's neutral point comes from the vortex lattice, not from the centre of the plan area, and for the 40 mm fold it lies 0.6 mm closer to the centre of mass than on the dart (checked). Why it moves forward was not checked. A **guess**: the folded-back flap and the blunter front edge make the lattice put more of the added lift near the front than the plan area does.
+
+### Corrections of entries
+
+None. No entry was found wrong about its source (rule 6). The sources were not read again for this round.
+
+### What the result says about request 128
+
+- **The constructions** asked whether one change of the dart moves the model's numbers the way physics says: 16 of 18 hits. Plan area, span, dihedral and the side area of the keel move stall speed, glide ratio, sideslip and yaw in the expected direction, and by the expected amount where a band was set (the stall speed of the wide and the narrow wing, the glide speed with the keel corner). The two misses are an effect of about 2 mm. A hit here says that the model follows a change of geometry; it says nothing about whether the dart's own numbers are right.
+- **The book planes** asked whether designs the model was not set up on fly as their authors say, with a trim rule written before the flights: 6 of 14 hits. Seven of the eight other entries depend on the trim rule. With more elevator than the rule gives, six of the seven would be hits and entry 5 a miss (checked above); that is no result, because the rule was fixed first. The result cannot tell the model's error from the rule's.
+- **No entry is a measured number.** Every entry has the code C, H or P. So the test says nothing about distances, speeds or glide ratios of real held-out planes. Measurement 1 below is the first step toward that.
+- With 32 entries, a share of hits is a coarse measure. 16 of 18 for one-change constructions and 6 of 14 for book planes are the result of this batch only.
+
 ## What the test needs that does not exist
 
-- **A program that flies an entry.** The typed entries exist; the code that builds the release for a `Throw`, reads the class from the flight report and compares the numbers does not.
 - **The roll torque per sideslip as its own value.** The effect of dihedral is inside `Handling::sideslip_stiffness`, together with the yaw torque and the moments of inertia. The dihedral entries use that sum.
 - **A fold-only mode of `paper-cli`.** `paper-cli` always flies. This round folded the planes with the tools of the fold test (`print_the_table`, `show_one_program`).
 - **Bend angles from outside the file.** `paper-cli` flies a program file as it is. The trim rule changes the angle of two bends; `Plane::with_elevator` does that in Rust.
