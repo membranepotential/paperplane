@@ -932,13 +932,17 @@ pub fn left_of(picks: &Picks, line: &Line2) -> Vec<Moved> {
 
 #[cfg(test)]
 mod tests {
-    use paper_fold::{Paper, Preset, fold_step};
+    use paper_fold::{Paper, Preset, fold_step, resolve_line};
 
     use super::super::pick::Ticks;
     use super::*;
 
     const W: f64 = 0.21;
     const H: f64 = 0.297;
+
+    fn at(x: f64, y: f64) -> PaperPoint {
+        PaperPoint(DVec2::new(x, y))
+    }
 
     fn anchor(picks: &Picks, packet: &Packet, on_sheet: DVec2) -> Anchor {
         let place = packet.locate(PaperPoint(on_sheet)).expect("on the sheet");
@@ -1148,6 +1152,96 @@ mod tests {
         for choice in &offered {
             let pick = Pick::default().with_flaps(FlapPick::Run(choice.run));
             assert!(propose(&Ask { pick, ..asked }).is_ok(), "{choice:?}");
+        }
+    }
+
+    /// Review R32: `on_the_paper_that_moves` renames a step's construction
+    /// onto points of the paper that moves and of the paper that stays,
+    /// also where the construction comes back stored ("Choose the place
+    /// again" keeps it). On A4 folded in half, each place of the packet's
+    /// outer edges holds two points of the sheet, one of each half; a fold
+    /// of one flap that stays clear of the crease moves one of them. The
+    /// stored constructions, each tried with every choice of points:
+    ///
+    /// - the outer corner onto a point of the bottom edge 30 mm from it
+    ///   (`PointOnto`), with the corner on the paper that moves or on the
+    ///   paper that stays, and the target on either point at its place;
+    /// - the outer side edge onto the crease (`EdgeOnto`), with the side
+    ///   edge on either paper and its ends in either order.
+    ///
+    /// Each renamed construction has its moving feature on the paper that
+    /// moves and gives the same line on the packet as the stored one.
+    ///
+    /// Why it cannot be wrong elsewhere: every point it takes lies within
+    /// `SAME_PLACE` of the point it replaces (`Picks::sharing_the_place_of`,
+    /// `Edge::same_place`), the line of a `PointOnto` or `EdgeOnto` depends
+    /// only on the places of its features, and `edge_onto` does not depend
+    /// on the order of an edge's ends. A target is never on the paper that
+    /// moves: it lies across the fold from the moving feature, where no
+    /// paper moves (checked below). A pair of alignments is renamed only
+    /// if the renamed pair gives the drawn line, which the function checks
+    /// itself.
+    #[test]
+    fn a_stored_construction_renamed_onto_the_paper_that_moves_keeps_its_line() {
+        let in_half = Step::Fold {
+            line: LineSpec::Through(at(W / 2.0, H), at(W / 2.0, 0.0)),
+            direction: Direction::Valley,
+            flaps: FlapChoice::All,
+        };
+        let before = fold_step(&Packet::unfolded(Paper::A4_80).expect("A4"), &in_half).expect("folds in half");
+        let picks = Picks::of(&before, Ticks::Off, ViewFrom::Above);
+        let place = |point: PaperPoint| before.locate(point).expect("on the sheet");
+        let line_of = |spec: &LineSpec| resolve_line(&before, spec).expect("the line resolves").line;
+        let one_flap =
+            |line: LineSpec| Step::Fold { line, direction: Direction::Valley, flaps: FlapChoice::Only(vec![0]) };
+        // The two points of the sheet at one place, one of each half.
+        let twins = |x: f64, y: f64| {
+            let twins = [at(x, y), at(W - x, y)];
+            assert!(place(twins[0]).distance(place(twins[1])) < 1e-9, "the halves lie on each other");
+            twins
+        };
+        let (corners, targets) = (twins(0.0, 0.0), twins(0.03, 0.0));
+        let anchor = |point: PaperPoint| Anchor { point, on_packet: place(point), measure: None };
+        let edge = |ends: (PaperPoint, PaperPoint)| Edge { ends, on_packet: (place(ends.0), place(ends.1)) };
+        let side = |corner: PaperPoint| (corner, at(corner.0.x, H));
+        let crease = (at(W / 2.0, 0.0), at(W / 2.0, H));
+        let middle = |(a, b): (PaperPoint, PaperPoint)| PaperPoint((a.0 + b.0) / 2.0);
+        let mut drafts = Vec::new();
+        for (corner, target) in corners.into_iter().flat_map(|corner| targets.map(|target| (corner, target))) {
+            drafts.push((
+                Draft::PointOnto { moving: anchor(corner), target: anchor(target) },
+                LineSpec::PointOnto { moving: corner, target },
+                (target, middle(side(corner))),
+            ));
+        }
+        for corner in corners {
+            let (a, b) = side(corner);
+            for ends in [(a, b), (b, a)] {
+                drafts.push((
+                    Draft::EdgeOnto { moving: edge(ends), target: edge(crease) },
+                    LineSpec::EdgeOnto { moving: ends, target: crease },
+                    (middle(crease), middle(ends)),
+                ));
+            }
+        }
+        for (draft, stored, (target, twin_side)) in drafts {
+            let moving = preview_step(&before, &one_flap(stored)).expect("one flap folds").moving;
+            let moves = |point: PaperPoint| moving.iter().any(|piece| piece.outline.contains(point.0));
+            let twin = PaperPoint(DVec2::new(W - twin_side.0.x, twin_side.0.y));
+            assert!(moves(twin_side) != moves(twin), "one of the two halves moves: {stored:?}");
+            assert!(!moves(target), "no paper at the target's place moves: {stored:?}");
+            let asked = Ask { mirror: None, ..ask(&before, &picks, draft, Kind::Valley) };
+            let renamed = on_the_paper_that_moves(one_flap(stored), &draft, &asked, &moving);
+            let case = format!("{stored:?} -> {:?}", renamed.line());
+            let moved = match *renamed.line() {
+                LineSpec::PointOnto { moving, .. } => moving,
+                LineSpec::EdgeOnto { moving, .. } => middle(moving),
+                _ => panic!("{case}"),
+            };
+            assert!(moves(moved), "{case}");
+            let (old, new) = (line_of(&stored), line_of(renamed.line()));
+            assert!(new.dir().dot(old.dir()) > 1.0 - 1e-12, "{case}");
+            assert!(new.signed_distance(old.point()).abs() < 1e-9, "{case}");
         }
     }
 
