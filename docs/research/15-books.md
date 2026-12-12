@@ -239,7 +239,7 @@ The fold engine needs a squash fold (step 9) and a reverse fold (step 11). No ta
 - **Line 11** runs from the end of line 10 on the tail to the keel. Two brackets of the keel's depth stand beside it: it meets the keel twice the keel's depth below the tail, 12 mm. **Read from the picture**, good to about ±2 mm; picture 13 shows the cut-off tail at the same slant of 1 to 2.
 - **Lines 12** run 6 mm from the tip edge of each wing, parallel to it: "the same width as the fuselage", the book's words. Picture 14 draws them 6.3 mm wide (measured, A5).
 
-With these lines the corpus program folds all twelve steps, and the test `the_zero_fighter_has_the_shape_of_the_books_pictures` in `crates/paper-fold/tests/corpus.rs` checks the shape the pictures show (2026-12-12).
+With these lines the corpus program folds all twelve steps, and the test `the_zero_fighter_has_the_shape_of_the_books_pictures` in `crates/paper-fold/tests/corpus.rs` checks the shape the pictures show (2026-12-12). The program's steps and the expected flight: [folding: the Zero Fighter](../folding/zero-fighter.md).
 
 ### The Sky King
 

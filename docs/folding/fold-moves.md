@@ -132,7 +132,7 @@ Readers went through the step pictures of the books and pages in the library (To
 | Deco Dart 9, Bat 16 | Ita | – | – | **Cannot fold**: each needs a rabbit ear before its squash. |
 | Bird of Prey 4 and 6 | Collins | – | – | **Cannot fold**: a petal fold and camber. |
 
-**The count, of these 15 planes.** Four fold through their squash fold: Sky King, Zero Fighter, Suzy Lock, Boomerang (its first squash). The Zero Fighter is folded to its last step (the corpus program `zero_fighter.ron`); the other three are not. Three cannot be folded whatever the squash does. Eight are not folded, because the repository has no step list with numbers for them; five of the eight are nose locks of the kind that the Sky King and the Zero Fighter fold.
+**The count, of these 15 planes.** Four fold through their squash fold: Sky King, Zero Fighter, Suzy Lock, Boomerang (its first squash). The Zero Fighter is folded to its last step ([its page](zero-fighter.md)); the other three are not. Three cannot be folded whatever the squash does. Eight are not folded, because the repository has no step list with numbers for them; five of the eight are nose locks of the kind that the Sky King and the Zero Fighter fold.
 
 **No plane needs a fold that the rule refuses.** None of the four squash folds is held shut (`HeldShut`). Three of the four need the name of the keel, for the same reason: the nose is folded on the keel and on two slanted folds, and all three run to the hinge.
 

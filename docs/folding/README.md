@@ -16,7 +16,7 @@ Decisions on this page:
 - [D40: A plane that does not fold says so first](#d40-a-plane-that-does-not-fold-says-so-first)
 - [D71: A fold line keeps a hundredth of a millimetre from guide lines](#d71-a-fold-line-keeps-a-hundredth-of-a-millimetre-from-guide-lines)
 
-Tucks and reverse folds have a page of their own, [tucks-and-reverse-folds.md](tucks-and-reverse-folds.md), with D43 to D45 and D110. Fold lines from two alignments (the axioms O4 to O7) have [aligned-lines.md](aligned-lines.md), with D108. The squash fold, two steps made by one function, is on [fold-moves.md](fold-moves.md), with D109.
+Tucks and reverse folds have a page of their own, [tucks-and-reverse-folds.md](tucks-and-reverse-folds.md), with D43 to D45 and D110. Fold lines from two alignments (the axioms O4 to O7) have [aligned-lines.md](aligned-lines.md), with D108. The squash fold, two steps made by one function, is on [fold-moves.md](fold-moves.md), with D109. Toda's Zero Fighter, folded from A5 to its last step, with the lengths read from the book's pictures and its expected flight: [zero-fighter.md](zero-fighter.md).
 
 Related: [flight](../flight/README.md) and [rendering](../rendering/README.md) consume the `PlaneGeometry` defined here. The crate is `paper-fold`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell).
 Research: [folding mathematics](../research/03-folding.md), [records](../research/01-records.md) for the preset planes, [paper](../research/04-paper.md).
