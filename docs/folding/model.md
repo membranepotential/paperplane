@@ -58,7 +58,7 @@ Code: [`preset.rs`](../../crates/paper-fold/src/preset.rs) (`parse_program`), [`
 
 One plane runs through the whole page: the classic dart, the preset [`classic_dart.ron`](../../crates/paper-fold/presets/classic_dart.ron). It is folded from A4 paper (0.210 m by 0.297 m, 80 g/m², 0.1 mm thick) in eight steps. All its numbers on this page are output of the engine, not hand calculations. The dart has folds only; [section 12](#12-tucks-and-reverse-folds) takes a second plane, the Zip Dart, for tucks and reverse folds.
 
-How to get them: [`figures/dump.rs`](figures/dump.rs) is a small program that calls the public API of `paper-fold` and prints what it gets as JSON. [`figures/make_figures.py`](figures/make_figures.py) draws the figures of this page from that JSON.
+How to get them: [`figures/dump.rs`](figures/dump.rs) is a small program that calls the public API of `paper-fold` and prints what it gets as JSON. [`figures/make_figures.py`](figures/make_figures.py) draws the figures of this page from that JSON. Since D110 (2026-12-11) `dump.rs` does not build against `main`: `Step::Reverse` has a `spine` field and `FoldError::NoSpine` has three fields, and the program still writes the old ones. The figures and `data.json` are from before; figure 21 says what changed.
 
 ```sh
 cp docs/folding/figures/dump.rs crates/paper-fold/examples/model_dump.rs
@@ -85,8 +85,8 @@ The terms are those of the code and of ["Terms" in the folding page](README.md#t
 | Step | One entry of the fold program: a crease step, or a step that moves paper: a fold, a tuck or a reverse fold. "Fold step" means any of the three where the text does not name one. | `Step::Crease`, `Step::Fold`, `Step::Tuck`, `Step::Reverse` |
 | Tuck | A step whose flap lands right on or right under the paper it hangs on, in a pocket. | `Step::Tuck` |
 | Reverse fold | A step that turns the two halves of a flap folded onto itself opposite ways: the tip goes between the layers (inside) or around them (outside). | `Step::Reverse`, `ReverseWay` |
-| Half | Moved paper that turns over as one piece: all of it for a fold or tuck, one side of the spine for a reverse fold. | `Half` (private) |
-| Spine | The folded crease inside the flap of a reverse fold that ends on its line. | |
+| Half | Moved paper that turns over as one piece: all of it for a fold or tuck, one side of the opening for a reverse fold. | `Half` (private) |
+| Spine | The folds inside the flap of a reverse fold that lie on one straight line, run to its fold line and join its two sides (D110). | |
 | Line construction | How a step defines its line from points of the paper. | `LineSpec` |
 | Landmark | A point that a line construction can use: a corner, an end or crossing of creases, or a middle between two of these. | `Landmark` |
 | Piece | A facet after the cut along a line, or one of its two parts. A left piece lies on the left of the line. | `Piece` |
@@ -324,7 +324,7 @@ flowchart TB
 | Part | Type | Content |
 |---|---|---|
 | `paper` | `Paper` | `size` (width, height in metres), `grammage`, `thickness`. |
-| `steps` | `Vec<Step>` | `Crease(line)`: fold and unfold again. `Fold { line, direction, flaps }`: fold flaps by 180° and press them flat, on top of everything or under it. `Tuck { line, direction, flaps }`: the same into a pocket. `Reverse { line, way, flaps }`: reverse the tip of a flap folded onto itself, `Inside` or `Outside` ([section 12](#12-tucks-and-reverse-folds)). |
+| `steps` | `Vec<Step>` | `Crease(line)`: fold and unfold again. `Fold { line, direction, flaps }`: fold flaps by 180° and press them flat, on top of everything or under it. `Tuck { line, direction, flaps }`: the same into a pocket. `Reverse { line, way, flaps, spine }`: reverse the tip of a flap folded onto itself, `Inside` or `Outside`; `spine` names by a point of the paper where the tip opens, and is needed only where the paper leaves more than one place (D110; a file may leave it out) ([section 12](#12-tucks-and-reverse-folds)). |
 | `shape` | `Shape` | `hinges`: which fold steps are opened to which angle. `bends`: turns along new lines. `orientation`: where nose and up are. |
 | `mirror` | `MirrorLine` | `LongCentreLine` (the default, not written to the file) or `Through(a, b)`. |
 
@@ -630,7 +630,7 @@ A fold is legal if it passes every rule. Each rule has a geometric test and an e
 | The flap must be free. | A moving part and a staying part share an edge on the sheet, and that edge does not lie on the fold line. | `WouldTear { at, held_by }` | `check_tear` |
 | The flap must not be blocked. | See below. | `Blocked { by, at }` | `check_blocked` |
 | The fold must not be too thick. | See below. | `TooThick { layers, at }` | `check_thickness` |
-| A reverse fold needs a flap with one spine. | Reverse folds only, [section 12.3](#123-the-spine-and-the-halves-of-a-reverse-fold). | `NoSpine { at }` | `split_at_spine` |
+| A reverse fold needs a tip that opens at one place between its layers. | Reverse folds only, [section 12.3](#123-the-spine-and-the-halves-of-a-reverse-fold). | `NoSpine { at, why, candidates }` | `Tip`, `Ways::fold` |
 | No paper may pass through paper. | Tucks and reverse folds only, [section 12.5](#125-no-paper-through-paper). | `PassesThrough { by, at }` | `Plan::new`, `passes_through` |
 
 **Free.** The flap search already keeps pieces together that are joined away from the line, so a step with a flap choice does not trip this rule. It guards `move_parts` against a set of parts that is not made of whole flaps. Its test builds such a set by hand; no program of the corpus is refused as `WouldTear`.
@@ -1157,7 +1157,7 @@ Every step that moves paper is one of three motions (`Motion` in the code):
 |---|---|---|
 | `Fold { line, direction, flaps }` | `Fold(direction)` | one half, lands outside |
 | `Tuck { line, direction, flaps }` | `Tuck(direction)` | one half, lands against its paper |
-| `Reverse { line, way, flaps }` | `Reverse(way)` | two halves, each lands against its paper, turning opposite ways |
+| `Reverse { line, way, flaps, spine }` | `Reverse(way)` | two halves, each lands against its paper, turning opposite ways |
 
 The terms of the table:
 
@@ -1165,11 +1165,11 @@ The terms of the table:
 - **The paper a half hangs on**: the staying pieces that share an edge on the sheet with the half, along the fold line (`hangs_on`). The new crease runs between the two.
 - **Lands outside**: the half ends on top of all paper (valley) or under all of it (mountain), as equation (13) says.
 - **Lands against its paper**: the half ends right on the paper it hangs on (valley) or right under it (mountain). The staying paper that lay on that paper stays on top of the half: it is the **roof** of the pocket.
-- **Spine**: a folded crease inside the moved paper of a reverse fold, ending on the fold line, along which the moved paper lies in two layers. The halves of a reverse fold are its two sides of the spine.
+- **Spine**: the folds inside the moved paper of a reverse fold that lie on one straight line, run to the fold line and join the two halves. The moved paper lies in two layers along it. The halves of a reverse fold are the paper below and the paper above the place where the tip opens.
 
 The flap search, the flap choice, the cut and the sliver rule are those of a fold ([section 7](#7-one-fold-step)). Every moved piece $i$ gets the placement $R_\ell \circ T_i$ of equation (12), whatever the motion. So a tuck puts its flap exactly where a fold of the same flap puts it, and a reverse fold puts its tip exactly where a fold of the whole tip puts it. Only the layer order differs.
 
-A reverse fold turns its two halves opposite ways ([D44](tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways)); the **lower half** is the one without the topmost moved piece:
+A reverse fold turns its two halves opposite ways ([D44](tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways)); the **lower half** is the paper below the place where the tip opens ([section 12.3](#123-the-spine-and-the-halves-of-a-reverse-fold)):
 
 | `way` | Lower half turns | Upper half turns |
 |---|---|---|
@@ -1233,18 +1233,21 @@ These are the orders the engine returns; figure 20 shows them in section.
 
 ### 12.3 The spine and the halves of a reverse fold
 
-`split_at_spine` finds the halves from the moved paper alone. A crease inside the moved paper is **folded** if its two facets lie on the same side of the crease's line on the packet, that is, on each other.
+Since [D110](tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers) the engine reads the halves from the paper as it lies (`Tip` in `motion.rs`). It does not read the order of the steps that folded it, nor the order in which the pile lists two facets that share no area. The tip opens at one place between its layers, like a book: the paper below that place is the lower half, the paper above it the upper half, and the two are joined only by folds on one straight line that runs to the fold line, the spine. A crease inside the moved paper is **folded** if its two facets lie on the same side of the crease's line on the packet, that is, on each other.
 
-1. Collect the folded creases inside the moved paper that end on the fold line with one end only. A crease with both ends on the fold line runs along it: that is the fold, not a spine.
-2. Merge creases that lie on one line. Exactly one line must remain: the **spine**. No line, or a second one, is `NoSpine`.
-3. Join the moved pieces along every shared edge except the folded edges on the spine (union-find, `components`). Exactly two groups must remain: the halves. The lower half is the one without the topmost moved piece.
-4. Each half must hang on staying paper along the fold line (`hangs_on` not empty). A half that is joined to the other half only is no layer of a flap that hangs on the packet: `NoSpine`.
+1. Each folded crease inside the moved paper that ends on the fold line with one end only is a candidate for the place where the tip opens. A crease with both ends on the fold line runs along it: that is the fold, not a spine.
+2. For a candidate, join the moved pieces along every shared edge except the folded edges on the line of that crease (union-find, `components`). The two pieces of the crease must then lie in different groups; if not, the tip is joined elsewhere too, and the crease opens nothing.
+3. The lower half is the group under the crease and every group that lies under a piece of it; the upper half is the group on the crease and every group that lies on a piece of it. A group in neither lies loose in the opening and may go with either side. A group that would have to go with both sides holds the tip shut.
+4. Each half must hang on staying paper along the fold line (`hangs_on` not empty). A half that is joined to nothing that stays is no layer of a flap that hangs on the packet.
+5. If the paper leaves more than one way (several candidates, or a loose layer), the other rules of a step decide (`Ways::fold`): a place folds if exactly one of its ways folds, and the step folds if the places that fold all give the same paper. Otherwise the step is refused as `NoSpine { at, why, candidates }`, with a point of the sheet on the spine of each place; a step that names one of them as its `spine` opens the tip there.
+
+`why` says what `at` names: `NoFold` (no fold of the tip runs to the line and opens it), `Several`, `HeldShut`, `LooseLayer` or `SideNotHeld`. D110 gives each reason with its example.
 
 The halves may hold several facets each: a tip creased before, or a half with a corner folded in. Each half turns as one piece.
 
-![Three moved papers that a reverse fold refuses as NoSpine](figures/no-spine.svg)
+![Three moved papers that the rule of the spine before D110 refused as NoSpine](figures/no-spine.svg)
 
-*Figure 21. Three refusals of the engine as `NoSpine`; green is the moved paper, the orange mark is `at`. See: on one layer there is no spine at all; a line beside the spine of a sheet folded in half moves two strips that are joined nowhere; on a sheet folded in half twice the moved corner holds two spines, and `at` names the second, (130, 150) to (210, 150) mm on the sheet.*
+*Figure 21 (drawn before D110; `dump.rs` does not build against `main`, so the picture stands as it was). Three moved papers that the rule before D110 refused as `NoSpine`; green is the moved paper, the orange mark is `at`. See: on one layer there is no spine at all; a line beside the spine of a sheet folded in half moves two strips that are joined nowhere; on a sheet folded in half twice the moved corner holds two spines, and `at` names the second, (130, 150) to (210, 150) mm on the sheet. By D110 the first two are still refused as `NoSpine` (`a_flap_without_a_spine_cannot_be_reversed`). The third step is no `NoSpine` any more: the corner opens at the outer fold, and the step as drawn (inside, at 45°) is refused as `PassesThrough` (`the_corner_of_a_sheet_folded_in_half_twice_is_reversed`).*
 
 ### 12.4 Creases, Kawasaki and the angle rule
 
@@ -1325,7 +1328,7 @@ The conditions are the ones that make a layering of a flat folding "uncrossed" i
 | Error | Meaning | `by` and `at` | Where |
 |---|---|---|---|
 | `PassesThrough { by, at }` | The new order breaks condition 1 to 4, or (30). | `by`: the facet of the packet before the step whose paper passes through. `at`: a stretch of the seam it passes through, on the sheet; for (30) the centroid of the piece between the halves. | `passes_through`, `Plan::new` |
-| `NoSpine { at }` | A reverse fold finds no single spine, or not two halves that each hang on staying paper. | `at`: a point of the flap, or a stretch of the second spine. | `split_at_spine`, `halves` |
+| `NoSpine { at, why, candidates }` | The tip of a reverse fold does not open at one place between its layers (D110): it opens nowhere, in more than one way, or not where the step names. | `at`: a point of the paper that shows `why`, for `Several` the spine of the second candidate. `candidates`: a point of the sheet on the spine of each place where the tip can open. | `Tip`, `Ways::fold`, `halves` |
 
 *Tuck too far.* The roof of figure 19 ends at its crease, $y = 200$ mm. A fold along $y = 120$ mm of flap 1, the sheet below the line, is `Blocked { by: 1 }`: the roof lies on it. A tuck of the same flap slides under the roof, but its flap would reach from 120 to 240 mm, past the crease of the roof. Condition 1 refuses it: `PassesThrough { by: 0, at }` with `at` the crease of the roof, (0, 200) to (210, 200) mm.
 
@@ -1404,8 +1407,8 @@ The Zip Dart of Fold'N Fly is the worked example of this section, as the classic
 
 *Figure 27. The Zip Dart as the flight model gets it, with both wings at 90°: from above, from the side and from the front.*
 
-Code: `Motion` in [`program.rs`](../../crates/paper-fold/src/program.rs); `halves`, `split_at_spine`, `Plan`, `seen_from`, `Piles` in [`motion.rs`](../../crates/paper-fold/src/motion.rs); `passes_through`, `conflict` in [`layers.rs`](../../crates/paper-fold/src/layers.rs); `move_parts` in [`step.rs`](../../crates/paper-fold/src/step.rs); `check_blocked` in [`rules.rs`](../../crates/paper-fold/src/rules.rs); `crease_of` in [`step.rs`](../../crates/paper-fold/src/step.rs); `pair_up` in [`mirror.rs`](../../crates/paper-fold/src/mirror.rs).
-Tests: [`src/tests/moves.rs`](../../crates/paper-fold/src/tests/moves.rs) has a test for each rule, among them `a_tuck_passes_the_roof_that_blocks_a_fold`, `an_inside_reverse_fold_puts_the_tip_between_the_layers`, `an_outside_reverse_fold_wraps_the_tip_around_the_layers`, `a_reverse_fold_turns_the_tip_by_twice_the_angle_of_its_line`, `a_reverse_fold_the_wrong_way_for_its_angle_passes_through_paper`, `a_flap_without_a_spine_cannot_be_reversed`, `a_reverse_fold_cannot_open_and_holds_its_spine_shut` and `the_partner_of_a_reverse_fold_is_a_reverse_fold_the_same_way`; every packet they make also passes the checks of the fuzz test. The corpus has the Zip Dart. The property test and the fuzz test draw tucks and reverse folds ([section 15](#15-property-tests-and-the-fuzz-test)).
+Code: `Motion` in [`program.rs`](../../crates/paper-fold/src/program.rs); `halves`, `Tip`, `Ways`, `Plan`, `seen_from`, `Piles` in [`motion.rs`](../../crates/paper-fold/src/motion.rs); `passes_through`, `conflict` in [`layers.rs`](../../crates/paper-fold/src/layers.rs); `move_parts` in [`step.rs`](../../crates/paper-fold/src/step.rs); `check_blocked` in [`rules.rs`](../../crates/paper-fold/src/rules.rs); `crease_of` in [`step.rs`](../../crates/paper-fold/src/step.rs); `pair_up` in [`mirror.rs`](../../crates/paper-fold/src/mirror.rs).
+Tests: [`src/tests/moves.rs`](../../crates/paper-fold/src/tests/moves.rs) has a test for each rule, among them `a_tuck_passes_the_roof_that_blocks_a_fold`, `an_inside_reverse_fold_puts_the_tip_between_the_layers`, `an_outside_reverse_fold_wraps_the_tip_around_the_layers`, `a_reverse_fold_turns_the_tip_by_twice_the_angle_of_its_line`, `a_reverse_fold_the_wrong_way_for_its_angle_passes_through_paper`, `a_flap_without_a_spine_cannot_be_reversed`, `a_reverse_fold_cannot_open_and_holds_its_spine_shut` and `the_partner_of_a_reverse_fold_is_a_reverse_fold_the_same_way`; [`src/tests/spine.rs`](../../crates/paper-fold/src/tests/spine.rs) tests the rule of D110; every packet they make also passes the checks of the fuzz test. The corpus has the Zip Dart. The property test and the fuzz test draw tucks and reverse folds ([section 15](#15-property-tests-and-the-fuzz-test)).
 
 ## 13. Thickness and crease springs
 
@@ -1525,9 +1528,9 @@ The model has one operation, with three places to put its result: mirror some pa
 
 | Fold | What it needs | Why the model cannot express it |
 |---|---|---|
-| **Squash fold**, **open sink**: a flap is opened and flattened into a new shape, or a point is pushed into the paper and the paper around it opened. | Paper that leaves the flat packet and comes back in another shape. | A step mirrors facets across one line; a squash fold turns parts of one flap about several lines that meet in the paper, so no mirror of facets gives it ([D44, what stays out](tucks-and-reverse-folds.md#what-stays-out)). |
+| **Open sink**: a point is pushed into the paper and the paper around it opened. | Paper that leaves the flat packet and comes back in another shape. | A step mirrors facets across one line; a sink turns paper through itself, so no mirror of facets gives it ([D44, what stays out](tucks-and-reverse-folds.md#what-stays-out)). The squash fold is no step of its own, but two steps that the engine builds: an inside reverse fold and a fold ([D109](fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)). |
 | **Crimp** as one step. | Two reverse folds at once. | Not needed: a crimp is two reverse folds, and a program can make it as two steps. |
-| **Reverse fold of a flap with two spines**, or with more than two halves at the line. | Several layers that go several ways. | The engine cannot tell which layers go which way and refuses the flap as `NoSpine` ([section 12.3](#123-the-spine-and-the-halves-of-a-reverse-fold)). The player can reverse it in parts. |
+| **Reverse fold that opens a tip at two places at once**, each with its own two sides. | One step turns two sides. | A tip with several places to open is reversed at the one that the step names (D110); where the paper does not decide and the step names none, it is refused as `NoSpine` ([section 12.3](#123-the-spine-and-the-halves-of-a-reverse-fold)). The player reverses the others in further steps. |
 | **A reverse fold opened partly**, or a keel opened with a reverse fold in it. | Four creases at one vertex that turn together. | A hinge opens one step about one line; a reverse fold is always `Locked` ([section 12.7](#127-shaping)). |
 | **Tuck into another pocket**, for example between two layers higher up. | A place in the layers that the step names. | A tuck lands against the paper it hangs on, with no parameter. No plane of the research needs another pocket. |
 | **Curved crease**. | Paper that bends beside the crease. | A facet is a flat polygon with straight edges, placed by a rigid motion. Two flat pieces of paper that meet at an angle meet along the line where their planes cross, and that line is straight. So paper folded along a curve cannot be flat on both sides of it: it forms curved surfaces whose shape the crease determines [\[Dias et al.\]](#sources). The model has no curved surface. |

@@ -1,15 +1,14 @@
 # Folding: fold lines from alignments, and the squash fold
 
-This page holds two decisions that are built in the engine; for D108 it holds the design from before the building. Written 2026-12-11 for request 134.
+This page holds the squash fold (D109), which is built in the engine, and what is left of the first design of the fold lines from alignments (D108). The decision D108 is on [aligned-lines.md](aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each). Written 2026-12-11 for request 134.
 
-- **D108, fold lines from alignments, is built in the engine.** Its page is [aligned-lines.md](aligned-lines.md), which describes what was built; the D108 section below is the design as it was written before the building, kept until the docs round moves it to the archive. The fold screen does not offer these lines yet.
+- **D108, fold lines from alignments, is built in the engine.** Its page is [aligned-lines.md](aligned-lines.md), which holds the decision and what was built. The section [The first design of the fold lines from alignments](#the-first-design-of-the-fold-lines-from-alignments) below keeps what that page does not say. The fold screen does not offer these lines yet.
 - **D109, the squash fold, is built in the engine** (`paper_fold::squash`). The fold screen has no tool for it, and no way to choose a spine.
 
 The outcome. Every fold line is fixed by alignments that use up its two degrees of freedom, so one new kind of line construction, a pair of one-equation alignments, gives the four constructions the engine lacks (Huzita–Justin axioms 4 to 7) without a variant per axiom. The squash fold needs no step of its own: it is an inside reverse fold on the line halfway between the spine and the hinge, then a fold of one side over the hinge, and the engine builds the two steps from the hinge. Which paper of the flap goes which way is read from the paper as it lies, by the rule of the reverse fold ([D110](tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers)). The squash folds of the Sky King, the Zero Fighter, the Suzy Lock and the Boomerang fold this way, with every check of the fuzz test green.
 
-Decisions on this page:
+Decision on this page (D108 is decided on [aligned-lines.md](aligned-lines.md)):
 
-- [D108: A fold line is fixed by alignments that use its two degrees of freedom](#d108-a-fold-line-is-fixed-by-alignments-that-use-its-two-degrees-of-freedom)
 - [D109: The squash fold is two steps that the engine has](#d109-the-squash-fold-is-two-steps-that-the-engine-has)
 
 Related: [folding](README.md) (D7, D8), [tucks and reverse folds](tucks-and-reverse-folds.md) (D43 to D45, D110), [model, section 4.1](model.md#41-the-parts-of-a-program), [research: folding](../research/03-folding.md), [research: books](../research/15-books.md), [research: planes](../research/08-planes-and-throws.md).
@@ -24,126 +23,39 @@ These come on top of the [terms of the folding page](README.md#terms) and of the
 - **Hinge** (new on this page): the line across a flap along which the flap is joined to the paper it hangs on. A squash fold is given by its hinge.
 - **Squash fold**: a flap that is folded onto itself along a spine is opened and pressed flat, so that its spine lands on the hinge.
 
-## D108: A fold line is fixed by alignments that use its two degrees of freedom
+## The first design of the fold lines from alignments
 
-### The principle, checked against the source
+The decision, its reasons and what was built are D108 on [aligned-lines.md](aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each). The principle, that a fold line has two degrees of freedom and that Lang's tables 9 to 12 list every alignment and every pair that fixes a line, is there too ([the alignments and their pairs](aligned-lines.md#the-alignments-and-their-pairs)). This section is the design as it was written before the building. It keeps what the other page does not say.
 
-A fold line has two degrees of freedom. Each alignment that a fold can make gives one or two equations for them. Lang enumerates all of them ([Lang, *Origami and Geometric Constructions*](#sources), pp. 44–45, tables 9 to 12):
+### What the building changed
 
-| Alignment | Equations |
+| The first design | What was built |
 |---|---|
-| A point onto another point | 2 |
-| A line onto another line | 2 |
-| A point onto a line | 1 |
-| A line onto a point | 1 |
-| A line onto itself (the fold is at a right angle to it) | 1 |
-| A point on the fold line | 1 |
+| `Aligned { pair, which: u8 }`: of several lines, the step names one by its place in the list, counted along the first segment. | `Aligned { pair, lands: PaperPoint }`: the step names the line by where it lands. An index names another line without an error when an edit of an earlier step drops a line out, adds a pair of roots or swaps the points of a segment. |
+| No line: `LineUndefined`. Fewer lines than `which` asks for: `FoldError::NoSuchLine { found }`. | `FoldError::Unaligned`, with `Parallel`, `Dependent`, `NoLine`, `NoneNear { nearest }` and `TwoNear` ([what is refused](aligned-lines.md#what-is-refused)). |
+| `candidate_lines(packet, picks, pointer)` gives the lines nearest to the pointer first. | `candidate_lines(packet, pair)`; `readings(picks)` lists the pairs that the picks can mean ([what the fold screen calls](aligned-lines.md#what-the-fold-screen-calls)). |
+| `Alignments::new` refuses two points on the fold and two lines each onto itself. | It refuses these two and two more: a point in both alignments and a segment in both (`SharedPoint`, `SharedLine`). |
 
-Two alignments of one equation fix a line; one alignment of two does alone. Lang's table 12 gives the pairs:
+### What stays true of the first design
 
-| | Point onto line | Line onto point | Line onto itself | Point on the fold |
-|---|---|---|---|---|
-| **Point onto line** | O6 | | | |
-| **Line onto point** | O6 | O6 | | |
-| **Line onto itself** | O7 | O7 | not possible | |
-| **Point on the fold** | O5 | O5 | O4 | O1 |
-
-O2 is "point onto point" alone and O3 "line onto line" alone. The pair "two lines each onto itself" has no solution unless the two lines are parallel, and then infinitely many (Lang, p. 45). So the owner's proposal holds as written, with one refinement from the source: "point onto line" and "line onto point" are two alignments, which differ in which feature moves. Lang counts these pairs to show that the seven axioms are complete. (Lucero adds an eighth operation, the fold along a line that exists, which makes no new line; [Lucero 2017](#sources). In the engine that is `Through` with two points of a crease.)
-
-### The type
-
-Today `LineSpec` has `Through` (O1), `PointOnto` (O2), `EdgeOnto` (O3) and `Free`. The design keeps all four, unchanged, and adds one variant for every pair of one-equation alignments that the four do not already spell:
-
-```rust
-pub enum LineSpec {
-    Through(PaperPoint, PaperPoint),                                  // O1, as today
-    PointOnto { moving: PaperPoint, target: PaperPoint },             // O2, as today
-    EdgeOnto { moving: (PaperPoint, PaperPoint), target: (PaperPoint, PaperPoint) }, // O3, as today
-    Free { point: DVec2, direction: Angle },                          // as today
-    /// Two alignments of one equation each: O4 to O7.
-    Aligned { pair: Alignments, which: u8 },
-}
-
-/// An alignment of one equation. A line is the line through two points of the paper.
-pub enum Alignment {
-    /// The fold passes through the point.
-    OnFold(PaperPoint),
-    /// The point moves and lands on the line, which stays.
-    PointOntoLine { point: PaperPoint, line: (PaperPoint, PaperPoint) },
-    /// The line moves and lands on the point, which stays.
-    LineOntoPoint { line: (PaperPoint, PaperPoint), point: PaperPoint },
-    /// The line lands on itself: the fold is at a right angle to it.
-    LineOntoItself((PaperPoint, PaperPoint)),
-}
-
-/// Two alignments that fix a line. Built only by `Alignments::new`.
-pub struct Alignments { first: Alignment, second: Alignment }
-```
-
-- **No over- or under-determined line can be stated.** A line is either one alignment of two equations (`PointOnto`, `EdgeOnto`) or exactly two of one (`Through`, `Aligned`). `Alignments` has private fields; `Alignments::new` refuses the two pairs that the other spellings or the source rule out: two points on the fold (that line is `Through`, and one line has one spelling) and two lines each onto itself (not possible). It puts the two in one order (the order of the enum, then of the points), so that one line has one value. The file reads `Alignments` through `new` (`#[serde(try_from)]`), so a file cannot hold the two forbidden pairs either.
-- **Saved files load unchanged.** The four old variants keep their names and fields, and their meaning. A new file with `Aligned` does not load in an older program, as for every new step kind.
-- **Which side moves.** The paper on the left of the line moves (D7). An alignment with a moving feature (a point onto a line, a line onto a point) puts that feature on the left. A pair of two such alignments must agree; a candidate line that puts the two moving features on opposite sides is no candidate (see below). O4 (a point on the fold, a line onto itself) has no moving feature: there the first point of the line onto itself lies on the left.
-- **The fold screen's line tools** and the fuzz test get the new lines through this one variant; `validate` checks its points as for the others (`PointOffSheet`).
-
-Rejected:
+Rejected there, and still rejected:
 
 - **A variant per axiom** (`Perpendicular`, `PointOntoLineThrough`, ...). Four variants that each restate a pair of the same four alignments, and four solvers where one serves.
 - **A list of any length** (`Aligned(Vec<Alignment>)`), refused by `validate` unless its equations sum to two. It can state three alignments or one, so the type would not say what it holds.
 - **Two alignments without the moving side** (Lang's "point onto line" and "line onto point" as one). Then `Aligned` could not say which side moves, and the player could not fold the line onto the point.
 
-### Several solutions
+Two notes on the source:
 
-A pair can have more than one line: O5 up to two, O6 up to three (Lang, p. 46: a line meets the cubic curve of the alignment in at most three places), and O7 and O4 one. `EdgeOnto` today has two (the two bisectors) and chooses by geometry: it lays the moving edge on the part of the target line where the target edge lies ([D7](README.md#d7-fold-lines-are-defined-by-landmarks)). The same rule, read for alignments, is:
+- Lucero adds an eighth operation to Lang's seven, the fold along a line that exists, which makes no new line ([Lucero 2017](#sources)). In the engine that is `Through` with two points of a crease.
+- No plane of the survey uses axiom 6 (the cubic): none of the 56 rows names a construction beyond O1 to O3 for its folds. The folding aids that the owner asked for are its use (unverified for planes outside the survey). It is built with the others, because leaving it out would have needed one more rule in `Alignments::new`.
 
-1. Each line given by two points is a **segment** on the paper, not an infinite line: "the corner onto the edge" means onto the edge as far as it goes. A moving point must land on the segment of its target, a moving line must pass its target point within its segment. Lines that miss are no candidates.
-2. A candidate whose moving features lie on opposite sides of it is no candidate.
-3. The candidates that remain are counted along the first target segment, from its first point, by where the moving feature lands. `which` names one of them, from 0. The file writes `which` only when it is not 0.
+### Ideas for the fold screen (not built)
 
-This stays true when earlier steps are edited, as far as anything can: the features are points of the paper (D7), so the order of two landings along the same segment of the paper changes only where they swap, which is where two solutions meet (a double root). On real paper the folder sees the same thing: two places on the edge where the corner can land, the nearer and the farther one from the edge's end.
+The screen is not part of D108. What the first design thought it could do with the picks:
 
-No candidate: `FoldError::LineUndefined`, as for two points that coincide. Fewer candidates than `which` asks for: a new error, `FoldError::NoSuchLine { found }`, so the screen can say "this construction has 1 line here, not 2".
-
-### Axiom 6 and its cubic
-
-O6 (two points each onto a line) needs the roots of a cubic (Lang, pp. 46–47). The principle gives O6 at no cost in the type: it is the pair of two "point onto line" alignments, and leaving it out would need one more rule in `Alignments::new`. The cost is the solver: the three real roots of a cubic by the trigonometric method (closed form, about 40 lines), with the near-double root treated as one root where two landings lie within the finest detail (D7) of each other. No plane of the survey uses it: none of the 56 rows names a construction beyond O1 to O3 for its folds, and the folding aids the owner asked for are its use (unverified for planes outside the survey). Recommendation: build it with the others; it is the one place where the solver is longer than a formula.
-
-### Numbers
-
-- The constructions use the tolerances of `construction.rs` today: `PARALLEL_SINE` for parallel lines (O7 with parallel lines has no line, O4 always one), `LENGTH_EPS` for a point on a line.
-- A candidate line is moved onto the corners it passes a hair away, as every line is (D7, D71), and so stays within 0.01 mm of its construction.
-- O5: the moving point lies on the circle around the point on the fold; that circle meets the target line in 0, 1 or 2 points. A discriminant within the square of the finest detail counts as one point (the tangent line). O6 as above.
-- **The fuzz test** draws `Aligned` lines like the others, from landmarks and creases of the packet: a pair of alignments, each feature from the landmarks and edges, and `which` from 0 to 2. Its check of the fold line ([README, the fuzz test](README.md#the-fuzz-test)) gets one more line: every alignment of the step holds on the folded packet within 0.02 mm (a moving point lies on its target segment, a point on the fold lies on the crease, a line onto itself crosses the crease at a right angle within the angle that 0.02 mm over the sheet allows).
-
-### What the fold screen needs from the engine
-
-The screen itself is not part of this design. It needs two answers from `paper-fold`:
-
-```rust
-/// What the player picked, in order: a landmark or a point on an edge, or an edge or crease.
-pub enum Pick { Point(PaperPoint), Line(PaperPoint, PaperPoint) }
-
-/// The alignments that the picks can mean, as the screen offers them in a list.
-pub fn readings(picks: &[Pick]) -> Vec<Reading>;
-
-/// The lines that the picks give on this packet, each with its spec, nearest to the pointer first.
-pub fn candidate_lines(packet: &Packet, picks: &[Pick], pointer: DVec2) -> Vec<Candidate>;
-
-pub struct Candidate { pub spec: LineSpec, pub line: ResolvedLine }
-```
-
-- A point pick can mean: on the fold, the moving point of "point onto line" or "point onto point", the target of "line onto point" or "point onto point". A line pick can mean: the target of "point onto line", the moving line of "line onto point", a line onto itself, or one edge of "line onto line". `readings` lists the combinations of the picks so far that fix a line (two degrees of freedom), and those that need one more pick.
-- `candidate_lines` gives every line of every reading, the solutions of O5 and O6 as separate candidates with their `which`. The pointer chooses: the nearest candidate to it is the one the screen shows, and the next press of the same tool key cycles. Two picks give at most a handful of candidates, so the engine solves them all per pointer move; the fold screen already keeps answers per packet and line ([what the fold screen asks](README.md#what-the-fold-screen-asks)).
+- A point pick can mean: on the fold, the moving point of "point onto line" or "point onto point", the target of "line onto point" or "point onto point". A line pick can mean: the target of "point onto line", the moving line of "line onto point", a line onto itself, or one edge of "line onto line". `readings` lists the combinations of the picks so far that fix a line, and those that need one more pick.
+- A pair gives at most three lines. The screen could show the one nearest to the pointer, and let the next press of the same tool key go on to the next. The engine solves all of them at every pointer move; the fold screen already keeps answers per packet and line ([what the fold screen asks](README.md#what-the-fold-screen-asks)).
 - The tools of the screen today ("Two points", "Point to point", "Edge to edge", free) stay as they are; the advanced tools are readings of the same picks.
-
-### The test that breaks D108
-
-The design fails, and is cut back, if any of these fails:
-
-1. Every preset, corpus and fuzz-finding program reads back and folds bit-identically (the old variants unchanged).
-2. For each of O4 to O7, a line built by hand from the source's definition (Lang, pp. 44–46) equals the engine's candidate within 1 nm, at a hundred random features; O6 against Messer's cube root of 2 (Lang, p. 46, figure 34): the corner lands at a height that divides the edge in the ratio 2^(1/3).
-3. The fuzz test with `Aligned` lines finds no line that breaks its alignments by more than 0.02 mm, and no `which` that names another line after the program is written and read back.
-
-If (2) fails for O6 only, O6 is cut and `Alignments::new` refuses two "point onto line" alignments: the one extra rule that including it saved.
 
 <a id="d109-the-squash-fold-is-a-third-motion-of-a-flap-with-a-spine"></a>
 
@@ -274,7 +186,7 @@ Described here, not built.
 - **A loose layer in the opening** (D110, `LooseLayer`). A layer in the opening goes with the one side on which the steps fold. Where they fold on either side, the squash is refused at that spine, and no step can name the side. The Sky King with its hinge at 170.55 mm shows it: the squash folds at the keel, and the slanted folds are closed to the player.
 - **The planes of the table that are not folded.** Their step lists are in the readers' notes, not in the repository; each should become a corpus program. The Zero Fighter after its squash needs lines 8, 10, 11 and 12, which are in pictures only.
 - **The squash as one entry of the step list and one animation**, see above.
-- **`docs/research/08-planes-and-throws.md` and `docs/folding/README.md`** still call the squash fold a move that is not built.
+- **`docs/research/08-planes-and-throws.md`** still calls the squash fold a move that is not built.
 
 ## Sources
 
