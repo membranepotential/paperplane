@@ -43,7 +43,7 @@ Each step names what it closes, which paths it owns and how it is checked. The s
 
 ### Where the project stands
 
-State on 2026-12-12, 14:00, after bundle 9.
+State on 2026-12-12, 16:33, after bundle 10.
 
 **On `main`**, which is what the owner runs: the gallery, the fold screen and the throw screen, as a native program and in the browser. Eight planes are built in. The flight is a stiff plane by default, with a switch for bending paper. One hall for flight and picture, a replay, saving.
 
@@ -54,7 +54,8 @@ State on 2026-12-12, 14:00, after bundle 9.
 - Since bundle 7 (2026-12-12): `paper-cli` writes the crease pattern of a plane as a FOLD file; the corpus of 14 unseen planes was flown as a blind test ([flight/corpus.md](flight/corpus.md)).
 - Since bundle 8 (73a052a, 2026-12-12): the fold screen has the tool "Align" for fold lines from two alignments, the squash fold and the choice where a tip opens (D112, D113), with the advanced tools behind one button and each tool's key on its button. In the flight, the energy guard also judges the force of the turning air, after a random throw gained energy (weakness 132: fast tumbles are not validated). The flow simulation of experiment E1 is in `tools/flow-sim/`, with its results written up as [research page 18](research/18-flow-simulation.md).
 - Since bundle 9 (7a6391c, 2026-12-12): the points that the fold tools' fix round had found in its own work are fixed: with "Mirror" on, the second fold of a pair made with "Align" comes from a search of its own; a reverse-fold step that no longer fits after an edit says so and can be placed again; the list "What the line does" lies in columns on a low screen (weaknesses 129, 139 to 141 stay).
-- Checks: all ten parts of `tools/check` passed on each merge, the last with 1,522 tests, 937 of them again on OpenGL, and the browser tests, in 37 minutes beside three builders (31 minutes on a quiet machine).
+- Since bundle 10 (25d4705, 2026-12-12): in the Shape step the corner bend is marked on the plane in its shape (D114); a keel opened and set back no longer shows "changed"; the mirror line shows on the plane; a tap on an off button says why. On the throw screen the line under the speed slider names no speed above the slider's top, and a stiff plane that folds up is drawn folded up. The arrows for weight, lift and drag are designed (D115), not built.
+- Checks: all ten parts of `tools/check` passed on each merge, the last with 1,535 tests, 949 of them again on OpenGL, and the browser tests, in 34 minutes.
 
 **On `main`, but not repaired:**
 
@@ -85,7 +86,7 @@ One rule is new: **landing comes before building.** A crate or a screen's folder
 | 3 | Layers that meet: merge, cut back or drop | 2 | The owner's condition: the branch may show nothing in the usual views that `main` does not, except a real layer edge | Every picture pair is looked at. If the condition fails, only the part that is better merges (the keel's walls touch), or none **Done 2026-12-12:** merged as it is (9e67bdc). On `main` at the program's thickness factor 4 The Champ's outer wing panels were drawn as separate sheets; the branch draws every fold on its line. What stays weak: weakness rows 47, 122, 123 |
 | 4 | More folds | 6 | Decided by the owner; 14 of the 56 surveyed planes need a squash fold | The design passes its breaking test; then the engine, then the fold screen, then the first record plane folds **Engine done 2026-12-12** (ba980fe, D108 to D110). **Fold screen done 2026-12-12** (bundle 8, D112 and D113). The points that fix round found in its own work are fixed too (bundle 9, 7a6391c: fix rounds F32 and F33 with review R32). Running since 2026-12-12 13:31: the first record plane, the Zero Fighter |
 | 5 | Does the flight model hold? | 4, 5 | The model's largest unknown, and cheap to ask | The exact solver is the tests' reference (N3); the corpus test has run with its expectations committed before the first flight; misses are reported, not tuned away; experiments E1 to E3 name a method for bending inside a part, or say that none passes **State 2026-12-12:** N3 and the corpus flights are on `main`; the corpus neither confirms nor refutes the model (see above); E2 and E3 name no method that passes; E1 is reported ([research page 18](research/18-flow-simulation.md)): its tool needs repairs before it can serve as a reference; no measured free flight checks the sideways motion (weakness 134) |
-| 6 | The interface, second pass | 2 | What bundles 4 and 5 left open | Throw controls in the scene, arrows for lift and drag, the bend picked on the plane, one page that shows every stored picture; then one review of what a player sees |
+| 6 | The interface, second pass | 2 | What bundles 4 and 5 left open | Throw controls in the scene, arrows for lift and drag, the bend picked on the plane, one page that shows every stored picture; then one review of what a player sees **State 2026-12-12** (bundle 10): the bend picked on the plane is done; the arrows are designed (D115); the throw controls in the scene need a design; the page of pictures is not started |
 | 7 | Quality and release | 7 | Before any work on the look | See step 7 |
 | 8 | The look of the interface | 8 | Last (owner, request 136): the interface is functional, which is what it has to be now; the look is easy to add later | See step 8 |
 
@@ -120,8 +121,8 @@ Each round has its own folder of `paper-app` or its own paths.
 | Throw loop | Set up, fly, timeline and "throw again" in one place; a button that repeats the last throw; turn and zoom the camera; the camera no longer makes a climbing plane look faster; the rule that no control moves under the pointer, written into [interface](interface/README.md); "balanced" reworded | 78, 81, 83, 84, 86 to 89, 104 | `throw_stage/` | Built; bundle 5 |
 | Layers that meet | The keel's two walls touch, and wing and keel stay joined at the tail | 105, 106 | `paper-render/src/mesh/` | On `main` (9e67bdc) |
 | Throw controls in the scene | Speed and angle set on the plane in the view, not in a panel | 85 | `throw_stage/` | Not built; after bundle 5 |
-| Flight insight | Arrows for lift and drag on the flying plane | 82 | `throw_stage/`, `paper-render` | Not built; after bundle 5 |
-| The bend picked on the plane | The corner bend of the Shape step is chosen by a click on the plane | 103 | `fold_stage/` | Not built |
+| Flight insight | Arrows for weight, lift and drag on the flying plane and in the replay | 82 | `throw_stage/`, one function in `paper-flight` | Designed ([D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does), bundle 10), not built; the renderer needs no change |
+| The bend picked on the plane | The corner bend of the Shape step is marked on the plane in its shape | 103 | `fold_stage/` | On `main` (bundle 10, 25d4705; [D114](interface/README.md#d114-a-bend-line-is-marked-on-the-shaped-plane)) |
 | A page of all stored pictures | One docs page that shows the 65 pictures the tests compare, as the base for mock-ups (request 134) | 134 | `docs/interface/` | Not built; bundle 4 redrew many of the pictures |
 
 Check: each round replays a recorded session and adds a test per remark; each bundle gets a review and a fix round; after bundle 5 one review of what a player sees, on the built program. After each bundle the owner gets a native build, a web build and a new [TRY-IT.md](TRY-IT.md).
