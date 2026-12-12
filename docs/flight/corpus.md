@@ -250,6 +250,7 @@ Two papers hold measured numbers for planes that are presets: Miller 2021 (speed
 5. **No constant is changed with these planes in view.** If one ever is (a plane's flights are looked at while a constant, a trim or a band is chosen), that plane moves to the list of seen planes on this page, with the date and the constant, and its entries no longer count.
 6. An entry that is wrong about its source is corrected here with the date and the reason, and the correction is reported beside the result.
 7. A change to a fold program after the flights is a new plane: the old result stays in the report.
+8. **A moved verdict.** When a later change of the model moves a verdict, the table of 2026-12-12 stays as it is. A new table with the date and the commit of the change goes beside it, with every entry. The same commit updates `RECORDED` in `held_out.rs`. Rule 5 applies: a change chosen with these planes' numbers in view makes them seen, and their entries no longer count.
 
 ## The flights of 2026-12-12
 

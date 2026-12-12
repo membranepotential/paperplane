@@ -227,8 +227,10 @@ fn a_plane_compared_with_takes_the_rule_only_where_the_rule_can_set_it() {
 /// The verdict of every entry as the flights of 2026-12-12 gave it, in the
 /// order of `EXPECTATIONS`, with the plane's file name for the reader. A
 /// miss stays here as a miss (`docs/flight/corpus.md`, rule 4); a change of
-/// the model that moves a verdict fails the test below, and the page says
-/// what that means.
+/// the model that moves a verdict fails the test below; what to do then is
+/// rule 8 of `docs/flight/corpus.md`, "The rule for the test": the old table
+/// stays, a new dated table goes beside it, and this list changes in the
+/// same commit as the model.
 const RECORDED: [(&str, Verdict); 32] = [
     ("very_easy", Verdict::Hit),
     ("very_easy", Verdict::Miss),
