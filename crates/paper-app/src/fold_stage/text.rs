@@ -879,10 +879,12 @@ pub fn bend(number: usize, bends: usize) -> String {
     }
 }
 
-/// The hint line while a bend line waits for its button.
-pub fn bend_waiting(bends: usize) -> &'static str {
-    match bends {
-        1 => "The corner beyond this line bends. Not bent yet.",
+/// The hint line while a bend line waits for its button. `other_layers`:
+/// the line crosses paper that does not bend, which it is not drawn on.
+pub fn bend_waiting(bends: usize, other_layers: bool) -> &'static str {
+    match (bends, other_layers) {
+        (1, true) => "Only the paper with the green line bends. Not bent yet.",
+        (1, false) => "The corner beyond this line bends. Not bent yet.",
         _ => "The corner bends on both wings. Not bent yet.",
     }
 }

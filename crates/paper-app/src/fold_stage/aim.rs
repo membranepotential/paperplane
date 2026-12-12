@@ -155,16 +155,26 @@ impl<'a> Aim<'a> {
     /// The pieces of a line of the packet on the plane, in the world: on
     /// every layer it crosses.
     pub fn line(&self, line: &Line2) -> Vec<[DVec3; 2]> {
+        self.on_paper(line).into_iter().flat_map(|(from, to)| self.pieces(from, to)).collect()
+    }
+
+    /// The line of the packet on the sheet: one segment per layer it
+    /// crosses, from point to point of the sheet.
+    pub fn on_paper(&self, line: &Line2) -> Vec<(DVec2, DVec2)> {
         self.packet
             .facets()
             .iter()
             .filter_map(|facet| {
                 let (enter, exit) = facet.packet_outline().line_interval(line)?;
                 let to_paper = facet.placement.inverse();
-                Some(pieces(|at| self.world(at), to_paper.apply(line.at(enter)), to_paper.apply(line.at(exit))))
+                Some((to_paper.apply(line.at(enter)), to_paper.apply(line.at(exit))))
             })
-            .flatten()
             .collect()
+    }
+
+    /// A segment of the sheet on the plane, in the world.
+    pub fn pieces(&self, from: DVec2, to: DVec2) -> Vec<[DVec3; 2]> {
+        pieces(|at| self.world(at), from, to)
     }
 
     /// The round lens over a finger that drags a point (D114): the edges of

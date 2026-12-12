@@ -29,7 +29,7 @@ use super::orient::{Folded, SAME_ANGLE, on_plane, orientation_of};
 use super::panels::Measured;
 use super::pattern_view::{self, PatternView};
 use super::pick::Ticks;
-use super::propose::{Draft, FlapPick, FlapRun, Flaps, halves_lie_on_each_other};
+use super::propose::{Draft, FlapPick, FlapRun, Flaps, every_run, halves_lie_on_each_other};
 use super::sight::{self, AskedBend};
 use super::steps::{Drag, Held, Opening, other_way};
 use super::tools::{self, Glyph, Pressed, Rows, Tool};
@@ -69,6 +69,11 @@ const CROSS: f64 = 0.006;
 /// than a paper's thickness, by which a facet the bend cuts may change its
 /// height, and less than 5° moves a corner 3 mm from the line.
 const BENDS: f64 = 2e-4;
+
+/// How far beside a bend line the paper is probed for whether it bends,
+/// in metres: at the bend's first angle of 5°, 3 mm from the line move
+/// by 0.26 mm, more than `BENDS`.
+const BESIDE: f64 = 3e-3;
 
 /// The tool that draws a bend line: through two points.
 const BEND_TOOL: FoldTool = FoldTool::TwoPoints;
@@ -261,18 +266,24 @@ pub fn propose_bend(
             Err(error) => Err(BendWhy::Shape(error)),
         }
     };
-    // A bend takes flaps from the top, as a valley fold does.
-    let mut tried: Vec<(FlapRun, Attempt)> = (1..=total).map(FlapRun::top).map(|run| (run, attempt(run))).collect();
+    // With "Mirror" on a bend takes flaps from the top, as a valley fold
+    // does, and its mirror image the same on the other side. With it off
+    // every run is tried, so that "Flaps" also offers a lower wing alone
+    // (R34); the first offer still counts from the top.
+    let runs = if mirror.is_some() { (1..=total).map(FlapRun::top).collect() } else { every_run(total) };
+    let mut tried: Vec<(FlapRun, Attempt)> = runs.into_iter().map(|run| (run, attempt(run))).collect();
     let legal: Vec<FlapRun> = tried.iter().filter(|(_, bends)| bends.is_ok()).map(|(run, _)| *run).collect();
     let in_half = mirror.is_some_and(|mirror| halves_lie_on_each_other(packet, &mirror));
     let paired =
         || tried.iter().filter(|(_, made)| made.as_ref().is_ok_and(|(bends, _)| bends.len() == 2)).map(|(run, _)| *run);
-    let suggested = paired().max().filter(|_| in_half).or(legal.iter().copied().max());
+    let from_the_top = legal.iter().copied().filter(|run| run.first == 0).max();
+    let suggested = paired().max().filter(|_| in_half).or(from_the_top).or(legal.first().copied());
     let chosen = match pick {
         FlapPick::Run(run) if legal.contains(&run) => run,
         _ => suggested.unwrap_or(FlapRun::top(total)),
     };
-    let (_, made) = tried.swap_remove(chosen.count - 1);
+    let at = tried.iter().position(|(run, _)| *run == chosen).unwrap_or(tried.len() - 1);
+    let (_, made) = tried.swap_remove(at);
     let (bends, shaped) = made.map_err(refused)?;
     Ok(BendOffer { bends, line, shaped: Arc::new(shaped), flaps: Flaps { chosen, total }, legal })
 }
@@ -704,7 +715,12 @@ fn bending(
             let lone = state.insight.lone_fold().map(row_of(state));
             Some((text::bend_refusal(&refusal.why, row_of(state), lone), Tone::Problem))
         }
-        (Some(Ok(offer)), _) => Some((text::bend_waiting(offer.bends.len()).to_owned(), Tone::Guide)),
+        (Some(Ok(offer)), _) => {
+            let crossed = offer.bends.iter().filter_map(|bend| resolve_line(packet, &bend.line).ok());
+            let crossed = crossed.map(|line| aim.on_paper(&line.line).len()).sum::<usize>();
+            let some = crossed > bending_line(packet, &aim, paper.map(Arc::as_ref), offer).len();
+            Some((text::bend_waiting(offer.bends.len(), some).to_owned(), Tone::Guide))
+        }
         (None, _) if beside => Some((text::bend_beside(metrics.touch), Tone::Problem)),
         (None, Gesture::Chosen(_) | Gesture::Dragging { .. }) => Some((text::BEND_SECOND.to_owned(), Tone::Guide)),
         (None, _) => None,
@@ -753,11 +769,9 @@ fn bending(
         scene.marks.extend(marks(held.collect(), MarkKind::SnapTarget));
     }
     let lines: Vec<([DVec3; 2], Pen)> = match &proposal {
-        Some(Ok(offer)) => offer
-            .bends
-            .iter()
-            .filter_map(|bend| resolve_line(packet, &bend.line).ok())
-            .flat_map(|line| aim.line(&line.line))
+        Some(Ok(offer)) => bending_line(packet, &aim, paper.map(Arc::as_ref), offer)
+            .into_iter()
+            .flat_map(|(from, to)| aim.pieces(from, to))
             .map(|piece| (piece, Pen::VALLEY))
             .collect(),
         Some(Err(refusal)) => {
@@ -784,6 +798,25 @@ fn bending(
     scene.paper = shown.map(|shown| Placed { geometry: Arc::clone(shown), pose });
     let camera = camera(ui, frame, paper.map(Arc::as_ref), rows_height);
     (ScreenOutput { scene, camera, pointer, animating: false, request: None }, command)
+}
+
+/// The bend line of `offer` on the paper that bends: of the layers it
+/// crosses, those where the paper beside it moves between `now` and the
+/// plane with the bend made, as segments of the sheet. With "Mirror" off
+/// a line crosses both wings of the packet and bends one of them.
+fn bending_line(packet: &Packet, aim: &Aim<'_>, now: Option<&PlaneGeometry>, offer: &BendOffer) -> Vec<(DVec2, DVec2)> {
+    let lines = offer.bends.iter().filter_map(|bend| resolve_line(packet, &bend.line).ok());
+    let crossed = lines.flat_map(|line| aim.on_paper(&line.line));
+    let moves = |paper: DVec2| match now.map(|now| on_plane(now.panels(), paper)) {
+        Some(Some(was)) => on_plane(offer.shaped.panels(), paper).is_some_and(|is| is.distance(was) > BENDS),
+        _ => true,
+    };
+    crossed
+        .filter(|&(from, to)| {
+            let (middle, across) = ((from + to) / 2.0, (to - from).perp().normalize_or_zero() * BESIDE);
+            moves(middle + across) || moves(middle - across)
+        })
+        .collect()
 }
 
 /// The panels of `bent` that lie elsewhere than the same paper of `now`:

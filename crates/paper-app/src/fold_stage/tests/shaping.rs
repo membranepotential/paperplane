@@ -3,17 +3,19 @@
 
 use std::sync::Arc;
 
+use egui::Key;
 use paper_fold::{FoldProgram, Preset, build};
-use paper_geom::DVec2;
+use paper_geom::{DVec2, DVec3};
 
 use super::folding::{H, HALF, W, fold_the_dart};
 use super::{Device, Player};
 use crate::fold_stage::folding::MIRROR_PEN;
 use crate::fold_stage::gesture::Gesture;
-use crate::fold_stage::shaping::{angle_of, signed_angle};
+use crate::fold_stage::shaping::{SHAPE_SPOT, angle_of, signed_angle};
 use crate::fold_stage::steps::Role;
 use crate::fold_stage::{Action, Bending, ShapeControl, orient, text};
 use crate::plane::Origin;
+use crate::ui::pen::Pen;
 use crate::ui::theme;
 
 fn dart() -> Player {
@@ -226,6 +228,49 @@ fn the_mirror_line_shows_on_the_plane_while_a_bend_line_is_laid() {
     player.push("fold-mirror");
     assert!(!player.state().mirror);
     assert_eq!(mirror_line(&player), 0.0, "with Mirror off it goes");
+}
+
+/// Review R34, point 6: with "Mirror" off a bend line crosses both wings
+/// of the packet, and a bend takes one of them. The green line shows only
+/// on the wing that bends, and the hint line says that only the paper with
+/// the green line bends. The first offer is the upper wing of the packet,
+/// whichever wing the player pointed at; "Flaps" offers the lower wing
+/// alone too.
+#[test]
+fn with_mirror_off_the_bend_line_shows_only_on_the_wing_that_bends() {
+    let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
+    let mut unbent = player.program().clone();
+    unbent.shape.bends.clear();
+    player.open(unbent);
+    player.push("step-shape");
+    player.push("fold-mirror");
+    let shaped = Arc::clone(player.plane().flight_ready().expect("shapes").geometry());
+    let tip = |x: f64| SHAPE_SPOT + orient::on_plane(shaped.panels(), DVec2::new(x, 0.001)).expect("on the plane");
+    let (left, right) = (tip(0.001), tip(W - 0.001));
+    let green = theme::scene_colour(Pen::VALLEY.colour());
+    let wings = |player: &Player| {
+        let lines = &player.app.scene().expect("a frame ran").lines;
+        let near = |tip: DVec3| {
+            let green = lines.iter().filter(|line| line.colour == green);
+            green.filter(|line| ((line.from + line.to) / 2.0).distance(tip) < 0.05).count()
+        };
+        (near(left) > 0, near(right) > 0)
+    };
+    let only_green = |player: &Player| player.hint_line().iter().any(|line| line == text::bend_waiting(1, true));
+    for (first, second) in [((0.04, 0.0), (0.0, 0.015)), ((W - 0.04, 0.0), (W, 0.015))] {
+        player.push("bend-add");
+        player.app.advance(0.5);
+        player.click_at(player.at(first.0, first.1));
+        player.click_at(player.at(second.0, second.1));
+        assert!(player.can_press("bend-commit"), "the line bends: {:?}", player.hint_line());
+        assert_eq!(wings(&player), (true, false), "the upper wing, the left one, bends first");
+        assert!(only_green(&player), "the line crosses the other wing too: {:?}", player.hint_line());
+        player.push("fold-flaps");
+        player.push("flap-choice-1");
+        assert_eq!(wings(&player), (false, true), "\"Flaps\" bends the lower wing alone");
+        assert!(only_green(&player), "{:?}", player.hint_line());
+        player.key(Key::Escape);
+    }
 }
 
 /// What is wrong with the way a hand-folded dart stands in its frame, if
