@@ -135,10 +135,11 @@ TEST_JOBS=${TEST_JOBS:-$(nproc)}
 # or two long tests run alone. Programs side by side alone do not help: their
 # threads share the processors evenly, and a long test then gets a small share
 # and ends last. So a test that ran for 60 s or more in the last run (libtest
-# warns about it, or its job took that long) runs in a job of its own, and its
-# program skips it. Whole programs run at a lower priority (nice 10): their
-# threads use what the long tests leave and do not slow them down. A program
-# stays whole because its tests may share what a process computes once.
+# warns about it, or its job took that long) runs in a job of its own, which
+# starts early, and its program skips it. A program stays whole otherwise,
+# because its tests may share what a process computes once. All jobs keep the
+# normal priority: a few tests check wall time (a frame under 0.2 s), and at
+# nice 10 on a busy machine they failed.
 #
 # The log holds the build, then the output of each job in cargo's order, then
 # the jobs that failed. The seconds of each job are kept in
@@ -183,22 +184,22 @@ def listed(executable, folder):
     output = subprocess.run([executable, "--list", "--format", "terse"], cwd=folder, capture_output=True, text=True)
     return {line.removesuffix(": test") for line in output.stdout.splitlines() if line.endswith(": test")}
 
-# A job: its name, its command, its folder, whether it runs at a lower priority.
+# A job: its name, its command, its folder.
 jobs = []
 for name, executable, folder in programs:
     long = sorted(test for test in listed(executable, folder) if last.get(f"{name} | {test}", 0) >= LONG)
-    jobs += [(f"{name} | {test}", [executable, "--exact", test], folder, False) for test in long]
-    jobs.append((name, [executable, "--exact"] + [word for test in long for word in ("--skip", test)], folder, True))
+    jobs += [(f"{name} | {test}", [executable, "--exact", test], folder) for test in long]
+    jobs.append((name, [executable, "--exact"] + [word for test in long for word in ("--skip", test)], folder))
 if libraries:
     doc = ["cargo", "test", "--no-fail-fast", "--doc"] + [word for name in libraries for word in ("-p", name)]
-    jobs.append(("doc tests of " + " ".join(libraries), doc, os.getcwd(), True))
+    jobs.append(("doc tests of " + " ".join(libraries), doc, os.getcwd()))
 
 def run(job):
-    _, command, folder, lower = job
+    _, command, folder = job
     with tempfile.TemporaryFile("w+") as output:
         start = time.monotonic()
-        code = subprocess.run((["nice", "-n", "10"] if lower else []) + command, cwd=folder, stdout=output,
-                              stderr=subprocess.STDOUT, env=dict(os.environ, CARGO_MANIFEST_DIR=folder)).returncode
+        code = subprocess.run(command, cwd=folder, stdout=output, stderr=subprocess.STDOUT,
+                              env=dict(os.environ, CARGO_MANIFEST_DIR=folder)).returncode
         seconds = time.monotonic() - start
         output.seek(0)
         return code, seconds, output.read()
@@ -209,7 +210,7 @@ with concurrent.futures.ThreadPoolExecutor(parallel) as pool:
     results = dict(zip((job[0] for job in order), pool.map(run, order)))
 
 seconds, failed = {}, []
-for name, command, _, _ in jobs:
+for name, command, _ in jobs:
     code, took, text = results[name]
     print(f"     Running {name} ({command[0]}), {took:.0f} s\n{text}", flush=True)
     seconds[name] = round(took, 1)
