@@ -174,7 +174,7 @@ Described here, not built.
   - Step 2 is a plain fold: one side turns about the hinge.
   - A folder makes a squash in one gesture: the flap stands up, opens and is pressed flat. Two steps in a row show the same start and the same end by another way. Whether the screen shows them as one move, and how, is open.
 - **The Shape step.** Neither step of a squash opens. A hinge on the reverse fold is refused as `Locked`, like every reverse fold ([D45](tucks-and-reverse-folds.md#shaping-d9)). A hinge on the fold over the hinge is refused as `LaidFlat`. Measured on the Boomerang's squash.
-- **The crease pattern** is computed from the facets (`fold_assignment`), so it needs nothing: the spine beyond the hinge shows as flat, `ℓ` on both sides as new creases. The FOLD export follows.
+- **The crease pattern** is computed from the facets (`fold_assignment`), so it needs nothing: the spine beyond the hinge shows as flat, `ℓ` on both sides as new creases. The FOLD file of the crease pattern is written by `Packet::to_fold_json` and, from the command line, by `paper-cli --export-fold`.
 - **The flight geometry** needs nothing: the packet is flat, and `PlaneGeometry` sees facets.
 - **The step list** shows the two steps. A line "Squash the flap on" for the pair needs a mark in the program that the two belong together; there is none.
 - **The fold screen** can offer a squash tool that asks for the hinge and the flap, shows the result of `squash` as its preview, and adds both steps. Where the squash is refused with several spines it must let the player choose one ([what the fold screen needs](tucks-and-reverse-folds.md#what-the-fold-screen-needs)).
