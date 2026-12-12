@@ -121,7 +121,7 @@ Readers went through the step pictures of the books and pages in the library (To
 | Plane, step | Source | Spine, hinge, `φ` | Where its lines come from | Does it fold by the rule? |
 |---|---|---|---|---|
 | Sky King 10 | Toda, step photos | the keel; a line at a right angle to it; 90° | read off photos, good to about ±4 mm | **Folds**, with the hinge at 162.55, 166.55 and 170.55 mm. **Needs a name** at 162.55 and 166.55 mm: the nose opens at three places, the keel and two slanted folds. With the hinge at 170.55 mm only the keel squashes, and the squash needs no name. |
-| Zero Fighter 9.1 | Toda and Dewar, *Out of This World Paper Airplanes Kit*, "The Zero Fighter" | the keel; line 7, at a right angle to it; 90° | lines 1 to 5 from the book's words, on A5; lines 6 and 7 are constructions read off the pictures, which give no numbers | **Folds. Needs a name**: three places, the keel and the two slanted folds of line 3. |
+| Zero Fighter 9.1 | Toda and Dewar, *Out of This World Paper Airplanes Kit*, "The Zero Fighter" | the keel; line 7, at a right angle to it; 90° | lines 1 to 6 from the book's words and brackets, on A5; line 7 (12 mm above the nose) and line 11 read off the pictures, which give no numbers; line 8 from the tick on the nose edge in picture 8 (the picture draws both ends at 45°: that tick, and a tick on the keel just below line 7, which the program does not use); lines 10 and 12 from the pictures and words; step 9.2 an approximation (the book's square beside the lock is missing) | **Folds, to the last step. Needs a name**: three places, the keel and the two slanted folds of line 3. |
 | Suzy Lock 8A | Collins | the keel; a line at a right angle to it; 90° | read off photos (about ±4 mm) | **Folds. Needs a name**: three places. The corner flaps inside the nose go with the side they lie in. |
 | Boomerang 6A–6B | Collins | the fold; a slanted line to the far corner; 68.9° | derived from the paper size | **Folds**, without a name. Its later squash (15–17) is not determined from the pictures. |
 | The Flyer 7, The Shooter 8 | Toda | the keel; a crease at a right angle to it; 90° | pictures | Not folded: no step list with numbers. |
@@ -132,13 +132,13 @@ Readers went through the step pictures of the books and pages in the library (To
 | Deco Dart 9, Bat 16 | Ita | – | – | **Cannot fold**: each needs a rabbit ear before its squash. |
 | Bird of Prey 4 and 6 | Collins | – | – | **Cannot fold**: a petal fold and camber. |
 
-**The count, of these 15 planes.** Four fold through their squash fold: Sky King, Zero Fighter, Suzy Lock, Boomerang (its first squash). None of them is folded to its last step. Three cannot be folded whatever the squash does. Eight are not folded, because the repository has no step list with numbers for them; five of the eight are nose locks of the kind that the Sky King and the Zero Fighter fold.
+**The count, of these 15 planes.** Four fold through their squash fold: Sky King, Zero Fighter, Suzy Lock, Boomerang (its first squash). The Zero Fighter is folded to its last step ([its page](zero-fighter.md)); the other three are not. Three cannot be folded whatever the squash does. Eight are not folded, because the repository has no step list with numbers for them; five of the eight are nose locks of the kind that the Sky King and the Zero Fighter fold.
 
 **No plane needs a fold that the rule refuses.** None of the four squash folds is held shut (`HeldShut`). Three of the four need the name of the keel, for the same reason: the nose is folded on the keel and on two slanted folds, and all three run to the hinge.
 
-**Reverse folds.** The Zip Dart of the corpus folds its waterbomb base with two inside reverse folds, without a name, as before D110. The rudder of the Zero Fighter (step 11) is not folded: its line 11 is in a picture only.
+**Reverse folds.** The Zip Dart of the corpus folds its waterbomb base with two inside reverse folds, without a name, as before D110. The rudder of the Zero Fighter (step 11) folds as an inside reverse fold; its tip opens at the keel only, so it needs no name.
 
-The nose lock of Toda's planes and of Collins' Toda-lock planes is one move: the nose tip, squashed on a crease at a right angle to the keel, and then half of it folded behind along the hinge. Gremlin, Martian Fighter and Allosaurus (Ita) need no squash.
+The nose lock of Toda's planes and of Collins' Toda-lock planes is one move: the nose tip, squashed on a crease at a right angle to the keel, and then half of it folded behind along the hinge. The Zero Fighter folds the top flap of the diamond over its diagonal parallel to the keel before that (step 9.2, an approximation: [its page](zero-fighter.md#the-lengths)); without that fold its wings cannot be folded, because the lock holds paper of both halves across the wing fold. Gremlin, Martian Fighter and Allosaurus (Ita) need no squash.
 
 ### Not in scope
 
@@ -184,7 +184,7 @@ The fold animation and one entry of the step list for a squash are described her
 - **Squash folds whose spine does not land on the hinge.** The spine could land on any line through `V` between the hinge and its own place; the reverse fold then runs on another line through `V`, and the result is a kite instead of a diamond. No plane of the table needs it. A player can already make it by hand: a reverse fold on a line of his choice, then the fold.
 - **The stored steps of a squash do not follow an edit of an earlier step.** Step 1 is a free line through `V` in every squash: its place is computed from the spine and the hinge, and no construction says it. Step 2 keeps the construction of the hinge where that can be restated after the reverse fold. Where it cannot, because the hinge is built on a point of paper that the reverse fold moves, step 2 is a free line too (1,336 of the 4,942 random squash folds). Free lines stay where they are when an earlier step is edited, so the squash no longer lies on its spine or on the hinge that the player built. A mark in the program that the two steps are one squash, built again from the hinge after an edit, would close this; there is none.
 - **A loose layer in the opening** (D110, `LooseLayer`). A layer in the opening goes with the one side on which the steps fold. Where they fold on either side, the squash is refused at that spine, and no step can name the side. The Sky King with its hinge at 170.55 mm shows it: the squash folds at the keel, and the slanted folds are closed to the player.
-- **The planes of the table that are not folded.** Their step lists are in the readers' notes, not in the repository; each should become a corpus program. The Zero Fighter after its squash needs lines 8, 10, 11 and 12, which are in pictures only.
+- **The planes of the table that are not folded.** Their step lists are in the readers' notes, not in the repository; each should become a corpus program.
 - **The squash as one entry of the step list and one animation**, see above.
 
 ## Sources
