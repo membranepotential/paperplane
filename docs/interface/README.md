@@ -20,6 +20,7 @@ Decision on this page:
 - [D111: Below the smallest size one message replaces the screens, and changes nothing](#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing)
 - [D112: One tool "Align" makes every other fold line from two alignments](#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments)
 - [D113: The squash fold is a move of the list, and a tip that opens at several folds asks which](#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which)
+- [D115: Arrows for weight, lift and drag show why the plane flies as it does](#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does) (not built)
 
 Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52, D87).
 
@@ -475,6 +476,48 @@ A line chosen again replaces only the landing of its step: the pair it stores st
 **Rejected.** A squash tool that asks for the hinge after a flap: the line that waits already is a hinge, and the list already asks the engine per line. Offering the spines in the list of moves: a spine is a place on the paper, and two spines can lie at one place of the packet, so only the preview shows which is meant. The tool key for the spines: it chooses a tool, which drops the line.
 
 **Limits.** What the player loses with a squash as two rows: the list does not say "squash"; deleting the second row leaves the flap opened; making one row the other way turns that step alone, which the engine usually refuses; the Shape step gives neither step a slider ([D109](../folding/fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)). A squash with "Mirror" on asks the engine for the partner of each step; if one partner is refused, the whole squash is refused.
+
+## D115: Arrows for weight, lift and drag show why the plane flies as it does
+
+**Not built** (2026-12-12). Step 6 of the [roadmap](../ROADMAP.md), "The interface, second pass", builds it; what the build needs is at the end of this decision. Until then the throw screen draws no force arrows.
+
+**Decision.** (Added 2026-12-12, request 82, weakness row 33.) A switch among the tools of the throw view draws three arrows on the plane, in flight and in the replay: its weight, and the force of the air split into lift and drag. They answer the owner's question "why is this plane flying the way it is": in a steady glide the three close into a triangle; where the air's force acts behind or before the centre of mass, the nose rises or falls.
+
+- **The three arrows.**
+
+  | Arrow | Where it starts | Direction | Pen | Label |
+  |---|---|---|---|---|
+  | Weight | The centre of mass | Straight down | `ink` | "Weight 1.0×" |
+  | Lift | The point where the air's force acts (below) | The part of the air's force at a right angle to the plane's path through the air | `valley`, solid | "Lift 1.0×" |
+  | Drag | The same point | The part of the air's force along the path, against the plane's motion | `mountain`, solid | "Drag 0.2×" |
+
+  The three are told apart without colour: each label names its arrow, the weight alone starts at the centre of mass and points straight down, and drag lies along the trail of the flight while lift stands across it. Lift here is all of the air's force across the path, its sideways part in a turn included. The colour rule of [Colour](#colour) ("`valley` and `mountain` always come with their dash pattern") does not hold for these arrows: a dashed arrow reads as a fold line or as hidden, and the label already says what the arrow is.
+- **Where the air's force acts.** `paper-flight` gives the air's force `F` and its torque `M` about the centre of mass. The arrows of lift and drag start at the point of the force's line of action nearest to the centre of mass, `(F × M) / |F|²`. Where the air's force points mostly up, as in a glide, that point lies before the centre of mass when the force turns the nose up and behind it when it turns the nose down, so its distance from the start of the weight's arrow shows why the nose rises or falls. Two cases have no such point:
+  - **The force is near zero**, below 5 % of the weight (at the top of a steep climb, or in the hand): the point would be the quotient of two small numbers. The arrows of lift and drag then start at the centre of mass; at that size they are a few pixels long.
+  - **A pure moment is left:** the part of `M` along `F`, which twists the plane about the force's own line (in roll or yaw) and which no point can show. It is not drawn. The arrows show only the moment that a force with a point can make: the one that tips the plane about an axis across the force, as pitch does.
+
+  A point further from the centre of mass than the plane's own reach (a strong moment beside a weak force) is drawn at the plane's reach in the same direction, so the arrows stay on the plane.
+- **Lengths in units of the weight.** The weight's arrow is as long as the plane is from nose to tail, so it has one length on the screen's scale of the plane, whatever the camera does. Lift and drag are drawn at their ratio to the weight: lift equal to the weight reads as two arrows of equal length. The longest arrow is 3 times the weight's. A force beyond that is drawn at 3 times the weight's length with a gap in its shaft just before the head, and its label keeps its true value ("Lift 4.6×"), so a hard throw's large lift is never cut without notice.
+- **Labels as multiples of the weight.** A label gives the force divided by the weight with one decimal: "Lift 1.0×", "Drag 0.2×". The weight's own label, "Weight 1.0×", is the unit the other two are read in. The question is why the plane flies so, and ratios answer it: in a steady glide lift is about 1, and drag divided by lift is the slope of the glide path. Millinewtons mean nothing to a player, differ between planes by their paper alone, and would need a reader to divide to compare. The tooltip of the switch says what "×" means: "The forces on the plane, in times its weight." Each label stands at the head of its arrow, in the `TEXT_SMALL` size, in the arrow's colour on a small `paper` tag, so it reads over the hall.
+- **The switch.** "Forces" is a toggle among the tools of the view ([D91](#d91-the-throw-screen-turns-and-zooms-its-own-view-the-right-button-in-every-phase)), left of "Show the result" and "Follow the plane". It is off at the start, and the screen keeps it in `ThrowState` with its other settings between visits of the Throw step. It has its place in every phase and is on while there is a plane to draw arrows on, so it moves no other tool ([D92](#d92-nothing-moves-under-the-pointer)). The smallest sizes of [D111](#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing) do not grow: where the tool row has no room, the tools of the view already float over the view's upper left corner (`over_the_view`), and "Forces" floats with them.
+- **One source of truth.** The arrows show the forces the simulation itself used. `paper-flight` gets one read-only accessor, `Simulation::air_force()`: the air's force and torque about the centre of mass at the present state, computed by the same functions as the first evaluation of the next step of the Runge–Kutta step (`Simulation::rate` for stiff and watched paper, `flexible_rate` for bending paper), the guard on the power of the air loads and the force of the turning air of [D103](../flight/README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) included. A flight in progress keeps one such value with each kept state, as it keeps the shapes of bending paper, and the record of the flight (`Flown`) keeps them for the replay. The split into lift and drag along the airspeed is geometry, and lives once in `paper-flight` beside the accessor. The app computes no air force of its own.
+- **Bending paper.** With "Paper bends" on, the arrows show the force on the whole bent plane: the sum over all strips that the flexible flight uses.
+- **The session journal** writes `forces` with `on: true` or `false` when the player flips the switch, so a session replays to the same picture. The format of the journal grows by this one kind of line; older sessions have none, read as before, and replay with the switch off.
+
+**Why.** Request 82 asks for insight into why a plane flies the way it does. Weight, lift and drag are the three forces a glide is explained with in every textbook, and a point of action apart from the centre of mass is the one picture that explains a nose that rises or falls. Reading the forces from the model, not computing them again, keeps the arrows true to the flight shown: a second formula in the app would drift from the model at the first change of `paper-flight`. Units of the weight make the arrows of a light dart and a heavy glider comparable, and make the triangle of a steady glide visible without numbers.
+
+**Rejected.** Arrows per strip or per surface: many arrows hide the three that explain the flight, and a strip's arrow says little alone. Vortices: not in the model's state. Labels in millinewtons: see above. Arrows always on: they cover the plane, and a player who did not ask for them gets the flight as before. The arrow's length on the scale of the hall (newtons to metres): the forces of a paper plane are some tens of millinewtons, and the arrow would be invisible or fill the hall depending on the scale.
+
+**Limits.** With "Paper bends" on, the arrows show the sum over the bent plane, not where on it the load lies. The pure moment along the force is not drawn. Lift includes the sideways force of a turn. The forces are those at the kept states, 5 ms apart; between two of them the replay shows the earlier.
+
+**What the build needs**, in this order, each with its test:
+
+1. `paper-flight`: `Simulation::air_force()` and the split into lift and drag, as above. To read the force of D103 without computing it twice, `motion_rate` hands its air force out beside the rates; what the model computes does not change. Tests: the accessor equals the force and torque of the first evaluation of the next step at chosen instants of a stiff, a watched and a bending flight; in a steady glide of Suzanne, lift, drag and weight add up to less than 2 % of the weight.
+2. `throw_stage/flight/`: one `AirForce` per kept state in `Flight` and `Flown`, beside the states, so the replay reads the values the flight used. Test: the values in the record equal the accessor's at those states.
+3. `throw_stage/scene.rs`: the three arrows with `SceneContent::arrow`, which already draws an arrow as lines in the hall, and their labels as text at the arrows' heads. The renderer needs no change. Tests through the screen's harness: the arrows' lengths in units of the weight's arrow, the cut arrow with its true label, the point of action before the centre of mass when the nose rises.
+4. `throw_stage/panels.rs` and `ThrowState`: the toggle among the view tools, off at the start, kept between visits; the tests of D92 and of the smallest sizes of D111 with the toggle in its place, on a desktop and a phone.
+5. `journal/`: the line `forces`, a format one higher, and a reader test with a session of the format before.
+6. Stored pictures with the arrows on: the replay on a desktop and on a phone, looked at.
 
 ## The three steps
 
