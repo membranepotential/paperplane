@@ -75,7 +75,7 @@ fn fly(mut simulation: Simulation, flex: Option<&FlexModel>) -> Flown {
         }
     }
     let trajectory = Trajectory { sample_interval: PHYSICS_DT, samples, ending, strains: Vec::new() };
-    Flown { trajectory, largest_turn, guarded: simulation.energy_guard().steps }
+    Flown { trajectory, largest_turn, guarded: simulation.energy_guard().strips.steps }
 }
 
 fn stiff(model: &FlightModel, throw: ThrowParams) -> Flown {
@@ -268,7 +268,7 @@ fn a_watched_stiff_flight_flies_as_the_stiff_flight_bit_for_bit() {
             Ending::Landed(_) => {
                 assert!(!folds);
                 assert_eq!(Some(ending), stiff.trajectory.ending);
-                assert_eq!(watched.energy_guard().steps, stiff.guarded);
+                assert_eq!(watched.energy_guard().strips.steps, stiff.guarded);
             }
         }
     }

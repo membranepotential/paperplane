@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use common::{
     Part, canard, corpus_planes, dart_with, dart_with_open_keel, energy, glider_with, high_throw, lopsided, mirrored,
-    open_air, part, plane, plane_with_tail, power_of_the_turning_air, start,
+    open_air, part, plane, plane_with_tail, start,
 };
 use paper_flight::{AeroParams, FlightModel, PHYSICS_DT, Simulation, ThrowParams, simulate};
 use paper_fold::PlaneGeometry;
@@ -21,16 +21,6 @@ use proptest::prelude::*;
 /// A rise of the energy in one step below this fraction of the kinetic energy
 /// at release counts as rounding. The energy contains the height of 500 m.
 const ENERGY_NOISE: f64 = 1e-9;
-
-/// Bounds for random planes and random throws, as fractions of the kinetic
-/// energy at release: the largest rise of the energy in one step less the
-/// work of the force of D103 in that step, and the largest amount by which
-/// the energy itself may exceed its value at release. Every air load takes
-/// energy out or does no work (see the doc, "Added mass"); that force is the
-/// one term that can put energy in, so a single step may gain by its work,
-/// but over a flight the energy never rises above its value at release.
-const RANDOM_STEP_RISE: f64 = ENERGY_NOISE;
-const RANDOM_GAIN: f64 = ENERGY_NOISE;
 
 fn symmetric_planes() -> Vec<(&'static str, PlaneGeometry)> {
     vec![
@@ -79,20 +69,21 @@ fn all_planes() -> Vec<(&'static str, PlaneGeometry)> {
 
 /// How the energy of a flight rose, as fractions of the kinetic energy at
 /// release.
+///
+/// The air takes energy out or does no work, every load of it, the force of
+/// the turning air (D103) included since the guard on the power of the air
+/// loads judges it (see the doc, "Added mass"). So no step may raise the
+/// energy, and it never exceeds its value at release.
 struct EnergyRise {
-    /// The largest rise in one step, less the work of the force of D103 in
-    /// that step: what the time step and the other air loads added.
+    /// The largest rise of the energy in one step.
     step: f64,
-    /// The largest rise of the energy itself in one step.
-    raw_step: f64,
     /// The largest amount by which the energy itself exceeded its value at
     /// release.
     gain: f64,
 }
 
 /// Flies for `time` seconds. `None` if a number of the state stopped being
-/// finite. The work of the force of D103 over a step is the mean of its
-/// power at both ends times the step.
+/// finite.
 fn largest_energy_rise(mut simulation: Simulation, time: f64) -> Option<EnergyRise> {
     let environment = open_air();
     let model = simulation.model().clone();
@@ -102,8 +93,7 @@ fn largest_energy_rise(mut simulation: Simulation, time: f64) -> Option<EnergyRi
     let potential = model.mass() * environment.gravity * simulation.state().position.y;
     let scale = (initial - potential).max(model.mass() * environment.gravity * 0.05);
     let mut previous = initial;
-    let mut previous_power = power_of_the_turning_air(&model, &environment, simulation.state());
-    let mut rise = EnergyRise { step: f64::NEG_INFINITY, raw_step: f64::NEG_INFINITY, gain: f64::NEG_INFINITY };
+    let mut rise = EnergyRise { step: f64::NEG_INFINITY, gain: f64::NEG_INFINITY };
     for _ in 0..(time / PHYSICS_DT).round() as usize {
         simulation.step();
         let state = simulation.state();
@@ -112,14 +102,9 @@ fn largest_energy_rise(mut simulation: Simulation, time: f64) -> Option<EnergyRi
             return None;
         }
         let now = energy(&model, &environment, state);
-        let power = power_of_the_turning_air(&model, &environment, state);
-        let step_work = 0.5 * (previous_power + power) * PHYSICS_DT;
-        rise = EnergyRise {
-            step: rise.step.max((now - previous - step_work) / scale),
-            raw_step: rise.raw_step.max((now - previous) / scale),
-            gain: rise.gain.max((now - initial) / scale),
-        };
-        (previous, previous_power) = (now, power);
+        rise =
+            EnergyRise { step: rise.step.max((now - previous) / scale), gain: rise.gain.max((now - initial) / scale) };
+        previous = now;
     }
     Some(rise)
 }
@@ -142,13 +127,9 @@ fn every_test_plane_flies_with_finite_numbers_and_without_gaining_energy() {
             .into_iter()
             .map(|throw| largest_energy_rise(start(&plane, throw), 2.0).expect("every number stays finite"))
             .collect();
-        let shown: Vec<String> = rises
-            .iter()
-            .map(|rise| format!("{:.1e} / {:.1e} / {:+.1e}", rise.step, rise.raw_step, rise.gain))
-            .collect();
+        let shown: Vec<String> = rises.iter().map(|rise| format!("{:.1e} / {:+.1e}", rise.step, rise.gain)).collect();
         eprintln!(
-            "{name}, per throw: largest rise in one step less the work of the turning air / the same with it / \
-             largest energy above its release value: {}",
+            "{name}, per throw: largest rise in one step / largest energy above its release value: {}",
             shown.join(", ")
         );
         assert!(rises.iter().all(|rise| rise.step < ENERGY_NOISE && rise.gain < ENERGY_NOISE), "{name} gains energy");
@@ -363,9 +344,9 @@ fn a_folded_sheet_that_spins_about_its_normal_gains_no_energy() {
     let simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default()).unwrap();
     let rise = largest_energy_rise(simulation, 3.0).expect("every number stays finite");
     eprintln!(
-        "sheet folded along its diagonal: largest rise in one step {:.1e} less the work of the turning air, \
-         {:.1e} with it; largest energy above the release value {:.1e}",
-        rise.step, rise.raw_step, rise.gain
+        "sheet folded along its diagonal: largest rise in one step {:.1e}, largest energy above the release value \
+         {:.1e}",
+        rise.step, rise.gain
     );
     assert!(rise.step < ENERGY_NOISE && rise.gain < ENERGY_NOISE);
 }
@@ -391,11 +372,37 @@ fn flaps_that_open_together_gain_no_energy_in_an_ordinary_throw() {
     let simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default()).unwrap();
     let rise = largest_energy_rise(simulation, 3.0).expect("every number stays finite");
     eprintln!(
-        "flaps that open together: largest rise in one step {:.1e} less the work of the turning air, \
-         {:.1e} with it; largest energy above the release value {:.1e}",
-        rise.step, rise.raw_step, rise.gain
+        "flaps that open together: largest rise in one step {:.1e}, largest energy above the release value {:.1e}",
+        rise.step, rise.gain
     );
     assert!(rise.step < ENERGY_NOISE && rise.gain < ENERGY_NOISE);
+}
+
+/// A blank sheet `length` metres along `x` and `width` along `z`, in the
+/// plane `y = 0`, of A4 paper at 80 g/m².
+fn blank_sheet(length: f64, width: f64) -> PlaneGeometry {
+    plane(&[part(&[[0.0, 0.0, 0.0], [0.0, 0.0, width], [length, 0.0, width], [length, 0.0, 0.0]], 1)])
+}
+
+#[test]
+fn a_sheet_that_tumbles_fast_gains_no_energy_from_the_force_of_the_turning_air() {
+    // An A4 sheet, nearly edge-on to its path at 4.9 m/s and spun at
+    // 33 rad/s about its long axis: the throw of `fold_and_unfold_back`
+    // that proptest found, which flies as the blank sheet. Its speed across
+    // the paper and its spin give the force of the turning air (D103) a push
+    // along its path of 7 times the sheet's weight, and that force alone does
+    // work (Munk's moment, its partner, is left out). At release the strip
+    // loads take out less than it puts in. Without the guard on the power of
+    // the air loads applied to that force (see the doc, "Added mass"), the
+    // energy rises to 9.4e-3 of the kinetic energy at release within 12 ms.
+    let throw = ThrowParams { spin: DVec3::new(-33.13, 0.0, 0.0), ..high_throw(4.91, 126.24, 72.04, 0.0) };
+    let rise = largest_energy_rise(start(&blank_sheet(0.297, 0.21), throw), 1.0).expect("every number stays finite");
+    eprintln!(
+        "A4 sheet spun at 33 rad/s: largest rise in one step {:.1e}, largest energy above the release value {:+.1e}",
+        rise.step, rise.gain
+    );
+    assert!(rise.step < ENERGY_NOISE, "the energy rose by {:.1e} in one step", rise.step);
+    assert!(rise.gain < ENERGY_NOISE, "the energy exceeded its value at release by {:.1e}", rise.gain);
 }
 
 proptest! {
@@ -408,9 +415,9 @@ proptest! {
     ) {
         let energy = largest_energy_rise(start(&plane, throw), 0.3);
         prop_assert!(energy.is_some(), "a number stopped being finite");
-        let EnergyRise { step, gain, .. } = energy.unwrap();
-        prop_assert!(step < RANDOM_STEP_RISE, "the energy rose by {step:.1e} of the kinetic energy in one step");
-        prop_assert!(gain < RANDOM_GAIN, "the energy exceeded its value at release by {gain:.1e}");
+        let EnergyRise { step, gain } = energy.unwrap();
+        prop_assert!(step < ENERGY_NOISE, "the energy rose by {step:.1e} of the kinetic energy in one step");
+        prop_assert!(gain < ENERGY_NOISE, "the energy exceeded its value at release by {gain:.1e}");
     }
 
     /// A sheet bent along any line is the flat sheet with a kink: the air
@@ -467,8 +474,8 @@ proptest! {
         let simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default()).unwrap();
         let energy = largest_energy_rise(simulation, 0.3);
         prop_assert!(energy.is_some(), "{}: a number stopped being finite", name);
-        let EnergyRise { step, gain, .. } = energy.unwrap();
-        prop_assert!(step < RANDOM_STEP_RISE, "{}: the energy rose by {step:.1e} of the kinetic energy in one step", name);
-        prop_assert!(gain < RANDOM_GAIN, "{}: the energy exceeded its value at release by {gain:.1e}", name);
+        let EnergyRise { step, gain } = energy.unwrap();
+        prop_assert!(step < ENERGY_NOISE, "{}: the energy rose by {step:.1e} of the kinetic energy in one step", name);
+        prop_assert!(gain < ENERGY_NOISE, "{}: the energy exceeded its value at release by {gain:.1e}", name);
     }
 }

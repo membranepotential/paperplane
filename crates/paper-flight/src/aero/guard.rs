@@ -7,7 +7,8 @@ use super::{Flow, stiff, strip_parts};
 use crate::lattice::Lattice;
 
 /// The factors that keep the air from adding energy to the motion: one for
-/// the attached loads of all strips, one for all other loads.
+/// the attached loads of all strips, one for all other loads of the strips.
+/// The force of the turning air (D103) is the third group; see [`kept`].
 ///
 /// The air around a plane at rest has no energy to give, so all air loads
 /// together must take energy out of the motion or do no work. The loads of
@@ -42,13 +43,28 @@ impl EnergyGuard {
     /// `attached` and `rest` are the powers that the two groups of loads put
     /// into the motion, in watts; negative while they take energy out.
     pub(crate) fn new(attached: f64, rest: f64) -> EnergyGuard {
-        // The factor for a group that puts in `gain` while the other group
-        // takes out `-other`.
-        let kept = |gain: f64, other: f64| {
-            if gain > 0.0 { ((1.0 - GUARD_MARGIN) * (-other).max(0.0) / gain).min(1.0) } else { 1.0 }
-        };
         EnergyGuard { attached: kept(attached, rest), rest: kept(rest, attached) }
     }
+}
+
+/// The guard's one rule: the share that a group of loads keeps while it
+/// puts `gain` watts into the motion and the other loads put in `other`
+/// (negative while they take energy out). A group that takes energy out
+/// keeps all of it; one that puts energy in keeps as much as the others
+/// take out, less [`GUARD_MARGIN`].
+///
+/// It judges the two groups of strip loads against each other
+/// ([`EnergyGuard`]), and the force of the turning air (D103, `−ω × p`)
+/// against all strip loads as the guard left them (`Simulation::motion_rate`).
+/// That force alone does work: in Kirchhoff's equations it comes with
+/// Munk's moment, and the pair does none, but the model leaves the moment
+/// out. Where the strip loads take out less than the force puts in, the
+/// energy would rise above its value at release, which no flow of real air
+/// allows. It is a safety net, not physics: the energy cannot say whether
+/// the force is too large there or the losses too small. See the doc,
+/// "Added mass".
+pub(crate) fn kept(gain: f64, other: f64) -> f64 {
+    if gain > 0.0 { ((1.0 - GUARD_MARGIN) * (-other).max(0.0) / gain).min(1.0) } else { 1.0 }
 }
 
 /// A group that puts energy in keeps what the other group takes out, less

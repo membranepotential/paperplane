@@ -303,20 +303,20 @@ Each plate is let go at rest with its nose 10°, 30°, 45° and 60° up and fall
 
 One check of the switch: for a flat plate without ends at a small angle, Munk's moment equals the lift times a quarter chord. On three presets at 5° Munk's couple is 25 % more (`classic_dart`), 4 % less (`suzanne`) and 10 % less (`the_stable`) than the moment that `centred` takes away.
 
-**Result.** The mean over the four start angles; a range in brackets where the starts differ; the error against the measurement behind it. "Program" is the fast model as it is.
+**Result.** The mean over the four start angles; a range in brackets where the starts differ; the error against the measurement behind it. "Program" is the fast model as it is; rerun on 2026-12-12 with the guard on the force of the turning air ([README, "Added mass"](README.md#the-guard-on-the-force-of-the-turning-air)), which moved the 1/14 descent from 12.8 to 12.9 and the 1/5 and 1/6 numbers by up to 0.9 and kept every kind. The two variants below ran before it.
 
 | Plate | Number | Measured | Program | The paper's moment |
 |---|---|---|---|---|
 | 1/14 | kind | flutters | flutters, 4 of 4 | flutters from 45° and 60°; from 10° and 30° it falls face down (flat, its face to the flow) without a swing |
 | | sideways | 19.8 | 31.6, +60 % | 6.3 (0.5 to 12.2), −68 % |
-| | descent | 9.0 | 12.8, +43 % | 9.1 (4.4 to 13.7), +1 % |
+| | descent | 9.0 | 12.9, +43 % | 9.1 (4.4 to 13.7), +1 % |
 | | turning rate | 6.8 | 5.5, −19 % | 7.3 (1.8 to 12.8), +7 % |
 | | frequency | 9.8 | 7.4, −25 % | 20.8 in the two falls that swing, +113 % |
-| 1/5 | kind | tumbles | other, 4 of 4: turns over both ways, 1 to 4 net turns in 25 s | falls face down, 4 of 4, and trembles (0.7 cm/s at 93 rad/s) |
-| | sideways | 14.2 | 0.9 (0.5 to 1.2), −94 % | 0.0, −100 % |
-| | descent | 8.1 | 11.8 (11.3 to 12.3), +46 % | 18.5, +128 % |
-| | turning rate | 25.5 | 0.7 (0.3 to 1.0), −97 % | 0.0, −100 % |
-| | descent angle | 29.7° | 85.7° | 90.0° |
+| 1/5 | kind | tumbles | other, 4 of 4: turns over both ways, 4 to 5 net turns in 25 s | falls face down, 4 of 4, and trembles (0.7 cm/s at 93 rad/s) |
+| | sideways | 14.2 | 0.9 (0.5 to 1.5), −94 % | 0.0, −100 % |
+| | descent | 8.1 | 10.9 (10.2 to 11.2), +34 % | 18.5, +128 % |
+| | turning rate | 25.5 | 1.1 (0.9 to 1.2), −96 % | 0.0, −100 % |
+| | descent angle | 29.7° | 85.2° | 90.0° |
 | 1/8 | kind | tumbles | tumbles, 4 of 4 | none tumbles: face down and trembling from 10°, 30° and 45°, a wide flutter from 60° |
 | | sideways | 15.9 | 25.0, +57 % | 0.0, −100 % |
 | | descent | 11.5 | 12.5, +9 % | 11.0 (6.3 to 12.6), −4 % |
@@ -340,7 +340,7 @@ Both fail. A third combination needs no run: with every force at mid-chord and w
 
 **Beside the test.**
 
-- The 1/6 plate, which the paper calls apparently chaotic (sizes 15.2 and 16.1, descent 16.2): the program turns it over both ways without a pattern (18.6, 17.3, descent 12.8); with the paper's moment it falls face down.
+- The 1/6 plate, which the paper calls apparently chaotic (sizes 15.2 and 16.1, descent 16.2): the program turns it over both ways without a pattern (18.6, 17.2, descent 12.9); with the paper's moment it falls face down.
 - Every plate with a span of 50 chords, which the model takes as a plate without ends: the same kinds with both moments. The program's 1/8 plate then descends at 29.5°.
 - The 13° that [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) and the [targets](#targets) hold against the measured 35.8° are not the aluminium plate's. They belong to the plate of D103's own test, a sheet of paper 50 mm by 1 m in air with `I*` 0.30, which this harness puts at 14.0°. A sheet of paper with the 1/8 plate's own proportions (span 29.3 chords, `I*` 0.286) descends at 22.9°, the aluminium plate in water at 26.7°. So the program misses the measured plate by 26 %, not by 64 %, and its descent angle grows with the span of the plate.
 

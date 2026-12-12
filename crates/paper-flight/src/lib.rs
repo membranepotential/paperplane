@@ -24,9 +24,9 @@ pub use model::{FlightModel, ModelError};
 pub use polar::{Causes, Polar, PolarPoint};
 pub use report::{FlightClass, FlightEvent, FlightNumbers, FlightReport, Moment, Sideways, Tip};
 pub use sim::{
-    CheckedFlight, Ending, FOLD_TIME, FoldUp, GuardActivity, Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN,
-    Obstacle, PaperFlight, PaperMode, Plane, Quantity, Simulation, SimulationError, Strain, Trajectory, simulate,
-    simulate_paper, simulate_with_structure,
+    CheckedFlight, Ending, EnergyGuardActivity, FOLD_TIME, FoldUp, GuardActivity, Landing, MAX_FLIGHT_TIME,
+    MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle, PaperFlight, PaperMode, Plane, Quantity, Simulation, SimulationError,
+    Strain, Trajectory, simulate, simulate_paper, simulate_with_structure,
 };
 pub use throw::ThrowParams;
 
