@@ -293,8 +293,9 @@ fn a_recorded_session_replays_to_the_same_state_after_every_frame() {
     }
 }
 
-/// A corner carried onto an edge folds when it is let go (D121): the log
-/// records the fold, and the replay of the input makes it again.
+/// A corner carried onto an edge leaves its line waiting, and "Fold" makes
+/// it (D121): the log records the fold, and the replay of the input makes
+/// it again.
 #[test]
 fn a_fold_made_by_carrying_a_corner_replays() {
     let mut player = Player::new(Watch::Nothing);
@@ -317,11 +318,13 @@ fn a_fold_made_by_carrying_a_corner_replays() {
     let right = |row: &[Pos2]| *row.iter().max_by(|a, b| a.x.total_cmp(&b.x)).expect("a row");
     // The far left corner onto the right edge, between its marked points.
     player.drag(left(far), right(far).lerp(right(near), 0.3));
+    assert!(player.core.app().plane.program().steps.is_empty(), "letting go folds nothing");
+    player.click("fold-commit");
     player.advance(1.0);
     player.recorder.journal().flush();
 
     let steps = &player.core.app().plane.program().steps;
-    assert_eq!(steps.len(), 1, "the drag folded when it was let go, without a press on Fold: {steps:?}");
+    assert_eq!(steps.len(), 1, "the line of the drag folded: {steps:?}");
     let entries = player.log.entries();
     assert!(entries.iter().any(|entry| matches!(entry.event(), Logged::FoldMade { .. })));
     assert_eq!(diverges(player.log.feeds(), &entries, &[]), None, "the replay folds the same");

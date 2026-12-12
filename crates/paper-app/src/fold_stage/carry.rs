@@ -59,6 +59,14 @@ pub enum Lands {
 }
 
 impl Lands {
+    /// Where the point lands, on the packet.
+    pub fn at(self) -> DVec2 {
+        match self {
+            Lands::Snapped(landing) => landing.at,
+            Lands::Slid(target) => target.on_packet,
+        }
+    }
+
     /// The fold that lays `moving` there.
     pub fn draft(self, moving: Anchor) -> Draft {
         match self {
@@ -68,14 +76,28 @@ impl Lands {
     }
 }
 
+/// What a carry can do, worked out once per point and line held.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Landings {
+    /// The landings, see [`landings`].
+    pub all: Vec<Landing>,
+    /// True if the carried point is a corner of the sheet, for the words of
+    /// the help line. The anchor does not keep what kind of landmark it is,
+    /// the packet's landmarks do.
+    pub corner: bool,
+}
+
 /// Every landing of `carry` on `packet`: for every corner, crease end and
 /// crossing of creases, the places where a fold through it lays the
 /// carried point onto the line. Two marked points on one fold line give
 /// one landing.
-pub fn landings(packet: &Packet, picks: &Picks, carry: Carry) -> Vec<Landing> {
+pub fn landings(packet: &Packet, picks: &Picks, carry: Carry) -> Landings {
     let Carry { moving, onto } = carry;
-    let ends: Vec<(DVec2, LandmarkKind)> = packet
-        .landmarks()
+    let marks = packet.landmarks();
+    let corner = marks
+        .iter()
+        .any(|mark| mark.kind == LandmarkKind::SheetCorner && mark.point.0.distance(moving.point.0) < SAME_PLACE);
+    let ends: Vec<(DVec2, LandmarkKind)> = marks
         .into_iter()
         .filter(|mark| !matches!(mark.kind, LandmarkKind::EdgeMidpoint | LandmarkKind::CreaseMidpoint))
         .map(|mark| (mark.on_packet, mark.kind))
@@ -103,7 +125,7 @@ pub fn landings(packet: &Packet, picks: &Picks, carry: Carry) -> Vec<Landing> {
             }
         }
     }
-    found
+    Landings { all: found, corner }
 }
 
 /// Where the point of `carry` lands with the pointer at `pointer`, over
@@ -163,6 +185,8 @@ mod tests {
             .find(|edge| (edge.on_packet.0.x - W / 2.0).abs() < 1e-9 && (edge.on_packet.1.x - W / 2.0).abs() < 1e-9)
             .expect("the crease is an edge");
         let found = landings(&packet, &picks, Carry { moving: corner, onto });
+        assert!(found.corner, "the carried point is a corner of the sheet");
+        let found = found.all;
         let dart = found.iter().find(|landing| landing.at.distance(DVec2::new(W / 2.0, H - W / 2.0)) < 1e-9);
         let dart = dart.unwrap_or_else(|| panic!("the dart's landing: {found:?}"));
         assert!(dart.through.distance(DVec2::new(W / 2.0, H)) < 1e-9, "{dart:?}");

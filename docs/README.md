@@ -141,7 +141,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D114](interface/README.md#d114-a-bend-line-is-marked-on-the-shaped-plane) | A bend line is marked on the shaped plane | [interface/](interface/README.md) |
 | [D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does) | Not built: arrows for weight, lift and drag show why the plane flies as it does | [interface/](interface/README.md) |
 | [D120](interface/README.md#d120-other-folds-opens-without-a-line-and-says-what-each-fold-needs) | "Other folds" opens without a line and says what each fold needs | [interface/](interface/README.md) |
-| [D121](interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it-and-folds) | A point dragged onto an edge or a crease lands on it, and folds | [interface/](interface/README.md) |
+| [D121](interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it) | A point dragged onto an edge or a crease lands on it | [interface/](interface/README.md) |
 
 ## Topics
 

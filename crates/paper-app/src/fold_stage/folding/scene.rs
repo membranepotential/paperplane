@@ -201,6 +201,7 @@ pub fn lens(
     table: &Table<'_>,
     finger: Pos2,
     aimed: Option<Grip>,
+    snaps: &[DVec2],
     proposal: Option<&Proposal>,
     kind: Kind,
 ) {
@@ -244,5 +245,9 @@ pub fn lens(
         }
         Some(Grip::Edge(edge)) => stroke(edge.on_packet.0, edge.on_packet.1, Pen::MARKER),
         None => {}
+    }
+    // The places a carried point snaps to, and where it lands (D121).
+    for at in snaps.iter().filter_map(|at| shown(*at)) {
+        lens.mark(at, MarkKind::SnapTarget);
     }
 }

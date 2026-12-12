@@ -40,7 +40,7 @@ use wording::{at_rest, doing, lone_fold, reason};
 
 use super::align::{Aligning, Hand};
 use super::bench::{self, Bench};
-use super::carry::{self, Carry, Landing, Lands};
+use super::carry::{self, Carry, Landings, Lands};
 use super::gesture::{Gesture, Grip, Reach};
 use super::hint;
 use super::panels::{Measured, Walk};
@@ -208,8 +208,6 @@ fn draw(
         input.pressed = None;
     }
     let mut align_command = None;
-    // A point carried onto a line and let go there folds at once (D121).
-    let mut carried = false;
     let holds = match &mut state.action {
         Action::Line(gesture) if tool != FoldTool::Align => {
             let before = *gesture;
@@ -223,9 +221,10 @@ fn draw(
                 }
                 _ => None,
             };
+            // A point carried onto a line and let go there leaves its line
+            // waiting for "Fold", as every line does (D121).
             if let Some(draft) = draft {
                 *gesture = Gesture::Proposed { draft, pick: Pick::default() };
-                carried = true;
             }
             gesture.holds_the_pointer().then_some(input)
         }
@@ -267,6 +266,7 @@ fn draw(
         }),
         _ => None,
     };
+    let snaps = snaps_of(carrying.as_ref());
     let chosen = carrying
         .as_ref()
         .map(|(carry, lands, _)| (lands.draft(carry.moving), Pick::default()))
@@ -311,7 +311,7 @@ fn draw(
     };
     let large = row.free == egui::Rect::NOTHING;
     command = command.or(row.command);
-    if (keys.commit || carried)
+    if keys.commit
         && interactive
         && waiting.is_some()
         && let Some(Ok(offer)) = &proposal
@@ -381,13 +381,15 @@ fn draw(
             None => None,
         })
         .or_else(|| match (&carrying, &proposal) {
-            (Some((carry, lands, _)), Some(Ok(_))) => {
-                let (corner, crease) = (picks.is_sheet_corner(carry.moving.point), !picks.is_sheet_edge(&carry.onto));
+            (Some((carry, lands, landings)), Some(Ok(offer))) => {
+                let (ends, paper) = (carry.onto.ends, packet.paper());
+                let crease = !paper.on_sheet_edge(ends.0.0, ends.1.0);
                 let through = match lands {
                     Lands::Snapped(landing) => Some(landing.kind),
                     Lands::Slid(_) => None,
                 };
-                Some((text::carry_lands(corner, crease, through), widgets::Tone::Guide))
+                let button = text::commit(kind, offer.both_sides);
+                Some((text::carry_lands(landings.corner, crease, through, kind, button), widgets::Tone::Guide))
             }
             _ => None,
         })
@@ -431,9 +433,8 @@ fn draw(
             aligning::draw(&mut scene, &table, aligning, aimed);
         }
         spines::draw(&mut scene, &table, &spines);
-        if let Some((_, lands, landings)) = &carrying {
-            draw_landings(&mut scene, &table, landings, lands);
-        }
+        let marks = snaps.iter().map(|at| Mark { at: table.bench.to_world(*at), kind: MarkKind::SnapTarget });
+        scene.marks.extend(marks);
         spines::label(ui, frame.view.rect, &to_window, &spines);
         if let Some(proposal) = &proposal {
             let draft = chosen.map(|(draft, _)| draft);
@@ -452,7 +453,7 @@ fn draw(
     if metrics.touch
         && let Some(finger) = finger
     {
-        lens(ui, frame.view, &table, finger, aimed, proposal.as_ref(), kind);
+        lens(ui, frame.view, &table, finger, aimed, &snaps, proposal.as_ref(), kind);
     }
 
     let lying = flat.map(|flat| Placed { geometry: Arc::clone(flat), pose: table.bench.pose() });
@@ -488,23 +489,23 @@ fn landed(
     packet: &Packet,
     carry: Carry,
     pointer: Pos2,
-) -> Option<(Vec<Landing>, Lands)> {
+) -> Option<(Landings, Lands)> {
     let landings = sight.landings.get(carry, || carry::landings(packet, reach.picks, carry));
     let on_packet = (reach.on_packet)(pointer)?;
-    let lands = carry::lands(landings, reach.picks, carry, reach.to_screen, pointer, on_packet, reach.within)?;
+    let lands = carry::lands(&landings.all, reach.picks, carry, reach.to_screen, pointer, on_packet, reach.within)?;
     Some((landings.clone(), lands))
 }
 
-/// Where a carried point snaps to: a `marker` dot on each landing, and,
-/// once it snapped, one on the corner or crease end the fold runs through
-/// (D121).
-fn draw_landings(scene: &mut SceneContent, table: &Table<'_>, landings: &[Landing], lands: &Lands) {
+/// The places a carried point snaps to, each a `marker` dot: every
+/// landing, where the point lands, and, once it snapped, the corner or
+/// crease end the fold runs through (D121). Empty without a carry.
+fn snaps_of(carrying: Option<&(Carry, Lands, Landings)>) -> Vec<DVec2> {
+    let Some((_, lands, landings)) = carrying else { return Vec::new() };
     let through = match lands {
         Lands::Snapped(landing) => Some(landing.through),
         Lands::Slid(_) => None,
     };
-    let dots = landings.iter().map(|landing| landing.at).chain(through);
-    scene.marks.extend(dots.map(|at| Mark { at: table.bench.to_world(at), kind: MarkKind::SnapTarget }));
+    landings.all.iter().map(|landing| landing.at).chain([lands.at()]).chain(through).collect()
 }
 
 /// Where the hint line stands: the whole bottom bar, the tool row's part

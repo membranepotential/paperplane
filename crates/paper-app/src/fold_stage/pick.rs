@@ -461,23 +461,6 @@ impl Picks {
         (measure.length > SAME_PLACE).then(|| self.measured(measure))
     }
 
-    /// True if `point` is a corner of the sheet.
-    pub fn is_sheet_corner(&self, point: PaperPoint) -> bool {
-        let at_end = |value: f64, length: f64| value.abs() < SAME_PLACE || (value - length).abs() < SAME_PLACE;
-        at_end(point.0.x, self.size.x) && at_end(point.0.y, self.size.y)
-    }
-
-    /// True if `edge` lies on the sheet's edge, not on a crease or a fold.
-    pub fn is_sheet_edge(&self, edge: &Edge) -> bool {
-        let (a, b) = (edge.ends.0.0, edge.ends.1.0);
-        let along = |value: fn(DVec2) -> f64, length: f64| {
-            [0.0, length]
-                .iter()
-                .any(|side| (value(a) - side).abs() < SAME_PLACE && (value(b) - side).abs() < SAME_PLACE)
-        };
-        along(|point| point.x, self.size.x) || along(|point| point.y, self.size.y)
-    }
-
     /// The point of a measure.
     pub fn measured(&self, measure: Measure) -> Anchor {
         self.anchor(measure.on_packet(), Some(measure))

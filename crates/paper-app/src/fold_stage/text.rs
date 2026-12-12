@@ -106,11 +106,18 @@ pub const NEAREST_NOT_NEEDED: &str = "This line folds as it is.";
 pub const NEAREST_NONE: &str = "No line near this one folds.";
 pub const LET_GO: &str = "Let go to choose this line.";
 /// While a point of "Point to point" is carried onto a line (D121), in
-/// the folder's words: what lands where, and that letting go folds.
-/// `through` is what the fold runs through once it snapped to a yellow dot.
-pub fn carry_lands(corner: bool, crease: bool, through: Option<LandmarkKind>) -> String {
-    let what = if corner { "The corner" } else { "The point" };
+/// the folder's words: what lands where, then that letting go keeps the
+/// line and `button` makes it. `through` is what the line runs through
+/// once it snapped to a yellow dot. A crease moves no paper: for it the
+/// point would land there.
+pub fn carry_lands(corner: bool, crease: bool, through: Option<LandmarkKind>, kind: Kind, button: &str) -> String {
+    let what = if corner { "corner" } else { "point" };
     let onto = if crease { "the crease" } else { "the edge" };
+    let lands = match kind {
+        Kind::Crease => format!("The {what} would land on {onto}."),
+        Kind::Valley | Kind::Mountain => format!("The {what} lands on {onto}."),
+    };
+    let line = if kind == Kind::Crease { "crease" } else { "fold" };
     let held = |kind: LandmarkKind| match kind {
         LandmarkKind::SheetCorner => "a corner",
         LandmarkKind::CreaseEnd => "the end of a crease",
@@ -118,12 +125,11 @@ pub fn carry_lands(corner: bool, crease: bool, through: Option<LandmarkKind>) ->
         LandmarkKind::EdgeMidpoint => "the middle of an edge",
         LandmarkKind::CreaseMidpoint => "the middle of a crease",
     };
-    match through {
-        Some(kind) => {
-            format!("{what} lands on {onto}. The fold runs through {}, marked yellow. Let go to fold.", held(kind))
-        }
-        None => format!("{what} lands on {onto}. Let go to fold. It snaps to the yellow dots."),
-    }
+    let snaps = match through {
+        Some(mark) => format!("The {line} runs through {}, marked yellow.", held(mark)),
+        None => "It snaps to the yellow dots.".to_owned(),
+    };
+    format!("{lands} {snaps} Let go to keep the line; \u{201c}{button}\u{201d} makes it.")
 }
 pub const LET_GO_SQUARE: &str = "Square to an edge. Let go to choose this line.";
 pub const TURN_OVER: &str = "Turn over";
@@ -471,7 +477,7 @@ pub fn kind_tip(kind: Kind) -> &'static str {
 pub fn tool_tip(tool: FoldTool) -> &'static str {
     match tool {
         FoldTool::PointToPoint => {
-            "The fold lays one point onto another: it runs halfway between them. A point dragged onto an edge or a crease lands on it there, and the paper folds. Clicked, a point on an edge is taken by its distance from the end of the edge. Key: 1."
+            "The fold lays one point onto another: it runs halfway between them. A point dragged onto an edge or a crease lands on it there, and snaps where the fold runs through a corner. Clicked, a point on an edge is taken by its distance from the end of the edge. Key: 1."
         }
         FoldTool::EdgeToEdge => "The fold lays one edge onto another edge or crease. Key: 2.",
         FoldTool::TwoPoints => "The fold runs through two points. Key: 3.",

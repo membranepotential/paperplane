@@ -9,7 +9,7 @@ use crate::fold_stage::align::Aligning;
 use crate::fold_stage::move_list;
 use crate::fold_stage::propose::{self, Choice, Draft, FlapPick, Kind, Move, Offered, Pick, Proposal};
 use crate::fold_stage::tools::{self, Glyph, Pressed, Rows, Tool};
-use crate::fold_stage::{Action, Command, FoldState, FoldTab, FoldTool, Menu, Waiting, text};
+use crate::fold_stage::{Action, Behind, Command, FoldState, FoldTab, FoldTool, Menu, Waiting, text};
 use crate::screen::ScreenFrame;
 use crate::ui::registry::TestId;
 use crate::ui::widgets::FreeLook;
@@ -68,7 +68,7 @@ pub(super) enum Form {
 /// The button of the moves (D89): always there, and always on (request
 /// 160). With a line that waits its list says what the line makes; without
 /// one, or for a crease, what each move needs.
-fn moves_button(waiting: Option<Waiting>, open: Option<Menu>) -> (Tool<'static>, Menu) {
+fn moves_button(action: &Action, waiting: Option<Waiting>, open: Option<Menu>) -> (Tool<'static>, Menu) {
     let look = if matches!(open, Some(Menu::Moves(_))) { FreeLook::Chosen } else { FreeLook::Plain };
     let how = match waiting {
         Some(line) if line.pick.how != Move::Fold => line.pick.how,
@@ -85,7 +85,7 @@ fn moves_button(waiting: Option<Waiting>, open: Option<Menu>) -> (Tool<'static>,
         tip: text::MOVES_TIP,
         group: 2,
     };
-    (tool, Menu::Moves(waiting))
+    (tool, Menu::Moves(Behind::of(action, waiting)))
 }
 
 fn mirror_button(state: &FoldState, group: usize) -> (Tool<'static>, Does) {
@@ -188,7 +188,7 @@ fn top_row(
             vec![(tool, Some(Does::Toggle(Menu::Tool))), (kind, Some(Does::Toggle(Menu::Kind(waiting))))]
         }
     };
-    let (moves, opens) = moves_button(waiting, open);
+    let (moves, opens) = moves_button(&state.action, waiting, open);
     row.push((moves, Some(Does::Toggle(opens))));
     let (mirror, does) = mirror_button(state, 3);
     row.push((mirror, Some(does)));
@@ -368,7 +368,7 @@ pub(super) fn tool_row(
     });
     // The keys of the tools, the kinds and the moves (row 96).
     command = command.or(keys.tool.map(Command::Tool)).or(keys.kind.map(Command::Kind)).or_else(|| {
-        let (_, opens) = moves_button(line, open);
+        let (_, opens) = moves_button(&state.action, line, open);
         keys.moves.then_some(Command::Menu(Some(opens)))
     });
     // A list stays open only under its button, on: one whose choices went
@@ -403,7 +403,8 @@ fn list_of(
     keys: Keys,
 ) -> (Option<Command>, Option<Pick>, Option<&'static str>) {
     match menu {
-        Menu::Moves(line) => {
+        Menu::Moves(behind) => {
+            let line = behind.waiting();
             // The engine answers for a fold line; without one, or for a
             // crease, each move says what it needs (request 160).
             let not_yet;

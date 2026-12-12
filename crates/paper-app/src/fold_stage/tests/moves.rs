@@ -226,6 +226,35 @@ fn other_folds_opens_without_a_line_and_says_what_each_needs() {
     assert!(player.app.shows_text("A crease moves no paper. Choose Valley or Mountain."));
 }
 
+/// Review R36 finding 3: "Other folds", opened by its button or by T and
+/// closed again, leaves a line half made as it was: the first point of
+/// "Point to point" and the first alignment of "Align".
+#[test]
+fn other_folds_leaves_a_half_made_line_as_it_was() {
+    use crate::fold_stage::FoldTool;
+    use crate::fold_stage::align::Aligning;
+    for tool in [FoldTool::PointToPoint, FoldTool::Align] {
+        let mut player = Player::desktop(Origin::BlankSheet);
+        player.tool(tool);
+        player.click_at(player.at(0.0, 0.0));
+        let before = player.action().clone();
+        let half = match &before {
+            Action::Line(Gesture::Chosen(_)) => tool == FoldTool::PointToPoint,
+            Action::Aligning(Aligning::Half { .. }) => tool == FoldTool::Align,
+            _ => false,
+        };
+        assert!(half, "{tool:?}: half a line: {before:?}");
+        player.push("fold-move");
+        assert!(matches!(player.action(), Action::Choosing(_)), "the list opens");
+        player.key(egui::Key::Escape);
+        assert_eq!(player.action(), &before, "{tool:?}: closed by Escape");
+        player.key(egui::Key::T);
+        assert!(matches!(player.action(), Action::Choosing(_)), "T opens the list");
+        player.push("fold-move");
+        assert_eq!(player.action(), &before, "{tool:?}: closed by its button");
+    }
+}
+
 /// The owner's case of request 160: the Classic Dart opened, no line
 /// chosen. "Other folds" is on and its list says that the folds act on a
 /// line and what each needs; with a line that allows none of them, each

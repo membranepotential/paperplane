@@ -345,7 +345,7 @@ The pointer moves a `Gesture` through these states (`Gesture::after`, one call p
 | `Touched` | comes up where it went down | `Chosen` |
 | `Touched` | moves away | the line that waited before, or `Idle`; the drag turns the view |
 | `Dragging` | let go on a second thing | `Proposed` with the line |
-| `Dragging` | "Point to point": let go over an edge or a crease, away from the marked points | the point lands on that line under the pointer, or at the yellow dot near it where the fold runs through a corner, and folds at once (`carry`, [D121](../../docs/interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it-and-folds)) |
+| `Dragging` | "Point to point": let go over an edge or a crease, away from the marked points | `Proposed`: the point lands on that line under the pointer, or at the yellow dot near it where the fold runs through a corner (`carry`, [D121](../../docs/interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it)) |
 | `Dragging` | let go where it was taken | `Chosen` |
 | `Chosen` | press on a second thing | `Proposed` |
 | `Dragging` | the press is taken away (focus lost, a second finger) | `Lost` until the pointer is up, then `Idle` |
@@ -360,8 +360,9 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 | `fold_stage/pick.rs` | What the pointer can take hold of on a packet: points and edges. |
 | `fold_stage/gesture.rs` | `Gesture`: from pointer input to a line the player chose. |
 | `fold_stage/align.rs` | `Aligning`: the tool "Align", from one action per alignment to the engine's pair and its lines (D112). |
+| `fold_stage/carry.rs` | A point of "Point to point" dragged onto an edge or a crease: where on the line it lands, under the pointer or snapped to a fold through a corner or a crease end ([D121](../../docs/interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it)). |
 | `fold_stage/propose.rs` | From that line to the steps the engine accepts, or the refusal. |
-| `fold_stage/move_list.rs` | The list "What the line does" (D56). |
+| `fold_stage/move_list.rs` | The list of "Other folds": with a line, "What the line does" (D56); without one, or for a crease, "What a fold line can do", each move with what it needs (D120). |
 | `fold_stage/steps.rs` | The program as a list of entries, undo and redo, the walk through the steps. |
 | `fold_stage/settle.rs` | An edit of the steps, and what of the shape stays after it. |
 | `fold_stage/sight.rs` | What is derived from the packet in the view, kept until it changes. |

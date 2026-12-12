@@ -119,7 +119,7 @@ pub struct Sight {
     pub bend: Memo<AskedBend, super::shaping::BendProposal>,
     /// The places a point carried onto a line can land (D121), see
     /// [`super::carry::landings`].
-    pub landings: Memo<super::carry::Carry, Vec<super::carry::Landing>>,
+    pub landings: Memo<super::carry::Carry, super::carry::Landings>,
     /// The first fold of the paper shown that has no mirror image, see
     /// [`Sight::lone_fold`].
     lone_fold: Memo<(), Option<usize>>,
