@@ -165,7 +165,7 @@ Version A, a transcript of the Wired video ([source 4](#sources)):
 
 Version B, a blog post for Letter paper ([source 6](#sources)), 16 steps: fold in half, fold the corners down, leave 2.5 cm at the bottom and fold the point down, fold the corners again, unfold and fold the sides into the creases, refold, fold the point up to where the edges meet, unfold the tip, flip, fold in half, fold the tip up to the crease, open the tip into a front square, flatten it, unflatten and fold the top layer down, reflatten, fold the wings along the square seam parallel to the bottom edge, fold winglets up to 1.75 cm. The blog says to curve the back edge of each wing up for best flight. A comment on the blog mentions a rear stabiliser flap folded up about 45° (**unverified**).
 
-All versions need operations that our fold model does not have: opening a layer into a square or diamond (a squash or open fold), a reverse fold, and a pocket.
+All versions need operations that our fold model did not have when this page was written: opening a layer into a square or diamond (a squash or open fold), a reverse fold, and a pocket. State 2026-12-12: the fold engine has the reverse fold ([D43 to D45](../folding/tucks-and-reverse-folds.md)) and the squash fold ([D109](../folding/fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)); the fold screen has no tool for the squash yet.
 
 ## Blackburn's record plane (1998)
 
@@ -433,7 +433,7 @@ All data from Fold'N Fly design pages unless noted. "Straight" means straight fo
 | Operation | Planes it unlocks (from this note) | Priority |
 |---|---|---|
 | Tuck into a pocket | Stealth Glider, Zip Dart, Condor, Sky King, Unite (5) | First. Planned in D8 on 2026-12-09; built 2026-12-10 ([D43](../folding/tucks-and-reverse-folds.md#d43-a-tuck-lands-against-the-paper-it-hangs-on), [D56](../interface/README.md#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills) on the fold screen). |
-| Squash fold (open a layer into a square or diamond) | Sky King, Hyper Sky King (2) | After tuck. Not built as of 2026-12-11: it stays out of the fold engine ([D44, what stays out](../folding/tucks-and-reverse-folds.md#what-stays-out)). |
+| Squash fold (open a layer into a square or diamond) | Sky King, Hyper Sky King (2) | After tuck. In the fold engine since 2026-12-12, as two steps ([D109](../folding/fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)); the fold screen has no tool for it yet. |
 | Reverse fold | Sky King (step 5), optional in Canard (2) | After tuck. Built 2026-12-10: [D44](../folding/tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways). |
 | Cut (scissors) | Lock-Bottom, V-Wing, Unite (3) | Low. The distance rules forbid cuts; the time-aloft rules allow them (*corrected 2026-12-11*). |
 | Tape | Suzanne, The Bird, Unite, optional in Sonic Jet and Canard (3 to 5) | Low. Decided to leave out. |
