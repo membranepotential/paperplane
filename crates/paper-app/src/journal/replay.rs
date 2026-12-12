@@ -229,9 +229,18 @@ fn compared(entry: &Entry, format: u32) -> Option<(u64, serde_json::Value)> {
     // frame and the keys of a frame that types text, and stopped writing
     // `saved_as` for an opened file and naming a control behind an open
     // dialog as pressed; format 5 names the control a press began on, and
-    // the place beside a dialog or the menu.
-    const CHANGED: [(&str, u32); 6] =
-        [("notice", 2), ("saved_as", 2), ("pressed", 5), ("key", 2), ("typed", 2), ("trouble", 2)];
+    // the place beside a dialog or the menu; format 6 writes when the
+    // screen is too small and large enough again.
+    const CHANGED: [(&str, u32); 8] = [
+        ("notice", 2),
+        ("saved_as", 2),
+        ("pressed", 5),
+        ("key", 2),
+        ("typed", 2),
+        ("trouble", 2),
+        ("too_small", 6),
+        ("large_enough", 6),
+    ];
     if !entry.event().replayed() {
         return None;
     }

@@ -23,7 +23,7 @@ Back to the [documentation hub](README.md). Report what you find in any form; ev
 1. Connect the phone to the same network as the computer.
 2. On the computer, run `trunk serve --release --address 0.0.0.0`.
 3. Find the computer's address with `ip -4 addr show scope global` (for example `192.168.1.10`).
-4. On the phone, open `http://<that address>:8080`. The gallery appears in the narrow layout.
+4. On the phone, open `http://<that address>:8080`. The gallery appears in the narrow layout. Hold the phone upright: Paperplane needs at least 356 by 624 points (or 320 by 684), as on an iPhone 17 or a phone of similar size. On its side a phone fits in the browser only if it is 828 points wide inside its notch and at least 388 high, which of today's iPhones only the Pro Max size reaches, and only with Safari's bar collapsed; every other phone on its side says "Turn the phone upright". On a smaller screen it shows one sentence that says what to do instead.
 
 Over plain `http` from another device a browser offers no WebGPU, so the phone uses WebGL2. That is expected.
 

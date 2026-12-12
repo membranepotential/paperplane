@@ -14,6 +14,7 @@ use crate::golden;
 use crate::headless::Headless;
 use crate::plane::tests::broken_program;
 use crate::state::{App, Step};
+use crate::ui::room::{FOR_A_FINGER, FOR_A_MOUSE};
 use crate::ui::{text as shell_text, theme};
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
@@ -204,6 +205,14 @@ fn a_drag_turns_the_large_picture_and_a_fixed_view_sets_it() {
 /// The page of the dart in a window of `size` points.
 fn page_at(size: [f32; 2], touch: bool) -> Headless {
     let mut app = Headless::start(size[0], size[1]).touch(touch);
+    // In a low window the dart's card lies below the first row.
+    let middle = egui::pos2(size[0] / 2.0, size[1] / 2.0);
+    for _ in 0..8 {
+        if app.is_visible(&card(DART)) {
+            break;
+        }
+        app.scroll(middle, -120.0);
+    }
     if touch {
         app.tap(&card(DART)).expect("listed");
     } else {
@@ -213,43 +222,54 @@ fn page_at(size: [f32; 2], touch: bool) -> Headless {
     app
 }
 
-/// A phone held sideways, upright, a small phone both ways, and two
-/// desktop windows.
-const PAGE_SIZES: [([f32; 2], bool); 6] = [
-    ([844.0, 390.0], true),
-    ([390.0, 844.0], true),
-    ([320.0, 568.0], true),
-    ([568.0, 320.0], true),
-    ([1280.0, 800.0], false),
-    ([1000.0, 600.0], false),
-];
+/// Phones, windows, and each smallest size of D111 with its pointer.
+fn page_sizes() -> Vec<([f32; 2], bool)> {
+    let phones_and_windows =
+        [([844.0, 390.0], true), ([390.0, 844.0], true), ([1280.0, 800.0], false), ([1000.0, 600.0], false)];
+    let smallest = |sizes: &'static [egui::Vec2], touch| sizes.iter().map(move |size| ([size.x, size.y], touch));
+    phones_and_windows
+        .into_iter()
+        .chain(smallest(FOR_A_FINGER.sizes, true))
+        .chain(smallest(FOR_A_MOUSE.sizes, false))
+        .collect()
+}
 
 /// On a phone held sideways the turnable picture once filled the page's
 /// left part, and the fixed views lay below it where no finger got to.
 #[test]
 fn the_picture_and_its_fixed_views_show_without_scrolling_at_every_size() {
-    for (size, touch) in PAGE_SIZES {
-        let app = page_at(size, touch);
-        let page = app.core().layout().expect("a frame ran").content;
-        let view = app.control("gallery-view").unwrap_or_else(|| panic!("{size:?}: the picture shows")).rect;
-        assert!(page.contains_rect(view), "{size:?}: the picture {view:?} is on the page {page:?}");
-        assert!(view.height() >= 120.0 && view.width() >= 160.0, "{size:?}: a picture to look at: {view:?}");
-        assert!(view.height() <= 0.72 * page.height(), "{size:?}: paper to scroll by is left beside {view:?}");
-        assert!(app.is_visible("gallery-back"), "{size:?}: the way back shows");
-        let mut cells = Vec::new();
-        for look in Look::FIXED {
-            let name = format!("gallery-view-{}", look.test_name());
-            let cell = app.control(&name).unwrap_or_else(|| panic!("{size:?}: {name} shows without scrolling")).rect;
-            assert!(page.expand(0.5).contains_rect(cell), "{size:?}: {name} at {cell:?} is on the page");
-            assert!(!cell.intersects(view.shrink(0.5)), "{size:?}: {name} lies beside the picture");
-            assert!(cell.top() >= view.bottom() - 0.5, "{size:?}: {name} stands below the picture");
-            let least = if touch { 44.0 } else { 24.0 };
-            assert!(cell.height() >= least && cell.width() >= 44.0, "{size:?}: {name} is a target: {cell:?}");
-            cells.push(cell);
-        }
-        for pair in cells.windows(2) {
-            assert!(pair[0].right() <= pair[1].left() + 0.5, "{size:?}: the views stand side by side");
-        }
+    for (size, touch) in page_sizes() {
+        page_shows_whole(size, touch);
+    }
+}
+
+/// The picture of a plane's page and its fixed views show whole at `size`.
+fn page_shows_whole(size: [f32; 2], touch: bool) {
+    let app = page_at(size, touch);
+    let page = app.core().layout().expect("a frame ran").content;
+    let view = app.control("gallery-view").unwrap_or_else(|| panic!("{size:?}: the picture shows")).rect;
+    assert!(page.contains_rect(view), "{size:?}: the picture {view:?} is on the page {page:?}");
+    assert!(view.height() >= 120.0 && view.width() >= 160.0, "{size:?}: a picture to look at: {view:?}");
+    // A picture as wide as the page leaves paper below it to scroll the
+    // page by; beside a picture, the column of the page scrolls.
+    let as_wide = view.width() > 0.9 * page.width();
+    assert!(!as_wide || view.height() <= 0.72 * page.height(), "{size:?}: paper to scroll by is left: {view:?}");
+    assert!(app.is_visible("gallery-back"), "{size:?}: the way back shows");
+    let mut cells = Vec::new();
+    for look in Look::FIXED {
+        let name = format!("gallery-view-{}", look.test_name());
+        let cell = app.control(&name).unwrap_or_else(|| panic!("{size:?}: {name} shows without scrolling")).rect;
+        assert!(page.expand(0.5).contains_rect(cell), "{size:?}: {name} at {cell:?} is on the page");
+        assert!(!cell.intersects(view.shrink(0.5)), "{size:?}: {name} lies beside the picture");
+        assert!(cell.top() >= view.bottom() - 0.5, "{size:?}: {name} stands below the picture");
+        // A finger's target is 44 points each way (D18); a mouse's is a
+        // control's height, and as wide.
+        let least = if touch { 44.0 } else { 24.0 };
+        assert!(cell.height() >= least && cell.width() >= least, "{size:?}: {name} is a target: {cell:?}");
+        cells.push(cell);
+    }
+    for pair in cells.windows(2) {
+        assert!(pair[0].right() <= pair[1].left() + 0.5, "{size:?}: the views stand side by side");
     }
 }
 
@@ -257,7 +277,7 @@ fn the_picture_and_its_fixed_views_show_without_scrolling_at_every_size() {
 /// the page; a finger beside it scrolls the page and never turns it.
 #[test]
 fn a_finger_on_the_picture_turns_it_and_a_finger_beside_it_scrolls_the_page() {
-    for (size, touch) in PAGE_SIZES.into_iter().filter(|(_, touch)| *touch) {
+    for (size, touch) in page_sizes().into_iter().filter(|(_, touch)| *touch) {
         let mut app = page_at(size, touch);
         let view = app.control("gallery-view").expect("on the page").rect;
         let above = app.control("gallery-view-above").expect("on the page").rect;
@@ -268,13 +288,15 @@ fn a_finger_on_the_picture_turns_it_and_a_finger_beside_it_scrolls_the_page() {
         assert_eq!(app.control("gallery-view-above").expect("still there").rect, above, "{size:?}");
 
         // A finger that moves on a button does not press it: it scrolls
-        // the column the button is in.
+        // the column the button is in. On a low page the actions lie below
+        // the views, and a view's button is the one in sight.
         let turn = detail(&app).turn;
-        let fold = app.control("gallery-fold").expect("the actions show").rect;
+        let button = if app.is_visible("gallery-fold") { "gallery-fold" } else { "gallery-view-above" };
+        let fold = app.control(button).unwrap_or_else(|| panic!("{size:?}: {button} shows")).rect;
         app.touch_drag(fold.center(), fold.center() - egui::vec2(0.0, 60.0));
         app.advance(0.2);
         assert_eq!(detail(&app).turn, turn, "{size:?}: a finger beside the picture does not turn it");
-        let moved = app.control("gallery-fold").map(|control| control.rect);
+        let moved = app.control(button).map(|control| control.rect);
         assert_ne!(moved, Some(fold), "{size:?}: it scrolls the page");
     }
 }
@@ -283,10 +305,10 @@ fn a_finger_on_the_picture_turns_it_and_a_finger_beside_it_scrolls_the_page() {
 /// the page as well; in a narrow window it only scrolled.
 #[test]
 fn the_wheel_over_the_picture_zooms_it_and_scrolls_nothing() {
-    for size in [[1280.0, 800.0], [1000.0, 600.0], [760.0, 420.0], [600.0, 700.0]] {
+    for size in [[1280.0, 800.0], [1000.0, 600.0], [FOR_A_FINGER.lowest().x, FOR_A_FINGER.lowest().y], [600.0, 700.0]] {
         let mut app = page_at(size, false);
         let view = app.control("gallery-view").expect("on the page").rect;
-        let fold = app.control("gallery-fold").expect("the actions show").rect;
+        let fold = app.control("gallery-fold").unwrap_or_else(|| panic!("{size:?}: the actions show")).rect;
         app.scroll(view.center(), -120.0);
         assert_ne!(detail(&app).turn, ViewOffset::default(), "{size:?}: the wheel zooms the picture");
         assert_eq!(app.control("gallery-view").expect("still there").rect, view, "{size:?}: and scrolls nothing");
@@ -619,7 +641,7 @@ fn pictures_to_look_at() {
     let fold = app.control("gallery-fold").expect("on the page").rect;
     app.touch_drag(fold.center(), fold.center() - egui::vec2(0.0, 600.0));
     save(&mut app, "plane-phone-scrolled");
-    for (size, touch) in PAGE_SIZES {
+    for (size, touch) in page_sizes() {
         let mut app = page_at(size, touch);
         app.set_scale(if touch { 2.0 } else { 1.0 });
         save(&mut app, &format!("plane-page-{}x{}", size[0], size[1]));

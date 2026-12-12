@@ -24,6 +24,7 @@ use crate::fold_stage::{ListRow, Slider};
 use crate::state::{FoldView, Stage};
 use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{Told, ToldPhase};
+use crate::ui::room::TooSmall;
 
 /// Seconds the fold program must stay unchanged, with no button, finger or
 /// key down, before its state is kept: a fold made and corrected at once
@@ -73,6 +74,7 @@ struct Seen {
     told: Option<Told>,
     mode: ThrowModeName,
     lightened: bool,
+    too_small: Option<TooSmall>,
 }
 
 impl Seen {
@@ -91,6 +93,7 @@ impl Seen {
             told,
             mode: app.throw.mode.into(),
             lightened: core.lightened(),
+            too_small: core.too_small(),
         }
     }
 }
@@ -247,6 +250,12 @@ impl Observer {
         }
         if now.lightened && !before.lightened {
             journal.emit(Event::Lightened);
+        }
+        if now.too_small != before.too_small {
+            journal.emit(match now.too_small {
+                Some(why) => Event::TooSmall { why },
+                None => Event::LargeEnough,
+            });
         }
         self.throws(journal, core, before.told.as_ref(), now.told.as_ref());
     }

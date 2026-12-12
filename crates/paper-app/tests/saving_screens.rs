@@ -39,7 +39,7 @@ fn desktop(app: App) -> Headless {
 }
 
 fn phone(app: App) -> Headless {
-    with_shelf(app, 320.0, 568.0)
+    with_shelf(app, 390.0, 844.0)
 }
 
 fn dart() -> App {

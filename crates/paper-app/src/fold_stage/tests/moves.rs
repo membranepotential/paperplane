@@ -13,6 +13,7 @@ use crate::fold_stage::propose::Move;
 use crate::fold_stage::{Action, text};
 use crate::plane::Origin;
 use crate::ui::pen::Pen;
+use crate::ui::room::FOR_A_FINGER;
 use crate::ui::theme;
 
 fn through(from: (f64, f64), to: (f64, f64)) -> LineSpec {
@@ -177,7 +178,9 @@ fn a_reverse_fold_the_wrong_way_is_refused_at_its_place() {
     for device in [Device::Mouse, Device::Finger] {
         let player = match device {
             Device::Mouse => Player::desktop(Origin::BlankSheet),
-            Device::Finger => Player::phone_of(Origin::BlankSheet, 320.0, 568.0),
+            Device::Finger => {
+                Player::phone_of(Origin::BlankSheet, FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y)
+            }
         };
         let mut player = zip_dart_after(player, 3);
         player.draw_the_line_of(&zip_dart().steps[3]).expect("the line draws");
@@ -284,7 +287,7 @@ fn the_list_of_moves_fits_a_phone_on_its_side() {
         Action as Played, Device as Hand, Drag, Gesture as Touch, Middle, Place, Setup, Window, control, replay,
     };
     let setup =
-        Setup { window: Window { size: [568.0, 320.0], scale: 2.0, touch: true }, plane: Some(Origin::BlankSheet) };
+        Setup { window: Window { size: [844.0, 390.0], scale: 2.0, touch: true }, plane: Some(Origin::BlankSheet) };
     let actions = [
         Played::Resize([600.0, 800.0]),
         Played::Point(control("fold-mirror", [0.5, 0.5]), Touch::Click(Hand::Finger)),
@@ -302,7 +305,7 @@ fn the_list_of_moves_fits_a_phone_on_its_side() {
             }),
         ),
         Played::Point(control("fold-move", [0.5, 0.5]), Touch::Click(Hand::Finger)),
-        Played::Resize([568.0, 320.0]),
+        Played::Resize([844.0, 390.0]),
         Played::Point(
             Place::Window([91.0, 70.2]),
             Touch::Drag(Drag {

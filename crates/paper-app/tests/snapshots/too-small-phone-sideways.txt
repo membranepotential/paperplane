@@ -1,0 +1,2 @@
+window 1748x804 pixels
+text "Turn the phone upright: Paperplane needs more room." at 437.1 174.5 size 13 Proportional colour #1f2a2eff

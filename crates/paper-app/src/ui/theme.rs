@@ -89,7 +89,11 @@ pub const NARROW_BELOW: f32 = 720.0;
 /// take 144 of them. A side panel would show four rows of its content and
 /// two panels would leave the view a third of the width. The smallest
 /// tablets and laptop windows are 600 points high and keep their panels.
-pub const SHORT_BELOW: f32 = 480.0;
+/// Raised from 480 (D111): a window 720 to 940 points wide and lower than
+/// 530 had a view between its panels too small for the fold screen's rows
+/// and the card with the measures of a line under them; with the sheet
+/// beside the view the rows stand in one line.
+pub const SHORT_BELOW: f32 = 540.0;
 /// Width of a side panel where the window has room for it.
 pub const SIDE_PANEL_WIDTH: f32 = 272.0;
 pub const SIDE_PANEL_MIN_WIDTH: f32 = 208.0;

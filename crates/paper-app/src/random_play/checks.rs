@@ -16,6 +16,7 @@ use crate::throw_stage::ToldPhase;
 use crate::throw_stage::text as throw_text;
 use crate::ui::dump::ShownText;
 use crate::ui::layout::{Layout, Panels};
+use crate::ui::text;
 use crate::ui::theme::Metrics;
 
 /// The invariants of the program that the random player checks.
@@ -59,6 +60,9 @@ pub enum Check {
     /// The sentence about saving in the notice strip is plain words: no
     /// debug print, no type name, no message of the system.
     SavingNoticeRaw,
+    /// On a screen too small for Paperplane the message shows alone, in
+    /// its words: no control, no 3D, no other text (D111).
+    MessageNotAlone,
 }
 
 /// A check that failed, and what it saw.
@@ -135,7 +139,24 @@ pub fn after_frame(app: &Headless, watch: &mut Watch, took: Duration) -> Vec<Fin
     watch.flew = app.core().app().plane.flight_ready().is_ok();
     found.extend(throw_watch(app, watch));
     found.extend(saving_notice_raw(app));
+    found.extend(message_not_alone(app));
     found
+}
+
+/// What shows beside the message on a screen too small, if it shows.
+fn message_not_alone(app: &Headless) -> Vec<Finding> {
+    let Some(why) = app.core().too_small() else { return Vec::new() };
+    let found = |detail: String| Finding::new(Check::MessageNotAlone, detail);
+    let mut findings: Vec<Finding> =
+        app.core().controls().iter().map(|(id, _)| found(format!("{id:?} shows beside the message"))).collect();
+    if app.scene().is_some_and(|scene| scene.paper.is_some() || !scene.lines.is_empty()) {
+        findings.push(found("the 3D shows behind the message".to_owned()));
+    }
+    let words: Vec<&str> = app.texts().iter().flat_map(|shown| shown.text.split_whitespace()).collect();
+    if words != text::too_small(why).split_whitespace().collect::<Vec<_>>() {
+        findings.push(found(format!("the message reads {words:?}")));
+    }
+    findings
 }
 
 /// What only a debug print or a message of the system shows.
@@ -158,6 +179,10 @@ pub fn at_rest(app: &Headless) -> Option<Finding> {
 /// may cut short with an ellipsis on a small screen. The finding quotes
 /// the hint line.
 fn failure_unsaid(app: &Headless) -> Option<String> {
+    // Behind the message of a screen too small nothing is said.
+    if app.core().too_small().is_some() {
+        return None;
+    }
     let state = app.core().app();
     let failure = state.plane.fold_failure()?;
     if !matches!(state.stage(), Stage::Fold(_)) {
@@ -616,11 +641,37 @@ mod tests {
         assert_eq!(on_card, on_panel);
     }
 
+    /// The windows of the random player below the smallest size (D111)
+    /// show the message alone, and nothing says there that a step does
+    /// not fold.
+    #[test]
+    fn a_window_too_small_shows_the_message_alone() {
+        let small: Vec<_> = super::super::actions::WINDOWS
+            .into_iter()
+            .filter(|window| {
+                let smallest = crate::ui::room::Smallest::of(Metrics::new(window.touch));
+                crate::ui::room::TooSmall::of(window.size.into(), smallest, window.touch).is_some()
+            })
+            .collect();
+        assert!(!small.is_empty(), "the random player plays below the smallest size");
+        for window in small {
+            let mut plane = Plane::new(crate::plane::Origin::Preset(paper_fold::Preset::ClassicDart));
+            plane.set_program(crate::plane::tests::broken_program());
+            let core = crate::core::Core::new(crate::state::App::with_plane(plane));
+            let mut app = Headless::with_core(core, window.size[0], window.size[1]).touch(window.touch);
+            app.core_mut().record_texts();
+            app.advance(1.0);
+            assert!(app.core().too_small().is_some(), "{window:?}");
+            assert_eq!(message_not_alone(&app), Vec::new(), "{window:?}");
+            assert_eq!(at_rest(&app), None, "{window:?}");
+        }
+    }
+
     /// A plane with a step that does not fold, on a desktop and a phone:
     /// the hint line says so, and the check finds the words.
     #[test]
     fn a_step_that_does_not_fold_is_said() {
-        for (width, height) in [(1280.0, 800.0), (320.0, 480.0)] {
+        for (width, height) in [(1280.0, 800.0), (390.0, 844.0)] {
             let mut plane = Plane::new(crate::plane::Origin::Preset(paper_fold::Preset::ClassicDart));
             plane.set_program(crate::plane::tests::broken_program());
             let core = crate::core::Core::new(crate::state::App::with_plane(plane));

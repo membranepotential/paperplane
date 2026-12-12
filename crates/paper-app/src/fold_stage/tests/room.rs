@@ -1,0 +1,365 @@
+//! The smallest sizes of D111 rest on the Fold and Shape steps: at each
+//! every control of theirs shows, and a size 4 points smaller leaves one
+//! out, with the limit off. Behind the message their state waits as it
+//! was, and a press that went on there ends when the screens come back.
+
+use paper_fold::Preset;
+
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use egui::Vec2;
+
+use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre};
+use super::{Device, Player};
+use crate::core::Core;
+use crate::core::too_small_tests::comes_back_as_it_was;
+use crate::fold_stage::gesture::Gesture;
+use crate::fold_stage::{Action, FoldTool, Kind};
+use crate::headless::Headless;
+use crate::plane::Origin;
+use crate::state::App;
+use crate::ui::layout::Panels;
+use crate::ui::room::{FOR_A_FINGER, FOR_A_MOUSE, Smallest};
+use crate::ui::theme;
+
+const TOP_ROW_MENUS: [&str; 4] = ["tool-menu", "kind-menu", "fold-move", "fold-mirror"];
+const TOP_ROW_TOOLS: [&str; 9] = [
+    "tool-point-to-point",
+    "tool-edge-to-edge",
+    "tool-two-points",
+    "tool-free",
+    "direction-valley",
+    "direction-mountain",
+    "direction-crease",
+    "fold-move",
+    "fold-mirror",
+];
+const LINE_ROW: [&str; 5] = ["fold-commit", "fold-cancel", "fold-flip", "fold-flaps", "fold-nearest"];
+const BEND_ROW: [&str; 4] = ["bend-commit", "fold-cancel", "fold-flip", "fold-flaps"];
+
+/// Adds to `missing` each control of `names` that does not show, or shows
+/// cut by the edge of the window.
+fn lacking(player: &Player, state: &str, names: &[&str], missing: &mut Vec<String>) {
+    let pixels = player.app.pixel_size().map(|pixels| pixels as f32);
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::from(pixels) / player.app.pixels_per_point());
+    for name in names {
+        match player.app.control(name) {
+            None => missing.push(format!("{state}: {name}")),
+            Some(control) if !window.expand(0.5).contains_rect(control.rect) => {
+                missing.push(format!("{state}: {name} is cut"));
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+/// The top row as it shows: with the lists of tools and kinds where the
+/// buttons do not fit in one line.
+fn top_row(player: &Player) -> &'static [&'static str] {
+    if player.app.control("tool-menu").is_some() || player.app.control("tool-free").is_none() {
+        &TOP_ROW_MENUS
+    } else {
+        &TOP_ROW_TOOLS
+    }
+}
+
+/// Adds to `missing` the controls of the rows and of `names` that do not
+/// show in `state`, with the sheet closed and, where it is pulled up over
+/// the view, open: then its body must also keep a control's height.
+fn both_ways(player: &mut Player, state: &str, names: &[&str], missing: &mut Vec<String>) {
+    let row = top_row(player);
+    lacking(player, state, row, missing);
+    lacking(player, state, names, missing);
+    let upright = player.app.control("tab-steps").is_some_and(|tab| tab.rect.top() > player.view().top() + 50.0);
+    if upright {
+        player.push("tab-steps");
+        player.app.advance(0.5);
+        let open = format!("{state}, sheet open");
+        lacking(player, &open, row, missing);
+        lacking(player, &open, names, missing);
+        let layout = player.app.core().layout().expect("the screens show");
+        let body = match layout.panels {
+            Panels::Sheet(sheet) => sheet.body.map_or(0.0, |body| body.height()),
+            _ => 0.0,
+        };
+        if body < layout.metrics.control_height {
+            missing.push(format!("{open}: sheet-body is {body:.0} high"));
+        }
+        player.app.core_mut().set_sheet_open(false);
+        player.app.advance(0.5);
+    }
+}
+
+/// A player at a screen of `size` points with `device`, on a core that
+/// shows its screens below the smallest size too: a phone's finger at
+/// twice the pixels, or a mouse.
+fn surveying(origin: Origin, size: Vec2, device: Device) -> Player {
+    let core = Core::new(App::new(origin)).without_the_limit();
+    let app = Headless::with_core(core, size.x, size.y);
+    let app = match device {
+        Device::Finger => app.scale(2.0).touch(true),
+        Device::Mouse => app,
+    };
+    Player::with(app, device)
+}
+
+/// The controls of the Fold and Shape steps that a screen of `size` points
+/// leaves out or cuts with `device`, in the states that need the most room:
+/// a line that waits, the card of a line with two points at a measure, a
+/// bend line. A step of the survey that finds no control to press says so.
+fn left_out(size: Vec2, device: Device) -> Vec<String> {
+    let survey = move || {
+        let mut missing = Vec::new();
+        let mut player = surveying(Origin::BlankSheet, size, device);
+        both_ways(&mut player, "a blank sheet", &[], &mut missing);
+        crease_the_centre(&mut player);
+        aim_the_corner_fold(&mut player);
+        both_ways(&mut player, "a line that waits", &LINE_ROW, &mut missing);
+        player.push("fold-cancel");
+
+        player.tool(FoldTool::TwoPoints);
+        player.kind(Kind::Crease);
+        player.click_at(player.at(0.0, 0.05));
+        player.click_at(player.at(W, 0.05));
+        player.app.advance(0.0);
+        let measured = ["measure-0-number", "measure-1-number"];
+        both_ways(&mut player, "a line through two measured points", &measured, &mut missing);
+        player.push("fold-cancel");
+        player.click_at(player.at(0.0, 0.05));
+        player.click_at(player.at(HALF, H));
+        player.app.advance(0.0);
+        both_ways(&mut player, "a line through one measured point", &measured[..1], &mut missing);
+
+        let mut player = surveying(Origin::Preset(Preset::ClassicDart), size, device);
+        player.push("step-shape");
+        player.app.advance(0.5);
+        lacking(&player, "the Shape step", &["bend-add", "fold-mirror"], &mut missing);
+        player.push("bend-add");
+        player.app.advance(0.5);
+        player.click_at(player.at(0.08, 0.0));
+        player.click_at(player.at(0.0, 0.03));
+        lacking(&player, "a bend line", &BEND_ROW, &mut missing);
+        missing
+    };
+    std::panic::catch_unwind(survey).unwrap_or_else(|panic| {
+        let said = panic.downcast_ref::<String>().cloned();
+        let said = said.or_else(|| panic.downcast_ref::<&str>().map(|said| (*said).to_owned()));
+        vec![format!("the survey stopped: {}", said.unwrap_or_default())]
+    })
+}
+
+/// [`left_out`] for each of `screens`, several at a time.
+fn left_out_of_each(screens: &[(Vec2, Device)]) -> Vec<Vec<String>> {
+    let found = Mutex::new(vec![Vec::new(); screens.len()]);
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |threads| threads.get().min(8));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&(size, device)) = screens.get(at) else { break };
+                    let missing = left_out(size, device);
+                    found.lock().expect("no survey panics while it holds the list")[at] = missing;
+                }
+            });
+        }
+    });
+    found.into_inner().expect("no survey panics while it holds the list")
+}
+
+/// Each smallest size with the device of its controls.
+fn smallest_sizes() -> Vec<(Vec2, Device)> {
+    let with = |smallest: Smallest, device| smallest.sizes.iter().map(move |&size| (size, device));
+    with(FOR_A_FINGER, Device::Finger).chain(with(FOR_A_MOUSE, Device::Mouse)).collect()
+}
+
+/// The screens larger than `size` where the layout places the panels
+/// another way, so that holding `size` does not say they show everything:
+/// wider than high, with the sheet beside the view, and from 720 points
+/// wide with the side panels.
+fn other_forms(size: Vec2) -> Vec<Vec2> {
+    let beside = (size.x <= size.y).then(|| Vec2::new(size.y + 4.0, size.y));
+    let panels =
+        (size.x < theme::NARROW_BELOW && size.y >= theme::SHORT_BELOW).then(|| Vec2::new(theme::NARROW_BELOW, size.y));
+    beside.into_iter().chain(panels).collect()
+}
+
+/// At each smallest size, and where a larger screen places the panels
+/// another way, the Fold and Shape steps show every control whole; so do
+/// phones of today, upright and on their side.
+#[test]
+fn every_control_shows_at_each_smallest_size() {
+    let phones = [(390.0, 844.0), (402.0, 874.0), (844.0, 390.0), (874.0, 402.0)];
+    let screens: Vec<(Vec2, Device)> = smallest_sizes()
+        .into_iter()
+        .flat_map(|(size, device)| std::iter::once(size).chain(other_forms(size)).map(move |size| (size, device)))
+        .chain(phones.map(|(width, height)| (Vec2::new(width, height), Device::Finger)))
+        .collect();
+    let found = left_out_of_each(&screens);
+    for ((size, device), missing) in screens.iter().zip(found) {
+        assert_eq!(missing, Vec::<String>::new(), "{size:?} with a {device:?}");
+    }
+}
+
+/// The smallest sizes are no larger than they must be: with the limit
+/// off, a screen 4 points lower than each, or 4 points narrower, leaves a
+/// control out or cuts it. The narrowest size is 320 points wide by
+/// choice, not by the fold screen; only its height is measured.
+#[test]
+fn a_size_4_points_smaller_leaves_a_control_out() {
+    let screens: Vec<(Vec2, Device)> = smallest_sizes()
+        .into_iter()
+        .flat_map(|(size, device)| {
+            let narrower = (size.x > 320.0).then(|| size - Vec2::X * 4.0);
+            std::iter::once(size - Vec2::Y * 4.0).chain(narrower).map(move |size| (size, device))
+        })
+        .collect();
+    let found = left_out_of_each(&screens);
+    for ((size, device), missing) in screens.iter().zip(found) {
+        assert!(!missing.is_empty(), "{size:?} with a {device:?} shows every control");
+        assert!(!missing[0].starts_with("the survey stopped"), "{size:?} with a {device:?}: {}", missing[0]);
+    }
+}
+
+/// The survey the smallest sizes come from: which screens of a grid show
+/// every control of the Fold and Shape steps, with a finger and with a
+/// mouse, with the limit off. `#` shows every control. Its staircase,
+/// refined to 4 points, gives `ui::room`'s sizes (D111).
+#[test]
+#[ignore = "about 450 screens, minutes; run it with --ignored --nocapture when the screens change"]
+fn survey() {
+    let sides: Vec<f32> = (8..=22).map(|step| step as f32 * 40.0).collect();
+    for device in [Device::Finger, Device::Mouse] {
+        let screens: Vec<(Vec2, Device)> = sides
+            .iter()
+            .flat_map(|&height| sides.iter().map(move |&width| (Vec2::new(width, height), device)))
+            .collect();
+        let found = left_out_of_each(&screens);
+        println!("{device:?}\n{:>5}{}", "", sides.iter().map(|width| format!("{width:>5}")).collect::<String>());
+        for (row, height) in found.chunks(sides.len()).zip(&sides) {
+            let marks: String = row.iter().map(|missing| if missing.is_empty() { "    #" } else { "    ." }).collect();
+            println!("{height:>5}{marks}");
+        }
+    }
+}
+
+#[test]
+fn a_line_that_waits_comes_back_as_it_was() {
+    let aimed = || {
+        let mut player = Player::phone(Origin::BlankSheet);
+        player.app.core_mut().record_texts();
+        crease_the_centre(&mut player);
+        aim_the_corner_fold(&mut player);
+        player
+    };
+    let mut player = aimed();
+    assert!(player.app.is_visible("fold-commit"), "the line waits");
+    comes_back_as_it_was(&mut player.app, [390.0, 844.0], [320.0, 568.0]);
+}
+
+#[test]
+fn a_bend_line_in_the_shape_step_comes_back_as_it_was() {
+    let bending = || {
+        let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
+        player.app.core_mut().record_texts();
+        player.push("step-shape");
+        player.app.advance(0.5);
+        player.push("bend-add");
+        player.app.advance(0.5);
+        player.click_at(player.at(0.08, 0.0));
+        player.click_at(player.at(0.0, 0.03));
+        player
+    };
+    let mut player = bending();
+    assert!(player.app.is_visible("bend-commit"), "the bend line waits");
+    comes_back_as_it_was(&mut player.app, [1280.0, 800.0], [700.0, 360.0]);
+}
+
+/// The view turns with a drag beside the paper, as no gesture holds the
+/// pointer.
+fn the_view_turns(player: &mut Player) -> bool {
+    let before = player.app.camera();
+    let empty = player.view().left_top() + egui::vec2(20.0, 20.0);
+    player.drag(empty, empty + egui::vec2(60.0, 0.0));
+    player.app.camera() != before
+}
+
+/// After the message the screens hold nothing of a press that went on
+/// behind it: no drag, no line that waits, and the view turns again.
+fn nothing_held(player: &mut Player, what: &str) {
+    assert_eq!(*player.action(), Action::default(), "{what}");
+    assert!(!player.can_press("fold-commit"), "{what}: no line waits");
+    assert!(the_view_turns(player), "{what}: the view turns again");
+    assert_eq!(*player.action(), Action::default(), "{what}: and the turn chooses nothing");
+}
+
+/// A drag whose button comes up behind the message ends as a lost pointer
+/// ends it: it chooses no line (D111).
+#[test]
+fn a_drag_let_go_behind_the_message_chooses_no_line() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    crease_the_centre(&mut player);
+    player.tool(FoldTool::EdgeToEdge);
+    let (from, to) = (player.between((HALF, H), (0.0, H)), player.between((HALF, 0.0), (HALF, 0.1)));
+    player.down(from);
+    player.to(from + (to - from) / 2.0);
+    player.to(to);
+    assert!(matches!(player.action(), Action::Line(Gesture::Dragging { .. })), "{:?}", player.action());
+    player.app.resize(700.0, 360.0);
+    player.up(to);
+    player.app.resize(1280.0, 800.0);
+    nothing_held(&mut player, "let go behind the message");
+}
+
+/// A press that begins behind the message reaches no screen, whether it
+/// ends there or after the window grew back.
+#[test]
+fn a_press_behind_the_message_reaches_no_screen() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.tool(FoldTool::PointToPoint);
+    let (corner, middle) = (player.at(0.0, H), player.at(HALF, H));
+    let program = player.program().clone();
+    for ends_behind in [true, false] {
+        player.app.resize(700.0, 360.0);
+        player.down(corner);
+        player.to(middle);
+        if ends_behind {
+            player.up(middle);
+        }
+        player.app.resize(1280.0, 800.0);
+        player.to(corner);
+        player.to(middle);
+        player.up(middle);
+        assert_eq!(*player.program(), program, "nothing folds");
+        nothing_held(&mut player, &format!("a press that ends behind the message: {ends_behind}"));
+    }
+}
+
+/// A phone turned on its side while a finger drags a point, and back: the
+/// system takes the touch away behind the message, or the finger is still
+/// down when the screens come back and lifts there.
+#[test]
+fn a_phone_turned_with_a_finger_down_folds_nothing() {
+    for taken_away in [true, false] {
+        let mut player = Player::phone(Origin::BlankSheet);
+        player.tool(FoldTool::PointToPoint);
+        let (corner, middle) = (player.at(0.0, H), player.at(HALF, H));
+        player.down(corner);
+        player.to(corner + (middle - corner) / 2.0);
+        assert!(matches!(player.action(), Action::Line(Gesture::Dragging { .. })), "{:?}", player.action());
+        // An iPhone 17 on its side, inside its notch and home bar.
+        player.app.resize(756.0, 381.0);
+        assert!(player.app.core().too_small().is_some());
+        if taken_away {
+            player.app.finger_cancelled(0, middle);
+        }
+        player.app.resize(390.0, 844.0);
+        if !taken_away {
+            player.to(middle);
+            player.up(middle);
+        }
+        nothing_held(&mut player, &format!("the touch taken away: {taken_away}"));
+    }
+}

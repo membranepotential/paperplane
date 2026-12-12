@@ -17,7 +17,6 @@ use super::Player;
 use crate::headless::Headless;
 use crate::plane::Origin;
 use crate::throw_stage::phase::Phase;
-use crate::throw_stage::settings::ThrowMode;
 
 /// The folder the pictures go to.
 const FOLDER: &str = "PAPERPLANE_THROW_PICTURES";
@@ -176,14 +175,6 @@ fn of_the_exact_values_and_the_balance() {
         phone.app.advance(0.5);
         save(&mut phone, &format!("{name}-0-exact"));
     }
-    let mut small = Player::at(Headless::new(320.0, 568.0).scale(2.0).touch(true));
-    small.state().mode = ThrowMode::Exact;
-    small.app.advance(0.2);
-    save(&mut small, "small-phone-0-exact");
-    small.app.click("throw").expect("the tool row has the button");
-    small.land();
-    small.app.advance(2.5);
-    save(&mut small, "small-phone-7-landed");
 }
 
 /// A plane of the gallery thrown with exact values: pictures of it in the

@@ -26,6 +26,7 @@ use paper_app::screen::MarkKind;
 use paper_app::state::KeepWork;
 use paper_app::storage::text::Place;
 use paper_app::storage::{MemoryFiles, MemoryStore};
+use paper_app::ui::room::TooSmall;
 
 const FRAME_TIME: f64 = 1.0 / 60.0;
 const SIZE: [u32; 2] = [1280, 800];
@@ -78,6 +79,8 @@ struct Player {
     time: f64,
     frames: usize,
     watch: Watch,
+    /// The window's size in pixels.
+    size: [u32; 2],
 }
 
 impl Player {
@@ -97,7 +100,7 @@ impl Player {
             42,
             KeepWork::Never,
         );
-        let mut player = Player { core, recorder, log, events: Vec::new(), time: 0.0, frames: 0, watch };
+        let mut player = Player { core, recorder, log, events: Vec::new(), time: 0.0, frames: 0, watch, size: SIZE };
         player.frames(2);
         player
     }
@@ -112,7 +115,7 @@ impl Player {
                 focused: true,
                 ..Default::default()
             };
-            let input = FrameInput { raw, size: SIZE, scale: 1.0, dt: FRAME_TIME, touch: false };
+            let input = FrameInput { raw, size: self.size, scale: 1.0, dt: FRAME_TIME, touch: false };
             let mut output = self.recorder.frame(&mut self.core, input);
             output.ui.textures_delta.clear();
             match &mut self.watch {
@@ -208,7 +211,15 @@ fn play(watch: Watch) -> Player {
         player.click("throw-exact");
     }
     player.click("throw");
-    player.advance(12.0);
+    player.advance(1.0);
+    // The window too small for a while, in flight (D111): the message
+    // shows, a press there does nothing, the flight waits.
+    player.size = [700, 360];
+    player.advance(0.5);
+    player.button(egui::pos2(350.0, 180.0), true);
+    player.button(egui::pos2(350.0, 180.0), false);
+    player.size = SIZE;
+    player.advance(11.0);
     // D90: the card's "Throw again" puts the plane back into the hand, and
     // "Repeat the throw" throws it again with the scatter of a series.
     player.click("throw-again");
@@ -265,6 +276,9 @@ fn a_recorded_session_replays_to_the_same_state_after_every_frame() {
     assert!(kinds.iter().any(|event| matches!(event, Logged::Landed { .. })), "{kinds:#?}");
     assert!(kinds.iter().any(|event| matches!(event, Logged::Pressed { control, .. } if control == "menu-save")));
     assert!(kinds.iter().any(|event| matches!(event, Logged::ProgramKept { .. })));
+    let message: Vec<&&Logged> =
+        kinds.iter().filter(|event| matches!(event, Logged::TooSmall { .. } | Logged::LargeEnough)).collect();
+    assert_eq!(message, [&&Logged::TooSmall { why: TooSmall::Window }, &&Logged::LargeEnough], "one line each");
     if std::env::var_os("PAPERPLANE_SHOW_JOURNAL").is_some() {
         println!("{}", player.log.event_lines().join("\n"));
         println!("{}", summary(&entries));

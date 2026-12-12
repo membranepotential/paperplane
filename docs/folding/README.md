@@ -424,7 +424,7 @@ Tests: `fold_stage/orient.rs`, `settle.rs`, `pick.rs`, `number.rs`, `tests/revie
 
 Why the problem comes first: it is the one thing the player must act on before anything else counts, and the hint of a gesture repeats what the player has just done.
 
-Test: `fold_stage/tests/broken.rs` goes through every state on a desktop and on a phone of 320 by 480 points.
+Test: `fold_stage/tests/broken.rs` goes through every state on a desktop and on the narrowest phone of [D111](../interface/README.md#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing) (320 by 684 points).
 
 ## D71: A fold line keeps a hundredth of a millimetre from guide lines
 

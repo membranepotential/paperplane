@@ -11,6 +11,7 @@ use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError, WhyNoSpine};
 use crate::graphics::Graphics;
 use crate::plane::{Changes, Origin, Source, Start};
 use crate::state::Step;
+use crate::ui::room::TooSmall;
 use crate::ui::widgets::Unit;
 
 pub const APP_NAME: &str = "Paperplane";
@@ -22,6 +23,16 @@ pub const DISMISS: &str = "Dismiss";
 /// Shown while the Throw step opens: the program works out how the plane flies.
 pub const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
 pub const CREDITS: &str = "Credits";
+
+/// What shows in place of the screens on a screen too small for them
+/// (D111), and what the player can do about it.
+pub fn too_small(why: TooSmall) -> &'static str {
+    match why {
+        TooSmall::Window => "Make the window larger: Paperplane needs more room.",
+        TooSmall::OnItsSide => "Turn the phone upright: Paperplane needs more room.",
+        TooSmall::Screen => "Paperplane needs a larger screen or window.",
+    }
+}
 /// A plane's main action on its page (D86).
 pub const OPEN_PLANE: &str = "Open this plane";
 

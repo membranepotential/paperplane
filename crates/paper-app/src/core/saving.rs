@@ -162,16 +162,12 @@ impl Core {
     /// After a frame: writes the plane in work if it is due (D52). Returns
     /// in how many seconds the next frame is due for it, if at all.
     pub(super) fn after_frame(&mut self, passed: f64) -> Option<f64> {
-        let fading = self.shell.told.as_ref().and_then(|told| told.fades_in);
         let kept = self.app.keep(passed);
         if let Some(error) = kept.failure {
             self.failed(Tried::KeepWork, &error);
             return Some(0.0);
         }
-        match (kept.wake_after, fading) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        kept.wake_after
     }
 
     /// Ctrl+S, outside the gallery: "Save" where the menu offers it, and

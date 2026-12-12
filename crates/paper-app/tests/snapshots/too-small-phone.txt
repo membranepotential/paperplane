@@ -1,0 +1,2 @@
+window 640x1136 pixels
+text "Paperplane needs a larger screen or window." at 160.0 276.0 size 13 Proportional colour #1f2a2eff

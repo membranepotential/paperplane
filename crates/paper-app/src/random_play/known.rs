@@ -11,6 +11,12 @@ use super::actions::{Action, Device, Drag, Gesture, Held, Middle, Place, Window,
 use super::checks::{Check, Finding};
 use super::{Player, STEP_TIME, Setup, Tolerate, replay, step};
 use crate::plane::Origin;
+use crate::ui::room::FOR_A_FINGER;
+
+/// The smallest screen with the sheet pulled up (D111). The findings below
+/// that were made on a window of 320 by 480 points, which now shows the
+/// message of D111, run on it.
+const SMALLEST_UPRIGHT: [f32; 2] = [FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y];
 
 /// A defect found by the random player and not fixed yet: a finding of
 /// `check` whose detail contains one of `places`. The standing run lets it
@@ -61,7 +67,7 @@ fn drag(device: Device, by: [f32; 2], frames: u8) -> Gesture {
 /// and on a phone with the sheet closed no text says the plane is broken.
 #[test]
 fn known_a_fold_in_progress_hides_that_a_step_does_not_fold() {
-    let setup = Setup { window: Window { size: [320.0, 480.0], scale: 2.0, touch: true }, plane: None };
+    let setup = Setup { window: Window { size: SMALLEST_UPRIGHT, scale: 2.0, touch: true }, plane: None };
     shows_no_defect(
         setup,
         &[
@@ -152,7 +158,7 @@ fn known_a_fold_in_progress_hides_that_a_step_does_not_fold() {
                     cancelled: false,
                 }),
             ),
-            Action::Resize([320.0, 480.0]),
+            Action::Resize(SMALLEST_UPRIGHT),
             Action::Rest,
         ],
     );
@@ -264,7 +270,7 @@ fn known_a_throw_card_reaches_over_the_top_bar_in_a_low_view() {
     shows_no_defect(
         setup,
         &[
-            Action::Resize([320.0, 480.0]),
+            Action::Resize(SMALLEST_UPRIGHT),
             Action::Point(control("step-throw", [0.5, 0.5]), Gesture::Click(Device::Finger)),
             Action::Pause(12.1),
             Action::Point(control("view", [0.5, 0.5]), Gesture::Click(Device::Finger)),
@@ -289,7 +295,7 @@ fn known_the_measure_card_is_cut_in_a_low_view() {
             Action::Key { key: Key::Tab, held: Held::Nothing, repeats: 0 },
             Action::Point(Place::Window([448.1, 756.9]), Gesture::Click(Device::Finger)),
             Action::Point(control("fold-step-6", [0.5, 0.5]), Gesture::Click(Device::Finger)),
-            Action::Resize([320.0, 480.0]),
+            Action::Resize(SMALLEST_UPRIGHT),
             Action::Point(Place::Window([233.0, 332.9]), Gesture::Click(Device::Mouse)),
             Action::Point(control("tab-steps", [0.5, 0.5]), Gesture::Click(Device::Finger)),
             Action::Point(

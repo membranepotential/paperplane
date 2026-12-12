@@ -531,7 +531,7 @@ fn tool_row(
     let throw = (narrow && state.mode == ThrowMode::Exact).then(|| tools_width(ui, &[text::THROW]));
     let first = tools_width(ui, &[words.series, words.skip, words.stop_series]);
     let repeat = tools_width(ui, &[words.repeat]);
-    let hides = compact(view);
+    let hides = short_card(view);
     let gap = ui.spacing().item_spacing.x;
     let places = throw.into_iter().chain([first, repeat]).chain(view_tool_widths(ui, hides, &words));
     let needed = places.map(|width| width + gap).sum::<f32>() - gap;
@@ -694,6 +694,17 @@ fn card_anchor(view: Rect) -> Align2 {
     if view.width() < NARROW_BELOW { Align2::CENTER_BOTTOM } else { Align2::RIGHT_BOTTOM }
 }
 
+/// Whether a card of a result over `view` is the short one, which can be
+/// taken away: the view is
+/// lower than [`COMPACT_BELOW`], or too narrow for a card of its full width
+/// with its margins, as between the side panels of a window of 720 points.
+/// There the full card's lines would wrap and the card would grow over
+/// most of the hall.
+fn short_card(view: Rect) -> bool {
+    let full_width = theme::CARD_WIDTH + 2.0 * (theme::SPACE_4 + theme::SPACE_3);
+    view.height() < COMPACT_BELOW || view.width() < full_width
+}
+
 /// A card over the view, and where it stands.
 fn card<R>(ui: &mut Ui, name: &'static str, view: Rect, contents: impl FnOnce(&mut Ui) -> R) -> (R, Option<Rect>) {
     let (inner, rect) = widgets::overlay(ui, name, view, card_anchor(view), |ui| {
@@ -703,11 +714,6 @@ fn card<R>(ui: &mut Ui, name: &'static str, view: Rect, contents: impl FnOnce(&m
         (inner, rect)
     });
     (inner, Some(rect))
-}
-
-/// Whether a card over `view` is the short one, which can be taken away.
-fn compact(view: Rect) -> bool {
-    view.height() < COMPACT_BELOW
 }
 
 /// A filled button in a row with other buttons.
@@ -758,7 +764,7 @@ fn result_card(
     presses: Presses,
     marked: Option<f64>,
 ) -> (Option<Command>, Option<Rect>) {
-    let compact = compact(view);
+    let compact = short_card(view);
     let flat_sheet = flight::is_flat_sheet(session.airframe.geometry());
     let flown = &landed.flown;
     let report = flown.report();
@@ -788,7 +794,7 @@ fn result_card(
                 widgets::note(ui, line);
             }
             let (again, replay, hide) = ui
-                .horizontal(|ui| {
+                .horizontal_wrapped(|ui| {
                     let again = button_in_row(ui, presses, "throw-again", text::THROW_AGAIN);
                     let replay = presses.tool(ui, "replay", text::REPLAY_SHORT, false, true);
                     let hide = presses.tool(ui, "card-hide", text::HIDE_CARD, false, true);
@@ -821,8 +827,10 @@ fn result_card(
         }
         ui.add_space(theme::SPACE_2);
         let again = presses.primary(ui, "throw-again", text::THROW_AGAIN, true);
+        // Where the card is narrower than the two buttons, they wrap to two
+        // lines: the card keeps to its width.
         let (replay, change) = ui
-            .horizontal(|ui| {
+            .horizontal_wrapped(|ui| {
                 let replay = presses.tool(ui, "replay", text::REPLAY, false, true);
                 (replay, presses.tool(ui, "change-plane", text::CHANGE_PLANE, false, true))
             })
@@ -861,7 +869,7 @@ fn series_card(
     let tip = most.and_then(|(_, _, tip)| tip);
     let change_in = step_to_change_in(tip.as_ref(), flat_sheet);
     let tip = tip.map(|tip| text::advice(&tip, flat_sheet));
-    let compact = compact(view);
+    let compact = short_card(view);
     card(ui, "throw-result", view, |ui| {
         widgets::result_card(
             ui,

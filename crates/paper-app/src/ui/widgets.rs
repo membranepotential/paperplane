@@ -52,7 +52,8 @@ pub use prose::{
     verdict,
 };
 pub use surfaces::{
-    bar, busy_note, grip, overlay, overlay_of_width, panel, panel_body, row, take_card_height, tool_gap, tool_row,
+    bar, busy_note, grip, message_page, need_view_height, overlay, overlay_of_width, panel, panel_body, row,
+    take_card_height, tool_gap, tool_row,
 };
 pub use values::{
     GaugeShape, Names, Scale, TimeSlider, Unit, gauge, labelled_slider, number_slider, scale_gauge,

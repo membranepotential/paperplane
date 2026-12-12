@@ -18,7 +18,7 @@ use crate::storage::{
 };
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
-const PHONE: [f32; 2] = [320.0, 568.0];
+const PHONE: [f32; 2] = [390.0, 844.0];
 
 /// The program with `app` on memory storage, in a window of `size`.
 fn with_storage(app: App, store: impl Store + 'static, files: MemoryFiles, restore: bool, size: [f32; 2]) -> Headless {
@@ -320,7 +320,7 @@ fn a_kept_plane_that_does_not_read_is_set_aside_and_the_player_reads_why() {
 fn a_long_name_never_overlaps_the_steps() {
     let name = "A plane with a name as long as the program allows, sixty cha";
     assert_eq!(name.chars().count(), 60);
-    for width in [320.0, 720.0, 1280.0] {
+    for width in [crate::ui::room::FOR_A_FINGER.narrowest().x, 720.0, 1280.0] {
         let mut app = desktop(own_plane());
         save_named(&mut app, "menu-save");
         let id = app.core().app().saved_as().unwrap();
@@ -735,6 +735,28 @@ fn a_taken_or_empty_name_is_refused_in_place() {
     assert_eq!(saved_ids(&app).len(), 2, "no plane got a number it was not given");
 }
 
+/// The rename dialog waits behind the message of a window too small
+/// (D111), with what was typed and the keyboard in its field.
+#[test]
+fn the_rename_dialog_waits_behind_the_message_with_its_field_focused() {
+    let renaming = || {
+        let mut app = desktop(own_plane());
+        save_named(&mut app, "menu-save");
+        menu(&mut app, "menu-rename");
+        app.advance(0.1);
+        types(&mut app, "Long");
+        app
+    };
+    let mut app = renaming();
+    app.core_mut().record_texts();
+    assert!(app.is_visible("rename-plane-field"));
+    crate::core::too_small_tests::comes_back_as_it_was(&mut app, DESKTOP, [700.0, 360.0]);
+    types(&mut app, " glider");
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert_eq!(app.core().app().plane_name(), "Long glider");
+}
+
 /// Request 93: "Rename" in the menu of a step renames the saved plane in
 /// work with the dialog of its page; a plane not on the shelf has none.
 #[test]
@@ -964,6 +986,35 @@ fn closing_the_window_keeps_first_and_asks_only_if_it_cannot() {
     app.core_mut().close_window();
     app.advance(0.1);
     assert!(!app.core().quits() && !app.is_visible("quit-unkept-confirm"), "a second close is Cancel");
+    app.core_mut().close_window();
+    app.advance(0.1);
+    app.click("quit-unkept-confirm").unwrap();
+    assert!(app.core().quits(), "Quit anyway quits");
+}
+
+/// The window closes while the message of D111 shows: as anywhere, it
+/// keeps the plane in work and closes; where the store refuses, the
+/// question `quit-unkept` shows over the message and is answered there.
+#[test]
+fn closing_the_window_behind_the_message_keeps_or_asks_over_it() {
+    let small = [700.0, 360.0];
+    let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
+    let before = unwritten_change(&mut app);
+    app.resize(small[0], small[1]);
+    app.core_mut().close_window();
+    assert!(app.core().quits(), "kept: the window closes without a question");
+    assert_ne!(stored(&app, StoreKey::Work), before, "the change was kept before the close");
+
+    let mut app = with_storage(own_plane(), MemoryStore::with_room(10), MemoryFiles::default(), true, DESKTOP);
+    app.advance(0.1);
+    app.resize(small[0], small[1]);
+    app.core_mut().close_window();
+    app.advance(0.1);
+    assert!(app.core().too_small().is_some() && !app.core().quits());
+    assert!(app.is_visible("quit-unkept-confirm"), "the question shows over the message");
+    app.click("quit-unkept-cancel").unwrap();
+    assert!(!app.core().quits());
+    assert_eq!(app.core().controls().iter().count(), 0, "the message is alone again");
     app.core_mut().close_window();
     app.advance(0.1);
     app.click("quit-unkept-confirm").unwrap();

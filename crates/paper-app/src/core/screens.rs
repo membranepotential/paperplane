@@ -2,13 +2,10 @@
 //! with the 3D view, and the way from one screen to another.
 
 use egui::{Id, Rect, Sense, Ui};
-use paper_render::{Setting, ViewRect};
 
 use super::chrome::{sheet_chrome, take_sheet_choice};
 use super::cover::{Covered, Withheld, chrome_free};
-use super::scene::{
-    HALL_CAMERA, floor_shift, moved, navigate, overlay_lines, paint_on_view, setting, shifted, view_rect,
-};
+use super::scene::{floor_shift, moved, navigate, overlay_lines, paint_on_view, setting, shifted, view_rect};
 use super::{Core, SceneFrame};
 use crate::fold_stage::{self, FoldTab};
 use crate::gallery::{self, Item};
@@ -80,14 +77,7 @@ impl Core {
             }
             self.shell.menu_open |= top_bar.opens_menu && chrome;
         }
-        let scene = SceneFrame {
-            setting: Setting::Hall,
-            camera: HALL_CAMERA,
-            view_rect: ViewRect::FULL,
-            paper: None,
-            lines: Vec::new(),
-        };
-        (scene, top_bar.menu)
+        (SceneFrame::empty_hall(), top_bar.menu)
     }
 
     /// Replaces the plane in work by the one the player chose and opens it

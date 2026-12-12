@@ -255,7 +255,6 @@ fn of_the_review_states() {
     the_review_states(Player::desktop, "desktop");
     the_review_states(Player::phone, "phone");
     the_review_states(|origin| Player::phone_of(origin, 844.0, 390.0), "sideways");
-    the_review_states(|origin| Player::phone_of(origin, 320.0, 568.0), "small");
 }
 
 /// Pictures of the free tool rows (D88) for a reviewer: a line that waits

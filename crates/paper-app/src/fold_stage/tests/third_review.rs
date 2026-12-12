@@ -1,7 +1,7 @@
 //! The owner's remarks of 2026-12-11 on the fold screen (rows 95 to 104 of
 //! the requests), each as a player meets it.
 
-use egui::{Key, Modifiers, Pos2, Rect};
+use egui::{Key, Modifiers, Rect};
 use paper_fold::Preset;
 
 use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre, fold_the_corners, fold_the_slanted_edges};
@@ -13,6 +13,7 @@ use crate::fold_stage::propose::{Draft, FlapPick};
 use crate::fold_stage::{Action, FoldTool, Kind, sliders, text};
 use crate::plane::Origin;
 use crate::ui::pen::Pen;
+use crate::ui::room::FOR_A_FINGER;
 use crate::ui::theme;
 
 fn players() -> [Player; 2] {
@@ -204,7 +205,7 @@ impl Places {
 /// no other.
 #[test]
 fn every_button_of_the_free_rows_keeps_its_place_in_every_state() {
-    let small_phone = Player::phone_of(Origin::BlankSheet, 320.0, 568.0);
+    let small_phone = Player::phone_of(Origin::BlankSheet, FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y);
     for mut player in [Player::desktop(Origin::BlankSheet), Player::phone(Origin::BlankSheet), small_phone] {
         let top = fold_top_row(&player);
         let mut places = Places::default();
@@ -240,7 +241,8 @@ fn every_button_of_the_free_rows_keeps_its_place_in_every_state() {
         places.check(&player, "a refused line", &both);
     }
 
-    let small_phone = Player::phone_of(Origin::Preset(Preset::ClassicDart), 320.0, 568.0);
+    let small_phone =
+        Player::phone_of(Origin::Preset(Preset::ClassicDart), FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y);
     for mut player in [
         Player::desktop(Origin::Preset(Preset::ClassicDart)),
         Player::phone(Origin::Preset(Preset::ClassicDart)),
@@ -344,40 +346,23 @@ fn behind_the_list_of_a_bend_mirror_and_other_side_do_nothing() {
 }
 
 /// D88: a button that is off takes the press and does nothing; the view
-/// under it gets no press and no drag. On a small phone the line's row lies
-/// over the paper: a tap there on a button that is off keeps the line that
-/// waits, though an edge of the paper, which the tool picks, lies under it,
-/// and a drag from it turns nothing.
+/// under it gets no press and no drag (`ui::widgets::free`). A drag that
+/// starts on "Nearest fold", which is off while the line that waits
+/// folds, turns nothing and starts no gesture.
 #[test]
-fn a_button_that_is_off_takes_the_press_from_the_view() {
-    let mut player = Player::phone_of(Origin::BlankSheet, 320.0, 568.0);
+fn a_drag_from_a_button_that_is_off_turns_nothing() {
+    let mut player = Player::phone(Origin::BlankSheet);
     crease_the_centre(&mut player);
     aim_the_corner_fold(&mut player);
     let waiting = player.waiting().expect("the corner fold waits");
-    // A place on an edge of the sheet under a button of the line's row
-    // that is off.
-    let shares = (1..40).map(|step| f64::from(step) / 40.0);
-    let edges: Vec<Pos2> = shares
-        .flat_map(|share| [player.at(0.0, H * share), player.at(W, H * share), player.at(W * share, H)])
-        .collect();
-    let under = edges.into_iter().find_map(|at| {
-        FOLD_LINE_ROW
-            .iter()
-            .find(|name| {
-                player
-                    .app
-                    .control(name)
-                    .is_some_and(|control| !control.enabled && control.rect.shrink(4.0).contains(at))
-            })
-            .map(|name| (*name, at))
-    });
-    let (name, at) = under.expect("the far edge passes under a button that is off");
-    let camera = player.app.core().camera();
-    player.click_at(at);
-    assert_eq!(player.waiting(), Some(waiting), "a tap on {name}, which is off, keeps the line");
-    player.drag(at, at + egui::vec2(-60.0, 40.0));
-    assert_eq!(player.waiting(), Some(waiting), "and so does a drag from it");
+    let off = player.app.control("fold-nearest").expect("the line's row shows Nearest fold");
+    assert!(!off.enabled, "a line that folds needs no other");
+    let (camera, action) = (player.app.core().camera(), player.action().clone());
+    let at = off.rect.center();
+    player.drag(at, at + egui::vec2(-60.0, 200.0));
     assert_eq!(player.app.core().camera(), camera, "the view does not turn");
+    assert_eq!(*player.action(), action, "no gesture starts");
+    assert_eq!(player.waiting(), Some(waiting), "the line waits as it was");
 }
 
 /// Row 100: while the crease pattern lies large over the view, the keys of

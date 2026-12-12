@@ -1,7 +1,7 @@
 //! Where everything goes on the screen (D18 "Layout"). A pure function of the
 //! window, so it is tested without drawing anything.
 //!
-//! - Wide (720 points and more wide, 480 and more high): top bar, a panel on
+//! - Wide (720 points and more wide, 540 and more high): top bar, a panel on
 //!   each side, the 3D view between them, the tool row and hint line at the
 //!   bottom.
 //! - Narrow, upright (a phone held upright): the 3D view fills the window,
@@ -18,9 +18,9 @@
 //! A card that floats over the view, such as the result of a flight, is
 //! never cut. While one shows, the sheet pulled up from the bottom opens
 //! only so far that the view keeps the card's height
-//! (`widgets::take_card_height`), and its body scrolls in the rest. On an
-//! upright phone of 320 by 480 points with the sheet open the view is
-//! otherwise 51 points high, too low for any card with a button.
+//! (`widgets::take_card_height`), and its body scrolls in the rest.
+//! Otherwise the open sheet of a phone held upright leaves only a strip of
+//! view, too low for a card with a button (D37).
 //!
 //! A notice of the shell, such as the warning about a software renderer,
 //! has its own strip below the top bar. Everything a screen fills starts
@@ -366,16 +366,16 @@ mod tests {
     }
 
     #[test]
-    fn the_layout_switches_to_narrow_below_720_points_of_width_or_480_of_height() {
+    fn the_layout_switches_to_narrow_below_720_points_of_width_or_540_of_height() {
         assert_eq!(layout(719.0, 900.0, false, 0.0).form, Form::Narrow);
         assert_eq!(layout(720.0, 900.0, false, 0.0).form, Form::Wide);
-        assert_eq!(layout(1280.0, 479.0, false, 0.0).form, Form::Narrow);
-        assert_eq!(layout(1280.0, 480.0, false, 0.0).form, Form::Wide);
+        assert_eq!(layout(1280.0, 539.0, false, 0.0).form, Form::Narrow);
+        assert_eq!(layout(1280.0, 540.0, false, 0.0).form, Form::Wide);
     }
 
     #[test]
     fn side_panels_never_cover_the_view() {
-        for (width, height) in [(1280.0, 800.0), (1920.0, 1080.0), (800.0, 600.0), (900.0, 520.0), (720.0, 480.0)] {
+        for (width, height) in [(1280.0, 800.0), (1920.0, 1080.0), (800.0, 600.0), (900.0, 540.0), (720.0, 540.0)] {
             let layout = layout(width, height, false, 0.0);
             let Panels::Sides { left, right } = layout.panels else { panic!("wide at {width}") };
             assert!(!left.intersects(layout.view) || left.right() <= layout.view.left(), "{width}x{height}");

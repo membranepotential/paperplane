@@ -1,20 +1,27 @@
-window 640x1136 pixels
-control step-fold at 12.0 8.0 81.3x44.0
-control step-shape at 93.3 8.0 81.3x44.0
-control step-throw at 174.7 8.0 81.3x44.0
-control app-menu at 264.0 8.0 44.0x44.0
+window 780x1688 pixels
+control step-fold at 12.0 8.0 104.7x44.0
+control step-shape at 116.7 8.0 104.7x44.0
+control step-throw at 221.3 8.0 104.7x44.0
+control app-menu at 334.0 8.0 44.0x44.0
 control gallery-open-file at 12.0 139.5 101.9x44.0
-control plane-blank_sheet at 12.0 243.5 142.0x228.5
-control saved-432a5cd27a6b13a1 at 12.0 516.0 142.0x40.0
-control saved-50f5647d2380309d at 166.0 515.8 142.0x40.2
-text "1  Fold" at 30.6 22.0 size 13 Proportional colour #1f2a2eff
-text "2  Shape" at 106.9 22.0 size 13 Proportional colour #1f2a2eff
-text "3  Throw" at 187.4 22.0 size 13 Proportional colour #1f2a2eff
+control plane-blank_sheet at 12.0 227.5 177.0x228.5
+control saved-432a5cd27a6b13a1 at 12.0 500.0 177.0x215.0
+control saved-50f5647d2380309d at 201.0 499.8 177.0x215.0
+control saved-a356be306e9b126d at 12.0 727.0 177.0x105.0
+text "1  Fold" at 42.2 22.0 size 13 Proportional colour #1f2a2eff
+text "2  Shape" at 141.9 22.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 245.7 22.0 size 13 Proportional colour #1f2a2eff
 text "Choose a plane" at 12.0 72.0 size 16 B612 Bold colour #1f2a2eff
 text "Open a plane to look at it closely, fold it step by step, or throw it." at 12.0 99.5 size 13 Proportional colour #5e6a6bff
 text "Open a file" at 28.0 153.5 size 13 Proportional colour #1f2a2eff
 text "Start from a blank sheet" at 12.0 203.5 size 13 Proportional colour #5e6a6bff
-text "Blank A4 sheet" at 20.0 390.5 size 13 B612 Bold colour #1f2a2eff
-text "No folds · 5.0 g" at 20.0 410.5 size 11 Proportional colour #5e6a6bff
-text "An unfolded sheet, for a plane of your own." at 20.0 428.0 size 11 Proportional colour #5e6a6bff
-text "My planes" at 12.0 492.0 size 13 Proportional colour #5e6a6bff
+text "Blank A4 sheet" at 20.0 374.5 size 13 B612 Bold colour #1f2a2eff
+text "No folds · 5.0 g" at 20.0 394.5 size 11 Proportional colour #5e6a6bff
+text "An unfolded sheet, for a plane of your own." at 20.0 412.0 size 11 Proportional colour #5e6a6bff
+text "My planes" at 12.0 476.0 size 13 Proportional colour #5e6a6bff
+text "Hangar dart" at 20.0 647.0 size 13 B612 Bold colour #1f2a2eff
+text "7 folds · 5.0 g" at 20.0 667.0 size 11 Proportional colour #5e6a6bff
+text "One of your planes." at 20.0 684.5 size 11 Proportional colour #5e6a6bff
+text "Long glider" at 209.0 646.8 size 13 B612 Bold colour #1f2a2eff
+text "8 folds · 6.2 g" at 209.0 666.8 size 11 Proportional colour #5e6a6bff
+text "One of your planes." at 209.0 684.3 size 11 Proportional colour #5e6a6bff
