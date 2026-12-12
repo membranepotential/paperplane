@@ -145,6 +145,13 @@ pub(super) fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, produc
         DVec3::ZERO
     };
 
+    // Experiment E4, in tests only: the moment of Andersen and others in
+    // place of the model's own (`aero/probe.rs`). Without the switch the
+    // three values stay as they are.
+    #[cfg(test)]
+    let (attached_load, lever, turning_couple) =
+        super::probe::moment().at_mid_chord(strip, attached_load, normal_force, lever, turning_couple);
+
     StripParts {
         lattice: 0,
         strip: 0,
