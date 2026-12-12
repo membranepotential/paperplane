@@ -17,9 +17,9 @@
 # check even after one failed, prints one line per check and exits with 1 if
 # any failed. The full output of each check is in <build folder>/check-logs/.
 #
-# The tests of one check run side by side (run_tests). TEST_JOBS=<n> sets how
-# many test jobs one tests check runs at a time; the default is one per
-# processor.
+# Checks run side by side in three stages (STAGES below), and the tests of
+# one check run side by side too (run_tests). TEST_JOBS=<n> sets how many
+# test jobs one tests check runs at a time; the default is one per processor.
 #
 # In a worktree, source the build slot first, so that the build folder and the
 # browser tests' ports are the slot's own:
@@ -303,20 +303,38 @@ logs="${CARGO_TARGET_DIR:-target}/check-logs"
 mkdir -p "$logs"
 failed=()
 
-for check in "${checks[@]}"; do
+# Runs a check, writes its log and prints its line. Fails if the check fails.
+run_check() {
+  local check=$1 log="$logs/$1.log" start=$SECONDS command
   mapfile -t command < <(command_of "$check")
   if [ "${command[0]}" = skip ]; then
     printf 'skipped %-13s %s\n' "$check" "${command[1]}"
-    continue
+    return 0
   fi
-  log="$logs/$check.log"
-  start=$SECONDS
   if ("${command[@]}") >"$log" 2>&1; then
     printf 'ok      %-13s %4d s%s\n' "$check" $((SECONDS - start)) "$(test_counts "$log")"
   else
     printf 'FAILED  %-13s %4d s%s  see %s\n' "$check" $((SECONDS - start)) "$(test_counts "$log")" "$log"
-    failed+=("$check")
+    return 1
   fi
+}
+
+# The chosen checks run in these stages. The checks of a stage run side by
+# side, each prints its line when it ends, and a stage starts when the one
+# before it has ended. The browser tests run alone, since their software
+# profile needs a quiet processor (see browser_tests).
+STAGES=("fmt clippy clippy-wasm docs shaders deny" "tests tests-opengl web-build" "browser")
+
+for stage in "${STAGES[@]}"; do
+  running=()
+  for check in $stage; do
+    [[ " ${checks[*]} " == *" $check "* ]] || continue
+    run_check "$check" &
+    running+=("$!:$check")
+  done
+  for job in "${running[@]}"; do
+    wait "${job%%:*}" || failed+=("${job#*:}")
+  done
 done
 
 if [ ${#failed[@]} -eq 0 ]; then
