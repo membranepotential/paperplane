@@ -9,7 +9,8 @@ control tab-throw at 12.0 800.0 183.0x44.0
 control tab-flight at 195.0 800.0 183.0x44.0
 control throw-series at 8.0 68.0 95.1x44.0
 control throw-repeat at 111.1 68.0 74.6x44.0 disabled
-control camera-follow at 193.6 68.0 98.3x44.0 disabled
+control throw-forces at 193.6 68.0 71.0x44.0
+control camera-follow at 272.6 68.0 98.3x44.0 disabled
 control throw-hint at 8.0 120.0 374.0x39.6
 control throw-plane at 158.2 385.2 73.5x73.5
 control throw-arrow-head at 116.7 324.2 44.0x44.0
@@ -22,4 +23,5 @@ text "Flight" at 268.3 814.0 size 13 Proportional colour #5e6a6bff
 text "Drag the arrow, then tap or hold the plane." at 195.0 124.0 size 13 Proportional colour #1f2a2eff
 text "20 throws" at 24.0 82.0 size 13 Proportional colour #1f2a2eff
 text "Repeat" at 127.1 82.0 size 13 Proportional colour #5e6a6bff
-text "Reset view" at 209.6 82.0 size 13 Proportional colour #5e6a6bff
+text "Forces" at 209.6 82.0 size 13 Proportional colour #1f2a2eff
+text "Reset view" at 288.6 82.0 size 13 Proportional colour #5e6a6bff
