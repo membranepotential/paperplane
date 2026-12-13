@@ -39,6 +39,8 @@ The tests that assert what the model must do stay in `paper-flight` (`flex/targe
 | `bending/chordwise.rs` | Corrections by thin aerofoil theory for the bending inside a strip's chord (FX4) | [the bending plane](../../docs/flight/model.md#the-bending-plane) |
 | `bending/thrown_sheet.rs` | The tables of the owner's throws of a blank sheet: the throws, one number changed at a time, the dive, the torque of the held sheet, the bend over the throws | [blank-sheet.md](../../docs/flight/blank-sheet.md) |
 
+The crate also holds `profile.rs`, outside `bending`: it times the builds and flights of three planes and sums the bytes that would cross between threads, for [research note 20](../../docs/research/20-flight-profile.md). Run it with `cargo test --release -p paper-lab profile -- --ignored --nocapture --test-threads 1`.
+
 The experiments that changed the model are on local branches, each at commit `6e52139`: `experiment/e4` (the moment of Andersen and others), `experiment/e2` (candidate 1 of D106 with its extra spring) and `experiment/sheet-terms` (the terms of the blank sheet taken out one at a time).
 
 ## Usage
