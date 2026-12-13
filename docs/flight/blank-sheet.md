@@ -118,7 +118,7 @@ From 0.1° the angle reaches 0.2° after 1.8 m of fall, 0.3° after 6 m and 1° 
 
 ### One term at a time
 
-Each row flies throw 23 and the dive from 1° with one thing changed. The first block takes a term out of the model with the switch `SHEET_TERMS`, which exists in builds for tests only. The second block is the switch of [experiment E4](next-model.md#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm). The third block changes one number of `AeroParams`.
+Each row flies throw 23 and the dive from 1° with one thing changed. The first block takes a term out of the model with the switch `SHEET_TERMS`, which existed in builds for tests only and now lives on the local branch `experiment/sheet-terms`, at commit `6e52139` ([D131](../architecture/README.md#d131-experiments-live-in-paper-lab-or-on-a-branch)). The second block is the switch of [experiment E4](next-model.md#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm), on the branch `experiment/e4`. The third block changes one number of `AeroParams`.
 
 | Changed | Throw 23 lands | Stops | The end | Dive from 1°: level after |
 |---|---|---|---|---|
@@ -350,18 +350,23 @@ The two throws themselves are steps 15 and 16 of [experiment 6](measurements.md#
 
 ## How to repeat
 
-The probes are in `crates/paper-flight/src/flex/probe/thrown_sheet.rs`. Seven tests assert what this page states and run with the crate's tests. The probes print the tables and are ignored:
+Seven tests assert what this page states and run with the tests of `paper-flight`: `crates/paper-flight/src/flex/targets/thrown_sheet.rs`, which also holds the sheet, the throws and the flights. The probes print the tables and are ignored; they use the model without changing it, so they live in `paper-lab` ([D131](../architecture/README.md#d131-experiments-live-in-paper-lab-or-on-a-branch)): `crates/paper-lab/src/bending/thrown_sheet.rs`.
 
 ```sh
-cargo test -p paper-flight --lib flex::probe::thrown_sheet
-cargo test -p paper-flight --lib flex::probe::thrown_sheet -- --ignored --nocapture --test-threads 1
+cargo test -p paper-flight --lib flex::targets::thrown_sheet
+cargo test --release -p paper-lab bending::thrown_sheet -- --ignored --nocapture --test-threads 1
+```
+
+The rows of "One term at a time" that take a term out of the model, or put in the moment of E4, change the model. Their switches `SHEET_TERMS` and `E4_MOMENT` are on the local branches `experiment/sheet-terms` and `experiment/e4`, both at commit `6e52139`. There:
+
+```sh
 SHEET_TERMS=no-lattice-turning cargo test -p paper-flight --lib flex::probe::thrown_sheet -- --ignored --nocapture --test-threads 1
 E4_MOMENT=munk cargo test -p paper-flight --lib flex::probe::thrown_sheet -- --ignored --nocapture --test-threads 1
 ```
 
 Six of the seven tests fail when they are run with `SHEET_TERMS=no-lattice-turning`, as they should: they hold the flights that this term makes. The seventh tests the card and the picture, which do not depend on the air.
 
-`SHEET_TERMS` takes `no-lattice-turning`, `no-turning-force` and `no-guard`, joined by commas (`crates/paper-flight/src/aero/probe.rs`). Like `E4_MOMENT` it exists in builds for tests only and is read once per test process. `no-guard` takes the guard off the strips of a stiff flight and off the force of the turning air; the strips of a bending flight keep theirs. With `no-turning-force` the probe counts every step as a step of the guard on that force, because the switch sets the kept share to zero; the count means nothing in that run.
+`SHEET_TERMS` takes `no-lattice-turning`, `no-turning-force` and `no-guard`, joined by commas (`crates/paper-flight/src/aero/probe.rs` on the branch). It is read once per test process. `no-guard` takes the guard off the strips of a stiff flight and off the force of the turning air; the strips of a bending flight keep theirs. With `no-turning-force` the probe counts every step as a step of the guard on that force, because the switch sets the kept share to zero; the count means nothing in that run.
 
 The throws themselves, from the kept files of the session:
 
