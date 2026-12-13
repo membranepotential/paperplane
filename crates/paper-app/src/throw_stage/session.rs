@@ -643,7 +643,9 @@ impl Session {
                 match (controls.pressed.filter(|_| self.on_plane()), controls.space.pressed) {
                     // Down and up within one frame, as a tap is on a device
                     // that draws slowly: a short press.
-                    (Some(_), _) if controls.released => self.release(state, state.charge(self.gauge()), last, on_screen),
+                    (Some(_), _) if controls.released => {
+                        self.release(state, state.charge(self.gauge()), last, on_screen)
+                    }
                     (Some(_), _) => charging(0.0, Trigger::Pointer),
                     (None, true) => charging(0.0, Trigger::Key),
                     (None, false) => Phase::Aiming(aiming),

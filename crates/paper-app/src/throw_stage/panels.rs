@@ -153,7 +153,8 @@ pub fn show(
     // plane can be seen: in the view, below the tools, clear of the hint
     // itself and of the card (the one of the last frame; review of step A1,
     // finding 2). Elsewhere it names "Throw again".
-    let plane = session.targets(state, &frame.view.projection, widgets::metrics(ui)).and_then(|t| t.target(Grip::Plane));
+    let plane =
+        session.targets(state, &frame.view.projection, widgets::metrics(ui)).and_then(|t| t.target(Grip::Plane));
     let in_sight = |place: Rect| {
         plane.is_some_and(|target| {
             let centre = target.center();
@@ -552,7 +553,8 @@ fn angle_slider(
 ) -> bool {
     let mut degrees = angle.degrees();
     let id = TestId::new(id);
-    let changed = widgets::number_slider(ui, id, label, &mut degrees, range, Unit::Degrees, &Scale::default()).changed();
+    let changed =
+        widgets::number_slider(ui, id, label, &mut degrees, range, Unit::Degrees, &Scale::default()).changed();
     if changed {
         *angle = Angle::from_degrees(degrees);
     }

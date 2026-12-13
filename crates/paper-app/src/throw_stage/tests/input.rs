@@ -193,11 +193,7 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
             .extend([Event::PointerMoved(aim), Player::button(aim, PointerButton::Primary, false)]);
         player.app.pause(frame);
         let thrown = player.flying().flight.thrown();
-        assert_eq!(
-            thrown.speed,
-            gauge.speed(charge),
-            "a frame of {frame} s: thrown as shown"
-        );
+        assert_eq!(thrown.speed, gauge.speed(charge), "a frame of {frame} s: thrown as shown");
     }
 }
 

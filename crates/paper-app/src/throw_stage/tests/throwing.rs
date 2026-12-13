@@ -702,11 +702,21 @@ fn by_aim_and_hold_the_panel_sets_what_the_arrow_shows() {
     let before = player.state().arrow(gauge);
     for (row, end) in [("throw-speed", 1.0), ("throw-angle", 0.0), ("throw-direction", 1.0)] {
         let slider = player.app.control(row).unwrap_or_else(|| panic!("{row} is a slider by aim and hold")).rect;
-        let to = if end > 0.5 { slider.right_center() + egui::Vec2::new(200.0, 0.0) } else { slider.left_center() - egui::Vec2::new(200.0, 0.0) };
+        let to = if end > 0.5 {
+            slider.right_center() + egui::Vec2::new(200.0, 0.0)
+        } else {
+            slider.left_center() - egui::Vec2::new(200.0, 0.0)
+        };
         player.app.drag(slider.center(), to);
         player.settle();
     }
     let after = player.state().arrow(gauge);
-    assert!(after.speed > before.speed && after.elevation < before.elevation && after.heading > before.heading, "{before:?} {after:?}");
-    assert!((after.speed - gauge.speed(crate::throw_stage::settings::Charge::FULL)).abs() < 1e-6, "the top of the gauge: {after:?}");
+    assert!(
+        after.speed > before.speed && after.elevation < before.elevation && after.heading > before.heading,
+        "{before:?} {after:?}"
+    );
+    assert!(
+        (after.speed - gauge.speed(crate::throw_stage::settings::Charge::FULL)).abs() < 1e-6,
+        "the top of the gauge: {after:?}"
+    );
 }

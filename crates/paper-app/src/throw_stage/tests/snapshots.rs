@@ -257,8 +257,15 @@ fn the_throw_panel_shows_the_glide_above_its_tools_on_a_desktop() {
         player.state().mode = mode;
         player.settle();
         let tools = player.app.control("throw-series").expect("the tools stand at the panel's foot").rect;
-        let glides = player.app.texts().iter().find(|shown| shown.text == "Glides at").map(|shown| (shown.pos, shown.size));
-        let left: Vec<(String, f32)> = player.app.texts().iter().filter(|shown| shown.pos.x < 280.0).map(|shown| (shown.text.chars().take(24).collect(), shown.pos.y)).collect();
+        let glides =
+            player.app.texts().iter().find(|shown| shown.text == "Glides at").map(|shown| (shown.pos, shown.size));
+        let left: Vec<(String, f32)> = player
+            .app
+            .texts()
+            .iter()
+            .filter(|shown| shown.pos.x < 280.0)
+            .map(|shown| (shown.text.chars().take(24).collect(), shown.pos.y))
+            .collect();
         let (at, size) = glides.unwrap_or_else(|| panic!("{mode:?}: the balance names its glide: {left:?}"));
         // The panel's body ends a space above its foot (`widgets::panel_with_foot`).
         let (bottom, end) = (at.y + 1.4 * size, tools.top() - crate::ui::theme::SPACE_3);
