@@ -3,7 +3,10 @@
 //! flight panel reads of one moment ([`Reading`]).
 
 use paper_flight::flex::ReleaseShape;
-use paper_flight::{AeroParams, Ending, FlightModel, FlightReport, Handling, PHYSICS_DT, RigidState, Trajectory};
+use paper_flight::{
+    AeroParams, Ending, Environment, FlightModel, FlightReport, Forces, Handling, Loaded, PHYSICS_DT, RigidState,
+    Trajectory,
+};
 use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DVec3};
 use paper_render::Pose;
@@ -74,6 +77,15 @@ impl Flown {
         self.bends().map(|bends| most(&bends.turns))
     }
 
+    /// How far the paper bent over the flight, at its folds and between
+    /// them (weakness 161). `None` for stiff paper.
+    pub fn bend(&self) -> Option<Bend> {
+        self.bends().map(|bends| Bend {
+            at_fold: (!bends.flex.structure().parts().is_empty()).then(|| most(&bends.turns)),
+            inside: (!bends.curves.is_empty()).then(|| most(&bends.curves)),
+        })
+    }
+
     /// See [`Flight::release_shape`](super::Flight::release_shape).
     pub fn release_shape(&self) -> Option<ReleaseShape> {
         self.release
@@ -93,11 +105,31 @@ impl Flown {
     pub fn bent_at(&self, time: f64) -> Option<PlaneGeometry> {
         match &self.shapes {
             Shapes::Bending(bends) => {
-                let at = self.states().take_while(|(at, _)| *at <= time).count().max(1) - 1;
-                bends.shapes.get(at.min(bends.shapes.len() - 1)).map(|shape| bends.flex.bent(shape))
+                bends.shapes.get(self.kept_at(time).min(bends.shapes.len() - 1)).map(|shape| bends.flex.bent(shape))
             }
             Shapes::Stiff { folded } => folded.as_deref().filter(|_| time >= self.duration()).cloned(),
         }
+    }
+
+    /// The index of the kept state at or before `time` seconds after
+    /// release.
+    fn kept_at(&self, time: f64) -> usize {
+        self.states().take_while(|(at, _)| *at <= time).count().max(1) - 1
+    }
+
+    /// The forces on the plane `time` seconds after release (D115), as
+    /// `paper-flight` computes them: at the kept state at or before that
+    /// time, 5 ms apart at most, on the plane bent as it was then. `model`
+    /// is the flight model of the plane, which a stiff flight flew.
+    pub fn forces_at(&self, time: f64, model: &FlightModel, environment: &Environment) -> Forces {
+        let at = self.kept_at(time);
+        let plane = match &self.shapes {
+            Shapes::Bending(bends) => {
+                Loaded::Bent { flex: &bends.flex, shape: &bends.shapes[at.min(bends.shapes.len() - 1)] }
+            }
+            Shapes::Stiff { .. } => Loaded::Stiff(model),
+        };
+        paper_flight::forces(plane, &self.samples()[at], environment, &AeroParams::default())
     }
 
     /// What a flight of bending paper kept of its bending.
@@ -216,6 +248,18 @@ impl Flown {
         let positions = self.samples()[..before].iter().map(|state| state.position);
         Path::through(positions.chain([self.state_at(time).position]), before + 1, points)
     }
+}
+
+/// How far the paper of a flight bent (D73, weakness 161).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bend {
+    /// The largest turn of a part against its fold line. `None` for a
+    /// plane without a part that turns at a fold, such as a blank sheet.
+    pub at_fold: Option<Angle>,
+    /// The steepest the paper stood against its panel drawn flat: the bend
+    /// between the folds, which the picture does not show. `None` where
+    /// the mesh of the bending model could not be rebuilt.
+    pub inside: Option<Angle>,
 }
 
 /// The path of a flight through the hall: what the trail, the flight record

@@ -56,7 +56,11 @@ fn the_switch_is_off_at_the_start_of_every_session() {
     assert_eq!(ThrowState::default().paper, Paper::Stiff);
     let mut player = Player::desktop();
     player.app.advance(FRAME);
-    assert!(player.app.is_visible("throw-bends"), "the switch is in the throw panel");
+    assert!(player.app.is_visible("throw-simulation"), "the section of the switch is in the throw panel");
+    assert!(!player.app.is_visible("throw-bends"), "closed at the start (request 186)");
+    player.app.click("throw-simulation").expect("the section opens");
+    player.app.advance(FRAME);
+    assert!(player.app.is_visible("throw-bends"), "the switch is in the section");
     assert!(!player.tells(text::PAPER_BENDS_NOTE), "what it does is its tooltip, not a line (D92)");
     player.throw_exact();
     assert_eq!(player.flying().flight.paper(), Paper::Stiff);
@@ -71,7 +75,7 @@ fn the_switch_is_off_at_the_start_of_every_session() {
 fn on_the_bending_is_worked_out_and_the_next_throw_bends() {
     let mut player = Player::at_first_sight(Headless::new(1280.0, 800.0));
     player.app.advance(FRAME);
-    player.app.click("throw-bends").expect("the switch is there");
+    player.flip_paper();
     assert_eq!(player.state().paper, Paper::Bending);
     assert_eq!(player.session().airframe.readiness(), Readiness::Waiting);
     assert!(player.tells(text::preparing(Paper::Bending)), "it says that it works");
@@ -90,7 +94,7 @@ fn on_the_bending_is_worked_out_and_the_next_throw_bends() {
     let flown = &player.landed().flown;
     let bent = flown.most_bent().expect("bending paper bends");
     assert!(bent.degrees() > 0.5, "{bent:?}");
-    assert!(player.tells(&text::paper_of(Some(bent))), "the card says how far");
+    assert!(player.tells(&text::paper_of(flown.bend())), "the card says how far");
     let lies = player.app.scene().and_then(|scene| scene.paper.as_ref()).expect("drawn").geometry.clone();
     assert_eq!(Some(&*lies), flown.bent_at(flown.duration()).as_ref(), "it lies as the flight left it");
 }
@@ -223,7 +227,7 @@ fn repeat_after_the_switch_repeats_the_throw_the_other_way() {
     let stiff = player.landed().flown.thrown;
     assert_eq!(player.landed().flown.paper(), Paper::Stiff);
 
-    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.flip_paper();
     player.app.click("throw-repeat").expect("the tool row offers it");
     assert_eq!(player.flying().flight.thrown(), stiff, "the same values");
     assert_eq!(player.flying().flight.paper(), Paper::Bending);
@@ -251,7 +255,7 @@ fn a_series_after_the_switch_repeats_its_throws_the_other_way() {
     };
     let (paper, stiff) = series(&mut player);
     assert_eq!(paper, Some(Paper::Stiff));
-    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.flip_paper();
     let (paper, bending) = series(&mut player);
     assert_eq!(paper, Some(Paper::Bending));
     let thrown =
@@ -281,7 +285,7 @@ pub(super) fn journaled() -> (Player, MemoryLog) {
 fn the_journal_names_the_paper_and_how_far_it_bent() {
     let (mut player, log) = journaled();
     player.app.advance(FRAME);
-    player.app.click("throw-bends").expect("the switch is there");
+    player.flip_paper();
     player.throw_exact();
     player.land();
     let entries = log.entries();
@@ -312,7 +316,7 @@ fn a_plane_that_cannot_bend_says_so_and_flies_stiff() {
     let mut player = Player::desktop();
     player.app.advance(FRAME);
     player.session().airframe.cannot_bend();
-    player.app.click("throw-bends").expect("the switch is there");
+    player.flip_paper();
     player.app.advance(FRAME);
     let Readiness::Cannot(why) = player.session().airframe.readiness() else { panic!("it cannot bend") };
     assert!(player.tells(text::cannot_bend(why)));
@@ -331,7 +335,7 @@ fn the_mark_can_fold_up_follows_the_paper() {
     player.state().mode = ThrowMode::Exact;
     player.app.advance(FRAME);
     let angles = player.state().angles;
-    player.app.click("throw-bends").expect("the switch is there");
+    player.flip_paper();
     assert_eq!(player.session().can_fold_from(angles, Paper::Bending), None, "no mark while it is scanned for");
     player.app.advance(FRAME);
     assert!(player.app.shows_text(text::SEEKING_MARK), "and a line under the slider says so");
@@ -452,7 +456,7 @@ fn a_stiff_plane_that_folds_up_is_drawn_folded_up() {
 #[test]
 fn bent_up_to_shows_for_every_flight_of_bending_paper() {
     let mut player = Player::desktop();
-    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.flip_paper();
     player.throw_exact();
     assert_eq!(player.flying().flight.paper(), Paper::Bending);
     assert!(player.app.shows_text(text::BENT), "in the air");
@@ -470,7 +474,7 @@ fn bent_up_to_shows_for_every_flight_of_bending_paper() {
 
     player.settle();
     player.app.click("replay-close").expect("the replay can be closed");
-    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.flip_paper();
     player.settle();
     player.app.click("throw").expect("the exact values have their button");
     assert_eq!(player.flying().flight.paper(), Paper::Stiff);

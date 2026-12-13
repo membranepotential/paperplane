@@ -225,6 +225,16 @@ Under the speed slider a yellow band marks the speeds at which the plane glides,
 
 The camera follows the plane. A click on the plane or Space skips to the end; a drag anywhere turns the view. A drag with the right button turns the view, the wheel zooms, and "Follow the plane" (in the panel "Follow") gives the view back to the camera.
 
+### Forces
+
+The tool "Forces" draws three arrows on the plane in flight and in the replay ([D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does)). It is off at the start; flip it in any phase.
+
+- "Weight", solid black, from the centre of mass straight down, as long as the plane from nose to tail.
+- "Lift", dashed blue, across the plane's path; "Drag", dash-dot red, against its motion. Both start where the air's force acts.
+- Each label gives the force in times the plane's weight, such as "Lift 1.0×". A force above three weights is drawn three weights long with a gap in its shaft, and its label keeps the true number.
+
+What to look for: in a calm glide lift and drag together are as long as the weight, and drag divided by lift is the slope of the path. Where lift and drag start beside the centre of mass, the air turns the plane. Right after a hard throw the lift is several weights. In the hand, after the landing and during "Throw it 20 times" no arrows show.
+
 ### After the landing
 
 A result card shows distance and time, one sentence of what happened, and one tip. Its buttons:
@@ -240,15 +250,18 @@ The tools stand at the foot of the throw panel and stay in place while the panel
 
 In a narrow desktop window the hint at the top of the view takes two or three lines, so that it shows whole. Known to look wrong: on a phone the mark of the landing spot can show through the hint ([row 149](WEAKNESSES.md#the-list)), and with the sheet open the result card covers the plane ([row 153](WEAKNESSES.md#the-list)).
 
-### Paper bends
+### Simulation: paper bends, stiffness
 
-The switch "Paper bends" in the throw panel lets the wings give way under the air ([D73](interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)). It is off at every start. To compare: throw, then with the result still on screen flip the switch and press "Repeat the throw". The same throw flies with the other paper, and the card says "Bent up to …". Both papers fold up by the same rule, so where they differ, the paper is the reason. A bending flight in the browser plays at about 28 frames a second ([row 73](WEAKNESSES.md#the-list)).
+The button "Simulation" at the right of the panel's title (on a phone beside "Set the throw by numbers") opens a small section with two controls. It is closed at every start.
+
+- "Paper bends" lets the wings give way under the air ([D73](interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)). It is off at every start. To compare: throw, then with the result still on screen flip the switch and press "Repeat the throw". The same throw flies with the other paper. The card says how far the paper bent at a fold and between the folds, for example "Bending paper: bent up to 4° at a fold, 9° between folds."; a blank sheet, which has no fold, says only "bent up to 68°". The picture still draws each piece of paper between folds flat. Both papers fold up by the same rule, so where they differ, the paper is the reason. A bending flight in the browser plays at about 28 frames a second ([row 73](WEAKNESSES.md#the-list)).
+- "Stiffness" sets how stiff the paper is, from a quarter of copy paper to four times copy paper. When you let go, the program works the plane's bending out anew (natively about a second) and finds the mark "can fold up" again. Softer paper bends further and folds up at slower throws.
 
 ### What flights to expect
 
 - Flights are shorter and steeper than real ones: a firm throw lasts 2 to 3 seconds ([row 68](WEAKNESSES.md#the-list)).
 - The Stable, The Basic and the Heavy-Nosed Plane roll off when released a few degrees crooked ([row 69](WEAKNESSES.md#the-list)).
-- A blank sheet flies like a stiff board ([row 27](WEAKNESSES.md#the-list)). Stiff, it can end falling nose first along its own plane, almost straight down. Bending and thrown hard, it can rear up and slide back tail first. Its card says "Bent up to 0.0°" and it is drawn flat, although the model bends it: a sheet has no fold to measure the bend at. The reasons are in [blank-sheet.md](flight/blank-sheet.md).
+- A blank sheet flies like a stiff board ([row 27](WEAKNESSES.md#the-list)). Stiff, it can end falling nose first along its own plane, almost straight down. Bending and thrown hard, it can rear up and slide back tail first. With "Paper bends" on, its card says how far the paper bent, but it is drawn flat: the picture moves the sheet as one flat piece. The reasons are in [blank-sheet.md](flight/blank-sheet.md).
 
 ## Saving and opening planes
 

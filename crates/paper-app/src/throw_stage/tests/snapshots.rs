@@ -157,12 +157,22 @@ fn the_replay_on_a_desktop() {
     golden::check(FOLDER, "replay-desktop", &mut player.app);
 }
 
-/// The switch "Paper bends" on, once the bending is worked out (D73).
+/// The switch "Paper bends" on, once the bending is worked out (D73), in
+/// the open section "Simulation" (request 186).
 fn bending(mut player: Player) -> Player {
     player.state().paper = Paper::Bending;
+    player.app.advance(FRAME);
+    open_simulation(&mut player);
     player.app.advance(1.0);
     assert_eq!(player.session().airframe.readiness(), Readiness::Ready);
     player
+}
+
+/// Opens the section "Simulation" where the throw panel is in sight.
+fn open_simulation(player: &mut Player) {
+    if player.app.is_visible("throw-simulation") && !player.app.is_visible("throw-bends") {
+        player.app.click("throw-simulation").expect("the button is in sight");
+    }
 }
 
 #[test]
@@ -178,6 +188,8 @@ fn paper_that_bends_on_a_desktop() {
 fn paper_that_bends_on_a_phone() {
     let mut player = bending(phone());
     player.app.core_mut().set_sheet_open(true);
+    player.app.advance(0.5);
+    open_simulation(&mut player);
     player.app.advance(0.5);
     golden::check(FOLDER, "bending-phone", &mut player.app);
 }
@@ -197,6 +209,33 @@ fn a_bent_plane_in_flight_on_a_desktop() {
     player.app.advance(0.9);
     assert!(player.flying().flight.most_bent().is_some_and(|bent| bent.degrees() > 5.0), "it bends");
     golden::check(FOLDER, "bent-in-flight-desktop", &mut player.app);
+}
+
+/// The force arrows on the dart in flight (D115), 0.5 s of frames after a
+/// firm throw. A real flight of `paper-flight`: the forces come from there.
+fn forces_in_flight(mut player: Player) -> Player {
+    player.app.click("throw-forces").expect("among the tools");
+    player.state().speed = 9.0;
+    player.state().mode = ThrowMode::Exact;
+    player.app.advance(FRAME);
+    player.app.click("throw").expect("the exact values have their button");
+    player.app.advance(0.5);
+    for label in ["forces-weight", "forces-lift", "forces-drag"] {
+        assert!(player.app.is_visible(label), "{label}");
+    }
+    player
+}
+
+#[test]
+fn the_force_arrows_in_flight_on_a_desktop() {
+    let mut player = forces_in_flight(desktop());
+    golden::check(FOLDER, "forces-desktop", &mut player.app);
+}
+
+#[test]
+fn the_force_arrows_in_flight_on_a_phone() {
+    let mut player = forces_in_flight(phone());
+    golden::check(FOLDER, "forces-phone", &mut player.app);
 }
 
 /// The Basic thrown at 25 m/s with stiff paper folds up (D68): it ends,

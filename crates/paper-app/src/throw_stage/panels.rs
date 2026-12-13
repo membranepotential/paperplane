@@ -23,7 +23,7 @@ use super::flight::{self, Flown, Pace, Path, Readiness, Reading};
 use super::phase::{Aiming, Card, Hand, Landed, Phase, Replay, Series, SeriesDone, SeriesThrow};
 use super::record::{self, Log, Record};
 use super::session::{Look, Session, pending};
-use super::settings::{Paper, ThrowMode, range};
+use super::settings::{Paper, PaperStiffness, ThrowMode, range};
 use super::text::ToolWords;
 use super::{SERIES_THROWS, ThrowState, ThrowTab, balance, text};
 use crate::screen::{Areas, PanelAreas, ScreenFrame};
@@ -62,6 +62,8 @@ pub enum Command {
     /// Take the result card off the view, and put it back.
     HideCard,
     ShowCard,
+    /// The switch "Forces" (D115).
+    ToggleForces,
 }
 
 /// What the panels did in a frame.
@@ -113,8 +115,9 @@ pub fn show(
             let room = left.width() - 2.0 * theme::SPACE_3;
             let words = tool_words(ui, false, short_card(cards), room);
             let foot = tools_height(ui, words, false, short_card(cards), room);
+            let shows = Shows { session, forces: state.forces };
             let throw = |ui: &mut Ui| throw_panel(ui, session, state, presses, touch, false);
-            let tools = |ui: &mut Ui| tools(ui, presses, session, words, cards);
+            let tools = |ui: &mut Ui| tools(ui, presses, shows, words, cards);
             let (throw, tools) = widgets::panel_with_foot(ui, "throw-panel", left, foot, throw, tools);
             let throw = throw.or(tools);
             let flight = widgets::panel(ui, "flight-panel", right, |ui| flight_panel(ui, session, state, false));
@@ -139,8 +142,8 @@ pub fn show(
         let gap = ui.spacing().item_spacing.y;
         let (mut command, mut top) = (None, view.top() + theme::SPACE_2);
         for (index, line) in tool_lines(ui, words, with_throw, hides, room).into_iter().enumerate() {
-            let (pressed, rect) =
-                over_the_view(ui, view, top, index, |ui| tool_line(ui, presses, session, words, line));
+            let shows = Shows { session, forces: state.forces };
+            let (pressed, rect) = over_the_view(ui, view, top, index, |ui| tool_line(ui, presses, shows, words, line));
             command = command.or(pressed);
             top = rect.bottom() + gap;
         }
@@ -292,6 +295,13 @@ impl Presses {
         ui.push_id(name, |ui| widgets::tool_button(ui, TestId::new(name), label, selected, enabled)).inner.clicked()
     }
 
+    /// A tool that is a switch, on while `on`, with the tooltip `note`.
+    fn switch_tool(self, ui: &mut Ui, name: &'static str, label: &str, on: bool, note: &str) -> bool {
+        let enabled = self.live;
+        let button = |ui: &mut Ui| widgets::tool_button(ui, TestId::new(name), label, on, enabled).on_hover_text(note);
+        ui.push_id(name, button).inner.clicked()
+    }
+
     /// A filled button.
     fn primary(self, ui: &mut Ui, name: &'static str, label: &str, enabled: bool) -> bool {
         let enabled = enabled && self.live;
@@ -317,9 +327,10 @@ fn can_throw(phase: &Phase) -> bool {
     }
 }
 
-/// The throw panel: the switch "Paper bends" (D73), the switch between the
-/// two ways to throw, how to aim or the exact fields, the speeds the plane
-/// takes, and its balance. The tools stand under it (D116).
+/// The throw panel: the switch between the two ways to throw, how to aim
+/// or the exact fields, the speeds the plane takes, its balance, and the
+/// section "Simulation" with the switch "Paper bends" (D73). The tools
+/// stand under it (D116).
 ///
 /// With the exact fields, "Throw" stands above them, where it shows without
 /// scrolling in every window (D18: the main action of a state is always in
@@ -338,38 +349,95 @@ fn throw_panel(
     touch: bool,
     narrow: bool,
 ) -> Option<Command> {
-    // The switch "Paper bends" takes no row of its own: under it, the speed
-    // and the balance stay in sight without scrolling. It stands at the
-    // right of the title, or beside "Set the throw by numbers" in the sheet
-    // of a phone, which has no title. A sheet too narrow for both, such as
-    // one 296 points wide, says "By numbers": in the Throw tab, under its
-    // name, that names what the numbers set.
+    // The button of the section "Simulation" takes no row of its own: under
+    // it, the speed and the balance stay in sight without scrolling. It
+    // stands at the right of the title, or beside "Set the throw by
+    // numbers" in the sheet of a phone, which has no title. A sheet too
+    // narrow for both, such as one 296 points wide, says "By numbers": in
+    // the Throw tab, under its name, that names what the numbers set.
     let mut exact = state.mode == ThrowMode::Exact;
-    let mut bends = state.paper == Paper::Bending;
-    let bends_switch = |ui: &mut Ui, bends: &mut bool| {
-        widgets::toggle(ui, TestId::new("throw-bends"), text::PAPER_BENDS, bends).on_hover_text(text::PAPER_BENDS_NOTE);
+    let id = ui.make_persistent_id("throw-simulation");
+    let mut open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
+    let section = |ui: &mut Ui, open: &mut bool| {
+        let id = TestId::new("throw-simulation");
+        if widgets::tool_button(ui, id, text::SIMULATION, *open, true).on_hover_text(text::SIMULATION_NOTE).clicked() {
+            *open = !*open;
+        }
     };
     if narrow {
         let gap = theme::SPACE_3 + ui.spacing().item_spacing.x;
-        let both = widgets::toggle_width(ui, text::EXACT) + gap + widgets::toggle_width(ui, text::PAPER_BENDS);
+        let both = widgets::toggle_width(ui, text::EXACT) + gap + tools_width(ui, &[text::SIMULATION]);
         let words = if both <= ui.available_width() { text::EXACT } else { text::EXACT_SHORT };
         ui.horizontal_wrapped(|ui| {
             widgets::toggle(ui, TestId::new("throw-exact"), words, &mut exact);
             ui.add_space(theme::SPACE_3);
-            bends_switch(ui, &mut bends);
+            section(ui, &mut open);
         });
     } else {
         ui.horizontal(|ui| {
             widgets::panel_title(ui, text::THROW);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| bends_switch(ui, &mut bends));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| section(ui, &mut open));
         });
+    }
+    ui.data_mut(|data| data.insert_temp(id, open));
+    if open {
+        simulation(ui, session, state);
     }
     if !narrow {
         widgets::toggle(ui, TestId::new("throw-exact"), text::EXACT, &mut exact);
     }
     state.mode = if exact { ThrowMode::Exact } else { ThrowMode::AimAndHold };
+    throw_fields(ui, session, state, presses, touch, narrow)
+}
+
+/// The section "Simulation" (request 186), under the title of the throw
+/// panel while its button is on: closed at the start of a session, and as
+/// simple as the owner asked, with two controls only. The switch "Paper
+/// bends" (D73) with the line under it, and the paper's stiffness
+/// ([`PaperStiffness`]).
+fn simulation(ui: &mut Ui, session: &Session, state: &mut ThrowState) {
+    let mut bends = state.paper == Paper::Bending;
+    widgets::toggle(ui, TestId::new("throw-bends"), text::PAPER_BENDS, &mut bends)
+        .on_hover_text(text::PAPER_BENDS_NOTE);
     state.paper = if bends { Paper::Bending } else { Paper::Stiff };
     paper_note(ui, session, state.paper);
+    stiffness_slider(ui, &mut state.stiffness);
+    widgets::separator(ui);
+}
+
+/// The steps of the slider "Stiffness", in powers of two: a fifth more or
+/// less per step, sixteen steps from a quarter to four times copy paper.
+const STIFFNESS_STEP: f64 = 0.25;
+
+/// The slider of the paper's stiffness, evenly in powers of two, with its
+/// value in times copy paper. Test name `throw-stiffness`.
+fn stiffness_slider(ui: &mut Ui, stiffness: &mut PaperStiffness) {
+    widgets::number_readout(ui, text::STIFFNESS, &text::stiffness(*stiffness));
+    let mut doublings = stiffness.doublings();
+    let height = widgets::metrics(ui).control_height;
+    let slider = egui::Slider::new(&mut doublings, PaperStiffness::DOUBLINGS).step_by(STIFFNESS_STEP);
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.spacing_mut().interact_size.y = height;
+            ui.add(slider.show_value(false).text(""))
+        })
+        .inner
+        .on_hover_text(text::STIFFNESS_NOTE);
+    registry::record(ui, TestId::new("throw-stiffness"), &response, true);
+    *stiffness = PaperStiffness::from_doublings(doublings);
+}
+
+/// The fields of the throw panel under its switch of the way to throw: how
+/// to aim or the exact fields, the speeds the plane takes, and its balance.
+fn throw_fields(
+    ui: &mut Ui,
+    session: &Session,
+    state: &mut ThrowState,
+    presses: Presses,
+    touch: bool,
+    narrow: bool,
+) -> Option<Command> {
     let handling = session.airframe.handling();
     // The two lines about the plane's stiff handling read longer with
     // bending paper: each keeps the place of its longer reading, so the
@@ -681,13 +749,15 @@ fn lines<'a>(session: &'a Session, log: &'a Log) -> Record<'a> {
 
 /// The places of the tools (D116), in their order: "Throw" in a phone's
 /// place with the exact fields, one place for "Throw it 20 times", "Skip to
-/// the end" and "Stop", "Repeat the throw", "Show the result" where the
+/// the end" and "Stop", "Repeat the throw", the switch "Forces" (D115),
+/// "Show the result" where the
 /// result's card can be taken away, and the way back to the screen's camera.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
     Throw,
     Phase,
     Repeat,
+    Forces,
     ShowCard,
     Camera,
 }
@@ -700,6 +770,7 @@ fn tool_lines(ui: &Ui, words: &ToolWords, with_throw: bool, hides: bool, room: f
         with_throw.then(|| (Place::Throw, tools_width(ui, &[text::THROW]))),
         Some((Place::Phase, tools_width(ui, &[words.series, words.skip, words.stop_series]))),
         Some((Place::Repeat, tools_width(ui, &[words.repeat]))),
+        Some((Place::Forces, tools_width(ui, &[words.forces]))),
         hides.then(|| (Place::ShowCard, tools_width(ui, &[words.show_card]))),
         Some((Place::Camera, tools_width(ui, &[words.follow, words.reset_view]))),
     ];
@@ -733,16 +804,23 @@ fn tools_height(ui: &Ui, words: &ToolWords, with_throw: bool, hides: bool, room:
 /// every phase and is off while it has nothing to do (D92). `cards` is the
 /// room of the cards over the view, which says whether the result's card
 /// can be taken away.
-fn tools(ui: &mut Ui, presses: Presses, session: &Session, words: &ToolWords, cards: Rect) -> Option<Command> {
+fn tools(ui: &mut Ui, presses: Presses, shown: Shows<'_>, words: &ToolWords, cards: Rect) -> Option<Command> {
     let lines = tool_lines(ui, words, false, short_card(cards), ui.available_width());
-    lines.into_iter().fold(None, |command, line| command.or(tool_line(ui, presses, session, words, line)))
+    lines.into_iter().fold(None, |command, line| command.or(tool_line(ui, presses, shown, words, line)))
+}
+
+/// What the tools show: the session, and whether the switch "Forces" is on.
+#[derive(Clone, Copy)]
+struct Shows<'a> {
+    session: &'a Session,
+    forces: bool,
 }
 
 /// One line of the tools, each in its place of [`tool_lines`].
 fn tool_line(
     ui: &mut Ui,
     presses: Presses,
-    session: &Session,
+    shown: Shows<'_>,
     words: &ToolWords,
     line: Vec<(Place, f32)>,
 ) -> Option<Command> {
@@ -754,7 +832,7 @@ fn tool_line(
             let pressed = ui
                 .allocate_ui(size, |ui| {
                     ui.set_min_size(size);
-                    tool(ui, presses, session, words, place)
+                    tool(ui, presses, shown, words, place)
                 })
                 .inner;
             command = command.or(pressed);
@@ -764,7 +842,8 @@ fn tool_line(
 }
 
 /// The tool at `place` (see [`Place`]).
-fn tool(ui: &mut Ui, presses: Presses, session: &Session, words: &ToolWords, place: Place) -> Option<Command> {
+fn tool(ui: &mut Ui, presses: Presses, shown: Shows<'_>, words: &ToolWords, place: Place) -> Option<Command> {
+    let Shows { session, forces } = shown;
     let phase = &session.phase;
     match place {
         Place::Throw => presses.primary(ui, "throw", text::THROW, can_throw(phase)).then_some(Command::Throw),
@@ -784,6 +863,11 @@ fn tool(ui: &mut Ui, presses: Presses, session: &Session, words: &ToolWords, pla
         Place::Repeat => presses
             .tool(ui, "throw-repeat", words.repeat, false, phase.to_repeat().is_some())
             .then_some(Command::Repeat),
+        // A switch with its place in every phase (D115): it can be flipped
+        // where no arrows show, and they come with the next flight.
+        Place::Forces => presses
+            .switch_tool(ui, "throw-forces", words.forces, forces, text::FORCES_NOTE)
+            .then_some(Command::ToggleForces),
         Place::ShowCard => {
             let hidden = matches!(phase, Phase::Landed(Landed { card: Card::Hidden, .. }));
             presses.tool(ui, "card-show", words.show_card, false, hidden).then_some(Command::ShowCard)
@@ -983,7 +1067,7 @@ fn result_card(
     };
     let unbent = (flown.paper() == Paper::Bending && flown.release_shape() == Some(ReleaseShape::Unsettled))
         .then_some(text::LEFT_UNBENT.to_owned());
-    let paper = text::paper_of(flown.most_bent());
+    let paper = text::paper_of(flown.bend());
     let change_in = step_to_change_in(tip.as_ref(), flat_sheet);
     let tip = tip.as_ref().map(|tip| text::advice(tip, flat_sheet));
     card(ui, "throw-result", view, |ui| {

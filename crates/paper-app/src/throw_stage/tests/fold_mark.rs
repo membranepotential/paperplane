@@ -98,7 +98,7 @@ fn the_bending_basic_tossed_45_degrees_up_says_what_happened() {
     player.state().speed = 17.0;
     player.state().angles.elevation = Angle::from_degrees(45.0);
     player.app.advance(FRAME);
-    player.app.click("throw-bends").expect("the switch is there");
+    player.flip_paper();
     player.until_bent();
     player.until_marked(Paper::Bending);
     let angles = player.state().angles;

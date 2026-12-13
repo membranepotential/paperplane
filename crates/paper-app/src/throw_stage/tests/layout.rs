@@ -596,6 +596,10 @@ fn the_switch_paper_bends_moves_no_control() {
         player.app.core_mut().set_sheet_open(true);
         // The sheet of the phone opens before the bending model comes.
         player.app.advance(0.5);
+        // The switch stands in the section "Simulation" (request 186):
+        // opening the section moves the controls under it, the switch not.
+        player.app.click("throw-simulation").expect("the throw panel has the section");
+        player.app.advance(FRAME);
         for mode in [ThrowMode::Exact, ThrowMode::AimAndHold] {
             player.state().mode = mode;
             player.state().paper = Paper::Stiff;
@@ -606,7 +610,7 @@ fn the_switch_paper_bends_moves_no_control() {
             player.app.advance(FRAME);
             let stiff = control_places(&player);
             assert_eq!(stiff, waiting, "{name}, {mode:?}: the bending model came");
-            player.app.click("throw-bends").expect("the switch is in the panel");
+            player.flip_paper();
             player.app.advance(FRAME);
             assert_eq!(player.state().paper, Paper::Bending);
             assert_eq!(control_places(&player), stiff, "{name}, {mode:?}: the switch went on");

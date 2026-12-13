@@ -196,6 +196,8 @@ pub enum Event {
     SeriesEnded { throws: usize },
     /// The way of throwing changed.
     ThrowMode { mode: ThrowModeName },
+    /// The switch "Forces" of the throw screen was flipped (D115).
+    Forces { on: bool },
     /// A drag of the throw arrow ended (D118): the part dragged, and the
     /// throw the arrow then shows, in metres per second and degrees.
     ArrowSet { part: ArrowPart, speed: f64, elevation: f64, heading: f64 },
@@ -329,9 +331,10 @@ pub enum RefusedPart {
 /// are the usual native way, and it has no `asked`, `answered`,
 /// `written_without_dialog` and `listed_without_dialog` (D127); format 8
 /// has no `arrow_set` event, and a press on the throw screen's hall aimed
-/// and charged a throw where it now turns the view (D117, D118). This
-/// build reads them all.
-pub const FORMAT: u32 = 9;
+/// and charged a throw where it now turns the view (D117, D118); format 9
+/// has no `forces` event: its sessions replay with the force arrows off
+/// (D115). This build reads them all.
+pub const FORMAT: u32 = 10;
 
 /// The commit this program was built from, as `build.rs` found it.
 pub const COMMIT: &str = env!("PAPERPLANE_COMMIT");

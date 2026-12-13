@@ -27,6 +27,7 @@ mod input;
 mod integrator;
 mod paper;
 mod record;
+mod telemetry;
 mod throw;
 
 use std::sync::Arc;
@@ -46,6 +47,7 @@ pub use hall::{Landing, Obstacle};
 pub use input::{MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Quantity, SimulationError};
 pub use paper::{PaperFlight, PaperMode, Plane};
 pub use record::{Trajectory, simulate, simulate_paper, simulate_with_structure};
+pub use telemetry::{Forces, Loaded, PanelBend, forces};
 pub use throw::ThrowParams;
 
 use equations::{Equations, total_inertia};

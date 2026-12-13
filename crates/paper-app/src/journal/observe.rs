@@ -73,6 +73,7 @@ struct Seen {
     notice: Option<String>,
     told: Option<Told>,
     mode: ThrowModeName,
+    forces: bool,
     lightened: bool,
     too_small: Option<TooSmall>,
 }
@@ -92,6 +93,7 @@ impl Seen {
             notice: core.notice_shown().map(str::to_owned),
             told,
             mode: app.throw.mode.into(),
+            forces: app.throw.forces,
             lightened: core.lightened(),
             too_small: core.too_small(),
         }
@@ -247,6 +249,9 @@ impl Observer {
         }
         if now.mode != before.mode {
             journal.emit(Event::ThrowMode { mode: now.mode });
+        }
+        if now.forces != before.forces {
+            journal.emit(Event::Forces { on: now.forces });
         }
         if now.lightened && !before.lightened {
             journal.emit(Event::Lightened);

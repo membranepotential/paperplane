@@ -43,7 +43,7 @@ pub use self::airframe::{Airframe, Airframes, Missing, is_flat_sheet};
 #[cfg(test)]
 pub(crate) use self::bending::READY_AFTER;
 pub use self::bending::{RUNS_BESIDE, Readiness, Unbendable};
-pub use self::flown::{Flown, Path, Reading, pose};
+pub use self::flown::{Bend, Flown, Path, Reading, pose};
 pub use self::fold_search::MOST_SCAN_FRAMES;
 #[cfg(test)]
 pub(crate) use self::fold_search::{SCAN_PLACES, SCAN_STEP};

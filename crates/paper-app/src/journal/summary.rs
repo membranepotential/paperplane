@@ -421,6 +421,7 @@ fn describe(event: &Event) -> Option<String> {
         Event::SeriesStarted { settings } => format!("series of throws at {:.2} m/s", settings.speed),
         Event::SeriesEnded { throws } => format!("series ended after {throws} throws"),
         Event::ThrowMode { mode } => format!("way of throwing: {mode:?}"),
+        Event::Forces { on } => format!("force arrows {}", if *on { "on" } else { "off" }),
         Event::ArrowSet { part, speed, elevation, heading } => {
             let part = match part {
                 ArrowPart::Head => "head",

@@ -19,6 +19,7 @@ mod bending;
 mod edges;
 mod flying;
 mod fold_mark;
+mod forces;
 mod input;
 mod landing;
 mod layout;
@@ -212,6 +213,15 @@ impl Player {
             self.app.click("throw-exact").expect("the throw panel has the switch");
         }
         self.app.click("throw").expect("the exact values have their button");
+    }
+
+    /// Flips the switch "Paper bends" (D73), opening the section
+    /// "Simulation" that holds it first if it is closed (request 186).
+    fn flip_paper(&mut self) {
+        if !self.app.is_visible("throw-bends") {
+            self.app.click("throw-simulation").expect("the throw panel has the section");
+        }
+        self.app.click("throw-bends").expect("the section has the switch");
     }
 
     /// Skips to the end of the flight in the air. Not through the "Skip"

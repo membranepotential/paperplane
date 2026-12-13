@@ -405,3 +405,64 @@ fn the_step_budget_is_measured() {
         each * FAST_STEPS_PER_FRAME as f64 * 1e3
     );
 }
+
+/// A flight of bending paper of `plane` thrown by `thrown`, to its end.
+fn bending_flight(plane: PlaneGeometry, thrown: ThrowSettings) -> Flown {
+    let mut airframe = Airframe::new(&Arc::new(plane), &Environment::default()).expect("it flies");
+    airframe.bend_now();
+    let flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Bending).expect("the model is there");
+    let mut flight = flight.expect("a throw inside the hall");
+    loop {
+        if let Some(end) = flight.advance(1.0, Pace::Fast) {
+            return flight.flown(end);
+        }
+    }
+}
+
+/// Weakness 161: the card reads how far the paper bent between the folds,
+/// so a blank sheet, which has no fold, no longer reads "bent up to 0.0°".
+/// A dart reads both numbers. A hard throw of each.
+#[test]
+fn the_card_says_how_far_the_paper_bent_between_its_folds() {
+    let hard = throw(14.0, 3.0, 0.0);
+    let sheet = bending_flight(paper_fold::fixtures::flat_sheet(), hard).bend().expect("bending paper");
+    let program = paper_fold::Preset::ClassicDart.program();
+    let classic = paper_fold::shape(&paper_fold::fold(&program).unwrap(), &program.shape).unwrap();
+    let dart = bending_flight(classic, hard).bend().unwrap();
+    use crate::throw_stage::text;
+    println!("sheet: {}", text::paper_of(Some(sheet)));
+    println!("classic dart: {}", text::paper_of(Some(dart)));
+    assert_eq!(sheet.at_fold, None, "a sheet has no fold");
+    assert!(sheet.inside.expect("its mesh is rebuilt").degrees() > 20.0, "{sheet:?}");
+    assert!(dart.at_fold.is_some() && dart.inside.is_some_and(|inside| inside.degrees() > 0.1), "{dart:?}");
+    assert!(!text::paper_of(Some(sheet)).contains("fold"), "the sheet's card names no fold");
+}
+
+/// Request 186: the slider "Stiffness" works the plane out anew for the
+/// new paper, and stiffer paper bends less in the same throw.
+#[test]
+fn stiffer_paper_bends_less() {
+    use crate::throw_stage::settings::PaperStiffness;
+    let mut soft = airframe();
+    soft.set_paper(PaperStiffness::from_doublings(-2.0));
+    let mut stiff = airframe();
+    soft.bend_now();
+    assert!(soft.readiness() == Readiness::Ready);
+    stiff.set_paper(PaperStiffness::from_doublings(2.0));
+    assert!(!stiff.is_stiffened(), "a new paper is worked out anew");
+    stiff.bend_now();
+    let most = |airframe: &Airframe| {
+        let flight = Flight::start(airframe, throw(12.0, 5.0, 0.0), Environment::default(), Paper::Bending);
+        let mut flight = flight.expect("the model is there").expect("in the hall");
+        let end = loop {
+            if let Some(end) = flight.advance(1.0, Pace::Fast) {
+                break end;
+            }
+        };
+        let bend = flight.flown(end).bend().expect("bending paper");
+        bend.at_fold.unwrap().degrees().max(bend.inside.unwrap().degrees())
+    };
+    let (soft, stiff) = (most(&soft), most(&stiff));
+    println!("a quarter of copy paper bends up to {soft:?}, four times copy paper {stiff:?}");
+    assert!(soft > 2.0 * stiff);
+}

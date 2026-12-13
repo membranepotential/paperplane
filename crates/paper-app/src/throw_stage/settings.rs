@@ -23,6 +23,58 @@ pub enum ThrowMode {
 /// stands. The screen calls it `Paper`, the word of the switch.
 pub use paper_flight::PaperMode as Paper;
 
+/// How stiff the paper is, as a multiple of the stiffness of copy paper of
+/// 80 g/m², the defaults of `StiffnessParams`: the slider "Stiffness" of the
+/// section "Simulation" (request 186). It scales the bending of the sheet
+/// and of its creases alike, so the plane's bending model, the mark "can
+/// fold up" and every throw follow it. Kept in memory only, as "Paper
+/// bends" is (D73).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PaperStiffness {
+    /// The factor as a power of two, within [`PaperStiffness::DOUBLINGS`]:
+    /// the slider moves evenly between halving and doubling.
+    doublings: f64,
+}
+
+impl PaperStiffness {
+    /// The paper the model is made for.
+    pub const COPY_PAPER: PaperStiffness = PaperStiffness { doublings: 0.0 };
+    /// From a quarter of copy paper's stiffness to four times it: the
+    /// thinnest and the stiffest papers a plane is folded of differ by
+    /// about that much (bending stiffness grows with the cube of the
+    /// thickness).
+    pub const DOUBLINGS: std::ops::RangeInclusive<f64> = -2.0..=2.0;
+
+    /// The stiffness `doublings` powers of two from copy paper, held to
+    /// [`PaperStiffness::DOUBLINGS`].
+    pub fn from_doublings(doublings: f64) -> PaperStiffness {
+        let (low, high) = (*Self::DOUBLINGS.start(), *Self::DOUBLINGS.end());
+        PaperStiffness { doublings: if doublings.is_finite() { doublings.clamp(low, high) } else { 0.0 } }
+    }
+
+    pub fn doublings(self) -> f64 {
+        self.doublings
+    }
+
+    /// The factor on copy paper's stiffness.
+    pub fn times(self) -> f64 {
+        self.doublings.exp2()
+    }
+
+    /// The stiffness values of `paper-flight` for this paper: the bending
+    /// moduli and the creases scaled by [`PaperStiffness::times`].
+    pub fn params(self) -> paper_flight::structure::StiffnessParams {
+        let copy = paper_flight::structure::StiffnessParams::default();
+        let times = self.times();
+        paper_flight::structure::StiffnessParams {
+            modulus_machine: copy.modulus_machine * times,
+            modulus_cross: copy.modulus_cross * times,
+            crease_stiffness: copy.crease_stiffness * times,
+            ..copy
+        }
+    }
+}
+
 /// The angles of a throw.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ReleaseAngles {

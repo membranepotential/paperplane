@@ -13,8 +13,9 @@ use paper_flight::{
 use paper_geom::Angle;
 
 use super::ThrowTab;
-use super::flight::Unbendable;
-use super::settings::{FASTEST, Gauge, Paper, Strength, ThrowSettings};
+use super::flight::{Bend, Unbendable};
+use super::forces::Force;
+use super::settings::{FASTEST, Gauge, Paper, PaperStiffness, Strength, ThrowSettings};
 use crate::ui::number::shown_number;
 use crate::ui::widgets::Unit;
 
@@ -248,6 +249,8 @@ pub struct ToolWords {
     /// Back from the player's own view of the plane in the hand.
     pub reset_view: &'static str,
     pub show_card: &'static str,
+    /// The switch of the force arrows (D115).
+    pub forces: &'static str,
 }
 
 pub const TOOLS: ToolWords = ToolWords {
@@ -258,6 +261,7 @@ pub const TOOLS: ToolWords = ToolWords {
     follow: "Follow the plane",
     reset_view: "Reset the view",
     show_card: "Show the result",
+    forces: FORCES,
 };
 
 /// The tools where the full words take more lines: in a side panel, and on
@@ -270,7 +274,24 @@ pub const TOOLS_SHORT: ToolWords = ToolWords {
     follow: "Follow",
     reset_view: "Reset view",
     show_card: "Result",
+    forces: FORCES,
 };
+
+// The force arrows (D115).
+pub const FORCES: &str = "Forces";
+/// The tooltip of the switch "Forces": what the numbers of the labels mean.
+pub const FORCES_NOTE: &str = "The forces on the plane, in times its weight.";
+
+/// The label of a force arrow: its name and the force in times the weight,
+/// with one decimal, such as "Lift 1.0×".
+pub fn force_label(force: Force, times_weight: f64) -> String {
+    let name = match force {
+        Force::Weight => "Weight",
+        Force::Lift => "Lift",
+        Force::Drag => "Drag",
+    };
+    format!("{name} {times_weight:.1}×")
+}
 pub const HIDE_CARD: &str = "Hide";
 pub const SLOW_MOTION: &str = "Slow motion";
 pub const CLOSE_REPLAY: &str = "Back to the result";
@@ -511,6 +532,20 @@ pub fn series_of(base: &ThrowSettings) -> String {
     format!("Each close to {}.", described(base))
 }
 
+// The section "Simulation" of the throw panel (request 186).
+pub const SIMULATION: &str = "Simulation";
+pub const SIMULATION_NOTE: &str = "How the paper behaves in the air.";
+pub const STIFFNESS: &str = "Stiffness";
+pub const STIFFNESS_NOTE: &str =
+    "How stiff the paper is, against copy paper. The plane is worked out anew when you let go.";
+
+/// The paper's stiffness as the slider reads it, such as "1.0× copy paper"
+/// or "0.59× copy paper".
+pub fn stiffness(stiffness: PaperStiffness) -> String {
+    let times = stiffness.times();
+    format!("{}× copy paper", shown_number(times, if times < 1.0 { 2 } else { 1 }))
+}
+
 // The switch "Paper bends" (D73).
 pub const PAPER_BENDS: &str = "Paper bends";
 /// True of every plane that bends. Whether and from which speed it folds
@@ -545,12 +580,22 @@ pub fn cannot_bend(why: Unbendable) -> &'static str {
 /// a real throw does not have.
 pub const LEFT_UNBENT: &str = "It left the hand unbent: its bend at the release could not be worked out.";
 
-/// How the paper of a flight behaved, on its card: `most` is the largest
-/// turn of a part against its fold line, `None` for stiff paper.
-pub fn paper_of(most: Option<Angle>) -> String {
-    match most {
+/// How the paper of a flight behaved, on its card: how far it bent at its
+/// folds and between them (weakness 161), `None` for stiff paper. A plane
+/// without a fold that turns, such as a blank sheet, names only the bend
+/// in the paper.
+pub fn paper_of(bend: Option<Bend>) -> String {
+    let degrees = |angle: Angle| Unit::Degrees.format(angle.degrees());
+    match bend {
         None => "Stiff paper.".to_owned(),
-        Some(most) => format!("Bending paper: a part bent up to {} at its fold.", Unit::Degrees.format(most.degrees())),
+        Some(Bend { at_fold: Some(fold), inside: Some(inside) }) => {
+            format!("Bending paper: bent up to {} at a fold, {} between folds.", degrees(fold), degrees(inside))
+        }
+        Some(Bend { at_fold: Some(fold), inside: None }) => {
+            format!("Bending paper: bent up to {} at a fold.", degrees(fold))
+        }
+        Some(Bend { at_fold: None, inside: Some(inside) }) => format!("Bending paper: bent up to {}.", degrees(inside)),
+        Some(Bend { at_fold: None, inside: None }) => "Bending paper.".to_owned(),
     }
 }
 

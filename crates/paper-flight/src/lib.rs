@@ -24,6 +24,7 @@ pub use flight::{
     MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle, PaperFlight, PaperMode, Plane, Quantity, Simulation, SimulationError,
     Strain, ThrowParams, Trajectory, simulate, simulate_paper, simulate_with_structure,
 };
+pub use flight::{Forces, Loaded, PanelBend, forces};
 pub use handling::{Balance, BalanceVerdict, BankAfterError, Glide, Handling, SpeedRange, Trim, YawStability};
 pub use model::{FlightModel, ModelError};
 pub use polar::{Causes, Polar, PolarPoint};

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use paper_flight::flex::{FlexModel, ReleaseShape, Shape};
 use paper_flight::{
-    AeroParams, Ending, Environment, Handling, PHYSICS_DT, PaperFlight, Plane, RigidState, Simulation, SimulationError,
-    ThrowParams, Trajectory,
+    AeroParams, Ending, Environment, Forces, Handling, PHYSICS_DT, PanelBend, PaperFlight, Plane, RigidState,
+    Simulation, SimulationError, ThrowParams, Trajectory,
 };
 use paper_fold::PlaneGeometry;
 use paper_geom::Angle;
@@ -72,6 +72,13 @@ pub(super) struct Bending {
     /// The largest turn of a part against its fold line at each kept
     /// state, radians.
     pub(super) turns: Vec<f64>,
+    /// The mesh that measures the bend inside the panels, where it can be
+    /// rebuilt; `None` for the test throws of the mark "can fold up",
+    /// which read no bend.
+    pub(super) panels: Option<PanelBend>,
+    /// The steepest paper against its panel at each kept state, radians
+    /// (weakness 161). Empty without `panels`.
+    pub(super) curves: Vec<f64>,
 }
 
 impl Bending {
@@ -84,6 +91,9 @@ impl Bending {
     pub(super) fn keep(&mut self) {
         let shape = self.shape();
         self.turns.push(largest_turn(&self.flex, &shape));
+        if let Some(panels) = &self.panels {
+            self.curves.push(panels.steepest(&self.flex, &shape).radians());
+        }
         self.shapes.push(shape);
     }
 }
@@ -103,7 +113,8 @@ impl Stepper {
         Ok(match PaperFlight::new(plane, paper, throw, environment, AeroParams::default())? {
             PaperFlight::Stiff(simulation) => Stepper::Stiff(simulation),
             PaperFlight::Bending { simulation, flex } => {
-                Stepper::Bending(Bending { simulation, flex, shapes: Vec::new(), turns: Vec::new() })
+                let (shapes, turns, curves) = (Vec::new(), Vec::new(), Vec::new());
+                Stepper::Bending(Bending { simulation, flex, shapes, turns, panels: None, curves })
             }
         })
     }
@@ -163,6 +174,9 @@ impl Flight {
     ) -> Option<Result<Flight, SimulationError>> {
         let plane = airframe.plane()?;
         Some(Stepper::new(plane, paper, thrown.params(), environment).map(|mut stepper| {
+            if let Stepper::Bending(bending) = &mut stepper {
+                bending.panels = PanelBend::new(airframe.geometry(), &bending.flex);
+            }
             stepper.keep();
             let kept = vec![*stepper.simulation().state()];
             Flight { stepper, handling: airframe.handling, thrown, kept, steps: 0, owed: 0.0 }
@@ -203,6 +217,11 @@ impl Flight {
     /// Seconds since release.
     pub fn time(&self) -> f64 {
         self.stepper.simulation().time()
+    }
+
+    /// The forces on the plane now (D115), as `paper-flight` computes them.
+    pub fn forces(&self) -> Forces {
+        self.stepper.simulation().forces()
     }
 
     /// The plane now, in the hall.
@@ -266,7 +285,9 @@ impl Flight {
         let release = self.stepper.simulation().release_shape();
         let folded_up = matches!(end.ending(), Some(Ending::FoldedUp(_)));
         let shapes = match self.stepper {
-            Stepper::Bending(Bending { flex, shapes, turns, .. }) => Shapes::Bending(Bends { flex, shapes, turns }),
+            Stepper::Bending(Bending { flex, shapes, turns, curves, .. }) => {
+                Shapes::Bending(Bends { flex, shapes, turns, curves })
+            }
             Stepper::Stiff(simulation) => {
                 Shapes::Stiff { folded: folded_up.then(|| simulation.watched_plane()).flatten().map(Arc::new) }
             }
@@ -303,12 +324,18 @@ pub(super) struct Bends {
     pub(super) shapes: Vec<Shape>,
     /// The largest turn of a part at each state, radians.
     pub(super) turns: Vec<f64>,
+    /// The steepest paper against its panel at each state, radians: empty
+    /// where the mesh could not be rebuilt ([`PanelBend::new`]).
+    pub(super) curves: Vec<f64>,
 }
 
 /// Two records are equal if they are of the same model and kept the same.
 impl PartialEq for Bends {
     fn eq(&self, other: &Bends) -> bool {
-        Arc::ptr_eq(&self.flex, &other.flex) && self.shapes == other.shapes && self.turns == other.turns
+        Arc::ptr_eq(&self.flex, &other.flex)
+            && self.shapes == other.shapes
+            && self.turns == other.turns
+            && self.curves == other.curves
     }
 }
 

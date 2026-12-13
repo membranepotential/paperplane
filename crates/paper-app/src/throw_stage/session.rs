@@ -13,6 +13,7 @@ use super::arrow::{self, Grip, Hold, Targets};
 use super::camera::{Follow, OwnView, Steered};
 use super::controls::Controls;
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME};
+use super::forces;
 use super::panels::Command;
 use super::phase::{
     Aiming, Card, Charging, Face, Flying, Hand, Landed, Phase, Replay, Series, SeriesDone, SeriesThrow, SetThrow,
@@ -238,7 +239,9 @@ impl Session {
             );
         }
 
-        let scene = self.scene(plane, state);
+        let arrows = self.force_arrows(state);
+        let scene = self.scene(plane, state, &arrows, on_screen.eye);
+        forces::labels(ui, frame.view.rect, &arrows, |point| frame.view.to_screen(point));
         let camera = self.film(frame.dt, frame.view.rect, &on_screen);
         // The screen turns and zooms the player's view itself (`steer`).
         let pointer = Pointer::Screen;
@@ -248,6 +251,11 @@ impl Session {
         // How it bends, which both papers need for their rule of folding up
         // (D68), is worked out from the second frame on, beside the frames
         // that follow (D73).
+        // A new stiffness of the paper is taken once the slider is let go:
+        // the plane is then worked out anew (request 186).
+        if !ui.input(|input| input.pointer.any_down()) {
+            self.airframe.set_paper(state.stiffness);
+        }
         let mut waits = !self.airframe.is_stiffened() || self.airframe.readiness() == Readiness::Waiting;
         if self.shown {
             self.airframe.stiffen();
@@ -375,6 +383,12 @@ impl Session {
             (Command::ChangePlane(step), phase) => {
                 self.phase = phase;
                 return Some(Request::GoTo(step));
+            }
+            // In every phase: the arrows come with the next moment of a
+            // flight (D115).
+            (Command::ToggleForces, phase) => {
+                state.forces = !state.forces;
+                phase
             }
             (Command::Follow, phase) => {
                 self.look = Look::Staged;
