@@ -81,8 +81,8 @@ use paper_fold::{Panel, Paper, PlaneGeometry, SheetSize};
 use paper_geom::{Angle, DVec2, DVec3, Grammage, HALL, Hall, Thickness};
 
 use super::*;
-use crate::aero::air_load;
 use crate::aero::probe::moment;
+use crate::aero::{Terms, air_load};
 use crate::flex::checks::preset;
 use crate::{FlightReport, PHYSICS_DT};
 
@@ -594,6 +594,7 @@ fn the_pitching_moment_by_the_angle_of_attack() {
                 density: environment.air_density,
                 viscosity: environment.kinematic_viscosity,
                 params: &params,
+                terms: Terms::ALL,
             };
             let (force, torque) = air_load(model.lattices(), &flow);
             let added = moment().plane_torque(&model, &flow, environment.gravity).unwrap_or(DVec3::ZERO);

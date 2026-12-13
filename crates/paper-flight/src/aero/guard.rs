@@ -41,6 +41,12 @@ pub(crate) struct EnergyGuard {
 }
 
 impl EnergyGuard {
+    /// A guard that keeps every load: for a flow whose [`Terms`] leave the
+    /// guard out.
+    ///
+    /// [`Terms`]: super::Terms
+    pub(crate) const OFF: EnergyGuard = EnergyGuard { attached: 1.0, rest: 1.0 };
+
     /// `attached` and `rest` are the powers that the two groups of loads put
     /// into the motion, in watts; negative while they take energy out.
     pub(crate) fn new(attached: f64, rest: f64) -> EnergyGuard {
@@ -56,7 +62,9 @@ impl EnergyGuard {
 ///
 /// It judges the two groups of strip loads against each other
 /// ([`EnergyGuard`]), and the force of the turning air (D103, `−ω × p`)
-/// against all strip loads as the guard left them (`Simulation::motion_rate`).
+/// against all strip loads as the guard left them ([`PlaneAirLoad::of_strips`]).
+///
+/// [`PlaneAirLoad::of_strips`]: super::PlaneAirLoad::of_strips
 /// That force alone does work: in Kirchhoff's equations it comes with
 /// Munk's moment, and the pair does none, but the model leaves the moment
 /// out. Where the strip loads take out less than the force puts in, the

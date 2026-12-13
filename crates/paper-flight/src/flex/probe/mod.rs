@@ -60,7 +60,7 @@ use super::model::MeshModel;
 use super::motion::Weighted;
 use super::run::balance;
 use super::*;
-use crate::aero::Flow;
+use crate::aero::{Flow, Terms};
 use crate::lattice::PaperMotion;
 use crate::linalg::symmetric_eigen;
 use crate::structure::{MemberState, StiffnessParams, Structure};
@@ -107,6 +107,7 @@ fn flow_at(params: &AeroParams, speed: f64, alpha: f64) -> Flow<'_> {
         density: 1.225,
         viscosity: 1.4607e-5,
         params,
+        terms: Terms::ALL,
     }
 }
 

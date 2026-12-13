@@ -35,7 +35,9 @@ use std::sync::Arc;
 use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
-use crate::aero::{Flow, StripLoad, SurfaceLoad, air_load_and_kept, air_loads, kept, power};
+use crate::aero::{
+    Flow, ForceTorque, Kept, PlaneAirLoad, StripLoad, SurfaceLoad, Terms, air_load_and_kept, air_loads, plane_air_load,
+};
 use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};
 use crate::linalg::{Mat6, apply, inverse};
 use crate::structure::Member;
@@ -111,6 +113,9 @@ pub struct Simulation {
     guard: EnergyGuardActivity,
     /// The bending of a flexible or watched flight; `None` for a stiff one.
     flex: Option<Bending>,
+    /// The terms of the air's load that the flight sums: all of them, but
+    /// in a probe that leaves one out.
+    terms: Terms,
 }
 
 /// The bending of a flexible or watched flight, the moments it came close
@@ -174,22 +179,6 @@ impl GuardActivity {
     }
 }
 
-/// The smallest shares that the guard kept in the evaluations of one step:
-/// of a group of strip loads, and of the force of the turning air.
-#[derive(Debug, Clone, Copy)]
-struct Kept {
-    strips: f64,
-    turning: f64,
-}
-
-impl Kept {
-    const ALL: Kept = Kept { strips: 1.0, turning: 1.0 };
-
-    fn min(self, other: Kept) -> Kept {
-        Kept { strips: self.strips.min(other.strips), turning: self.turning.min(other.turning) }
-    }
-}
-
 impl Simulation {
     /// A flight at the moment of release. Fails if a number of the input is
     /// not usable or if the plane does not start inside the hall.
@@ -198,6 +187,17 @@ impl Simulation {
         throw: ThrowParams,
         environment: Environment,
         params: AeroParams,
+    ) -> Result<Self, SimulationError> {
+        Simulation::new_with_terms(model, throw, environment, params, Terms::ALL)
+    }
+
+    /// [`Simulation::new`], with the air summing the terms `terms`.
+    pub(crate) fn new_with_terms(
+        model: FlightModel,
+        throw: ThrowParams,
+        environment: Environment,
+        params: AeroParams,
+        terms: Terms,
     ) -> Result<Self, SimulationError> {
         check_input(&throw, &environment, &params)?;
         let state = throw.release();
@@ -213,6 +213,7 @@ impl Simulation {
             landing: None,
             guard: EnergyGuardActivity { strips: GuardActivity::NONE, turning: GuardActivity::NONE },
             flex: None,
+            terms,
         })
     }
 
@@ -231,7 +232,19 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
     ) -> Result<Self, SimulationError> {
-        Simulation::bending(flex, throw, environment, params, Coupling::Flown)
+        Simulation::bending(flex, throw, environment, params, Coupling::Flown, Terms::ALL)
+    }
+
+    /// [`Simulation::flexible`], with the air summing the terms `terms`.
+    #[cfg(test)]
+    pub(crate) fn flexible_with_terms(
+        flex: Arc<FlexModel>,
+        throw: ThrowParams,
+        environment: Environment,
+        params: AeroParams,
+        terms: Terms,
+    ) -> Result<Self, SimulationError> {
+        Simulation::bending(flex, throw, environment, params, Coupling::Flown, terms)
     }
 
     /// A flight of the stiff plane that ends by folding up as a flexible
@@ -253,7 +266,7 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
     ) -> Result<Self, SimulationError> {
-        Simulation::bending(flex, throw, environment, params, Coupling::Watched)
+        Simulation::bending(flex, throw, environment, params, Coupling::Watched, Terms::ALL)
     }
 
     fn bending(
@@ -262,8 +275,10 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
         air: Coupling,
+        terms: Terms,
     ) -> Result<Self, SimulationError> {
-        let mut simulation = Simulation::new(flex.structure().model().clone(), throw, environment, params)?;
+        let model = flex.structure().model().clone();
+        let mut simulation = Simulation::new_with_terms(model, throw, environment, params, terms)?;
         if flex.coordinates() > 0 {
             let folding = FoldWatch::new(flex.structure().parts().len());
             let flexing = Flexing::new(flex, &simulation.flow(&simulation.state));
@@ -447,11 +462,11 @@ impl Simulation {
     }
 
     /// Counts a step in which the guard on the power of the air loads kept
-    /// `kept` of the loads.
+    /// `kept` of the loads: the smallest shares of its evaluations.
     fn count_guard(&mut self, kept: Kept) {
         self.guard = EnergyGuardActivity {
             strips: self.guard.strips.counted(kept.strips),
-            turning: self.guard.turning.counted(kept.turning),
+            turning: self.guard.turning.counted(kept.turning_air),
         };
     }
 
@@ -522,6 +537,7 @@ impl Simulation {
             density: self.environment.air_density,
             viscosity: self.environment.kinematic_viscosity,
             params: &self.params,
+            terms: self.terms,
         }
     }
 
@@ -536,15 +552,13 @@ impl Simulation {
         (BentRate { rigid, sizes: state.rates, rates: accelerations }, kept)
     }
 
-    /// The right-hand side of the equations of motion in the body frame. The
-    /// added mass counts as inertia, which `inverse_inertia` holds, and its
-    /// momentum adds one force, D103 (see the doc, "Added mass"). Also the
-    /// shares of the loads that the guard on their power kept.
+    /// The right-hand side of the equations of motion in the body frame,
+    /// under the whole load of the air on the stiff plane. Also the shares
+    /// of the loads that the guard on their power kept.
     fn rate(&self, state: &RigidState) -> (Rate, Kept) {
         let flow = self.flow(state);
-        let ((force, torque), strips) = air_load_and_kept(self.model.lattices(), &flow);
-        let (rate, turning) = self.motion_rate(state, &flow, force, torque);
-        (rate, Kept { strips, turning })
+        let air = plane_air_load(self.model.lattices(), &self.model.added_mass(), &flow);
+        (self.motion_rate(state, &flow, &air), air.kept)
     }
 
     /// The right-hand side of the equations of a flexible flight: those of
@@ -553,44 +567,25 @@ impl Simulation {
     fn flexible_rate(&self, flexing: &Flexing, state: &Bent) -> (BentRate, Kept) {
         let flow = self.flow(&state.rigid);
         let (load, strips) = flexing.load(&flow, &state.sizes, &state.rates);
-        let (rigid, turning) = self.motion_rate(&state.rigid, &flow, load.force, load.torque);
+        let on_strips = ForceTorque { force: load.force, torque: load.torque };
+        let air = PlaneAirLoad::of_strips(on_strips, strips, &self.model.added_mass(), &flow);
+        let rigid = self.motion_rate(&state.rigid, &flow, &air);
         let accelerations = flexing.accelerations(&state.sizes, &state.rates, &load.work);
-        (BentRate { rigid, sizes: state.rates, rates: accelerations }, Kept { strips, turning })
+        (BentRate { rigid, sizes: state.rates, rates: accelerations }, air.kept)
     }
 
-    /// The rates of the rigid body under the air force `force` and its
-    /// torque `torque` about the centre of mass, body frame. The stiff, the
-    /// watched and the bending flight all come here; the bending flight
-    /// takes the added mass of the stiff plane, as its inertia does. Also
-    /// the share of the force of D103 that the guard on the power of the
-    /// air loads kept.
-    fn motion_rate(&self, state: &RigidState, flow: &Flow, force: DVec3, torque: DVec3) -> (Rate, f64) {
+    /// The rates of the rigid body under the load of the air `air` (D10,
+    /// D11, D103): it adds gravity and the turning terms of the body. The
+    /// stiff, the watched and the bending flight all come here.
+    fn motion_rate(&self, state: &RigidState, flow: &Flow, air: &PlaneAirLoad) -> Rate {
         let orientation = state.orientation.normalize();
         let (v, omega) = (-flow.air, flow.omega);
         let gravity = orientation.inverse() * DVec3::new(0.0, -self.environment.gravity, 0.0) * self.model.mass();
-        // D103: the momentum of the air that moves with the plane, the first
-        // three rows of `ρ M_a (v, ω)`. It turns with the body frame as the
-        // plane's own momentum does, which gives the force `−ω × p` of Li and
-        // others (2022, eq. 4.1 and 4.2). Its partner in the torque, Munk's
-        // moment `−v × p`, stays out: the lattice carries it in attached
-        // flow. Alone the force does work, so the guard on the power of the
-        // air loads judges it as one more group, against the strip loads as
-        // the guard left them (`kept`, the doc's "Added mass").
-        let of_air = apply(&self.model.added_mass(), &[v.x, v.y, v.z, omega.x, omega.y, omega.z]);
-        let air_momentum = DVec3::new(of_air[0], of_air[1], of_air[2]) * flow.density;
-        // The force is linear in `p`, so the share kept scales `p`; where the
-        // guard keeps all of it, the sum is the one of D103 to the last bit.
-        let turning_kept = kept(-omega.cross(air_momentum).dot(v), power((force, torque), flow));
-        // The probe of the thrown sheet, in tests only (`aero/probe.rs`):
-        // the force of D103 without the guard, or no such force.
-        #[cfg(test)]
-        let turning_kept = match crate::aero::probe::terms() {
-            terms if !terms.turning_force => 0.0,
-            terms if !terms.guard => 1.0,
-            _ => turning_kept,
-        };
-        let force = force + gravity - omega.cross(v * self.model.mass() + air_momentum * turning_kept);
-        let torque = torque - omega.cross(self.model.inertia() * omega);
+        // The force of the turning air, `−ω × p` (D103), joins the turning
+        // term of the plane's own momentum in one cross product, the sum
+        // the flight has always made.
+        let force = air.strips.force + gravity - omega.cross(v * self.model.mass() + air.air_momentum);
+        let torque = air.strips.torque - omega.cross(self.model.inertia() * omega);
         // Experiment E4, in tests only (`aero/probe.rs`): Munk's moment and
         // the braking torque of Andersen and others, if the switch asks.
         #[cfg(test)]
@@ -602,13 +597,12 @@ impl Simulation {
         // `change` holds the rates of the body-frame components. The world
         // sees the velocity turn with the body as well.
         let acceleration = DVec3::new(change[0], change[1], change[2]) + omega.cross(v);
-        let rate = Rate {
+        Rate {
             velocity: state.velocity,
             acceleration: orientation * acceleration,
             orientation: state.orientation * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0) * 0.5,
             angular_acceleration: DVec3::new(change[3], change[4], change[5]),
-        };
-        (rate, turning_kept)
+        }
     }
 }
 

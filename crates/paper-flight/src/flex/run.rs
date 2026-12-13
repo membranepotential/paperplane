@@ -216,6 +216,7 @@ pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
 mod tests {
     use super::*;
     use crate::PHYSICS_DT;
+    use crate::aero::Terms;
     use crate::flex::checks::{flex_of, preset};
     use crate::flex::{COORDINATE_ROOM, Layers, MAX_SHAPE_COORDINATES};
     use crate::structure::StiffnessParams;
@@ -351,6 +352,7 @@ mod tests {
             density: 1.225,
             viscosity: 1.4607e-5,
             params: &params,
+            terms: Terms::ALL,
         };
         let mut flexing = Flexing::new(flex.clone(), &flow);
         let mut push = |rates: Vec<f64>| -> Work {
@@ -390,6 +392,7 @@ mod tests {
             density: 1.225,
             viscosity: 1.4607e-5,
             params: &params,
+            terms: Terms::ALL,
         };
         let at_rest = bent_load(
             all.air(),
@@ -433,6 +436,7 @@ mod tests {
             density: 0.0,
             viscosity: 1.4607e-5,
             params: &params,
+            terms: Terms::ALL,
         };
         let flexing = Flexing::new(model.clone(), &no_air);
         let n = model.coordinates();

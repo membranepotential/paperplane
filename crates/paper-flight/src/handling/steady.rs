@@ -5,7 +5,7 @@ use paper_geom::{Angle, DVec3};
 
 use super::phugoid::Response;
 use super::{Balance, BankAfterError, Glide, Handling, RELEASE_ERROR, ROLLED_OFF, Trim};
-use crate::aero::{Flow, air_load};
+use crate::aero::{Flow, Terms, air_load};
 use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
 
 /// The speed, m/s, at which the scans start. The air force grows with the
@@ -81,6 +81,7 @@ impl Steady<'_> {
             density: self.environment.air_density,
             viscosity: self.environment.kinematic_viscosity,
             params: self.params,
+            terms: Terms::ALL,
         };
         // Experiment E4, in tests only (`aero/probe.rs`): the balance must
         // see the same moment as the flight.
@@ -214,7 +215,16 @@ impl Steady<'_> {
         let weight = self.model.mass() * gravity;
         // The pitch rate of a pull-up with a fifth of the weight to spare.
         let rate = 0.2 * gravity / speed;
-        // Lift, drag and pitching moment.
+        // Lift, drag and pitching moment of the strips alone (`air_load`),
+        // without the force of the turning air (D103) that the flight adds
+        // (`aero::plane_air_load`). In straight air that force is zero, since
+        // `ω` is; at the pitch `rate` it is `−ω × p`, with `p` the momentum
+        // of the air that moves with the plane, mostly along the normals of
+        // the wings. It then lies mostly along the body's `x` axis, has no
+        // torque, and changes the lift by about its share `sin α`:
+        // `lift_rate` below differs from the flight's by that much. Round RF-B kept this value as it
+        // was; whether the handling should take the flight's whole load is
+        // open (docs/research/19-flight-code-structure.md).
         let forces = |angle: f64, rate: f64| {
             let (force, torque) = self.load_turning(speed, angle, 0.0, rate);
             let lift = force.dot(DVec3::new(angle.sin(), angle.cos(), 0.0));

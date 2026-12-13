@@ -6,7 +6,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 use paper_geom::DVec3;
 
-use super::{Flow, NO_FLOW, Pose, StripLoad, StripParts};
+use super::{AirLoad, Flow, ForceTorque, NO_FLOW, Pose, StripLoad};
 use crate::AeroParams;
 use crate::lattice::{Products, Strip};
 
@@ -34,9 +34,9 @@ const BLASIUS: f64 = 1.328;
 /// the chord (Andersen et al. 2005, eq. 6.11).
 const TURNING_DRAG: f64 = 1.0 / 64.0;
 
-/// The load on one strip, lying as built or, with a `pose`, as in a bent
-/// plane (D48). Its `lattice` and `strip` are left at zero.
-pub(super) fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, products: &Products) -> StripParts {
+/// The terms of the load on one strip, lying as built or, with a `pose`, as
+/// in a bent plane (D48).
+pub(super) fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, products: &Products) -> AirLoad {
     let (normal, upstream) = pose.map_or((strip.normal, strip.upstream), |pose| (pose.normal, pose.upstream));
     let u = flow.air - flow.omega.cross(strip.centre);
     // The stiff plane adds nothing here, not even a zero: its loads stay
@@ -78,11 +78,9 @@ pub(super) fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, produc
         attached_fraction(edge_sine.max(load_sine).min(1.0).asin(), strip.span.stalls_later, flow.params)
     };
 
-    // The load of attached flow, and the normal force and its first moment
-    // for separated flow.
-    let mut attached_load = StripLoad::none(strip.surface);
-    let mut edge_vortices = DVec3::ZERO;
-    let (mut normal_force, mut lever) = (0.0, DVec3::ZERO);
+    // The terms of attached flow besides the lattice's force, before the
+    // blend.
+    let (mut centre_shift, mut edge_vortices) = (DVec3::ZERO, ForceTorque::ZERO);
     if attached_fraction > 0.0 {
         // The measured centre of pressure of a wide plate moves back as its
         // stall comes closer (Li et al. 2022); the lattice alone keeps it in
@@ -97,17 +95,12 @@ pub(super) fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, produc
         // normal force, `C_N = K_v sin² α` (Polhamus; Torres and Mueller), spread evenly
         // over the area.
         let vortex = normal * (0.5 * flow.density * strip.span.vortex_lift * area * through * through.abs());
-        let force = (lattice_force + vortex) * attached_fraction;
-        let torque =
-            (lattice_torque - (upstream * back).cross(lattice_force) + strip.centre.cross(vortex)) * attached_fraction;
-        // The first moment of a force along the normal that acts in the
-        // plane of the strip and has this torque.
-        let normal_force = force.dot(normal);
-        let lever = normal.cross(torque) + normal * (normal.dot(strip.centre) * normal_force);
-        attached_load = StripLoad { surface: strip.surface, force, torque, normal_force, lever };
-        edge_vortices = vortex * attached_fraction;
+        centre_shift = upstream * back;
+        edge_vortices = ForceTorque { force: vortex, torque: strip.centre.cross(vortex) };
     }
-    // Forces of separated flow that do not act along the normal.
+    // The normal force of separated flow and its first moment, and the
+    // forces of separated flow that do not act along the normal.
+    let (mut normal_force, mut lever) = (0.0, DVec3::ZERO);
     let (mut turning_force, mut turning_couple) = (DVec3::ZERO, DVec3::ZERO);
     if attached_fraction < 1.0 {
         let share = 1.0 - attached_fraction;
@@ -145,27 +138,62 @@ pub(super) fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, produc
         DVec3::ZERO
     };
 
-    // Experiment E4, in tests only: the moment of Andersen and others in
-    // place of the model's own (`aero/probe.rs`). Without the switch the
-    // three values stay as they are.
-    #[cfg(test)]
-    let (attached_load, lever, turning_couple) =
-        super::probe::moment().at_mid_chord(strip, attached_load, normal_force, lever, turning_couple);
-
-    StripParts {
-        lattice: 0,
-        strip: 0,
-        attached: attached_load,
-        rest: StripLoad {
-            surface: strip.surface,
-            force: normal * normal_force + friction + turning_force,
-            torque: lever.cross(normal) + strip.centre.cross(friction + turning_force) + turning_couple,
-            normal_force,
-            lever,
-        },
+    AirLoad {
+        surface: strip.surface,
+        normal,
+        centre: strip.centre,
+        attached_fraction,
+        lattice: ForceTorque { force: lattice_force, torque: lattice_torque },
+        centre_shift,
         edge_vortices,
+        separated: normal_force,
+        separated_lever: lever,
+        rotational_lift: turning_force,
+        turning_drag: turning_couple,
         friction,
-        turning: turning_force,
+    }
+}
+
+impl AirLoad {
+    /// The two groups of loads that the guard judges (D11, "The blend"):
+    /// attached flow, and all other loads. The terms are summed in the
+    /// order the flight has always summed them, so that the groups stay
+    /// the same to the last bit; floating-point addition is not
+    /// associative. Always inlined: it runs once per strip in every
+    /// evaluation, and as a call of its own, which the compiler chose even
+    /// with `#[inline]`, the stiff dart's flight took 6 % more instructions
+    /// (round RF-B, measured with `perf stat`).
+    #[inline(always)]
+    pub(crate) fn groups(&self) -> [StripLoad; 2] {
+        let (normal, centre, fraction) = (self.normal, self.centre, self.attached_fraction);
+        let mut attached = StripLoad::none(self.surface);
+        if fraction > 0.0 {
+            let (lattice, edge) = (self.lattice, self.edge_vortices);
+            let force = (lattice.force + edge.force) * fraction;
+            let torque = (lattice.torque - self.centre_shift.cross(lattice.force) + edge.torque) * fraction;
+            // The first moment of a force along the normal that acts in the
+            // plane of the strip and has this torque.
+            let normal_force = force.dot(normal);
+            let lever = normal.cross(torque) + normal * (normal.dot(centre) * normal_force);
+            attached = StripLoad { surface: self.surface, force, torque, normal_force, lever };
+        }
+        let (lever, turning_drag) = (self.separated_lever, self.turning_drag);
+        // Experiment E4, in tests only: the moment of Andersen and others in
+        // place of the model's own (`aero/probe.rs`). Without the switch the
+        // three values stay as they are.
+        #[cfg(test)]
+        let (attached, lever, turning_drag) =
+            super::probe::moment().at_mid_chord(centre, attached, self.separated, lever, turning_drag);
+        // Friction and rotational lift both act at the middle of the strip.
+        let at_centre = self.friction + self.rotational_lift;
+        let rest = StripLoad {
+            surface: self.surface,
+            force: normal * self.separated + self.friction + self.rotational_lift,
+            torque: lever.cross(normal) + centre.cross(at_centre) + turning_drag,
+            normal_force: self.separated,
+            lever,
+        };
+        [attached, rest]
     }
 }
 

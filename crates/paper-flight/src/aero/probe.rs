@@ -1,7 +1,7 @@
 //! Experiment E4 (`docs/flight/next-model.md`): the moment of the air on the
 //! plane as Andersen, Pesavento and Wang (2005) write it, in place of the
 //! model's own. Test code only: the program is built without this file, and
-//! the three places that ask it (`strip_load`, `Simulation::motion_rate`,
+//! the three places that ask it (`AirLoad::groups`, `Simulation::motion_rate`,
 //! `Steady::load_turning`) do so under `#[cfg(test)]`.
 //!
 //! The model's own moment comes from where each strip's force acts: the
@@ -35,17 +35,17 @@
 //!
 //! The flights that use it are in `sim/probe.rs`.
 //!
-//! A second switch of the same kind, [`Terms`], takes single terms out of
-//! the model for the probe of the thrown sheet.
+//! The environment variable `SHEET_TERMS` names a [`Terms`] value for the
+//! probe of the thrown sheet, which passes it with its flights and flows;
+//! the model itself reads no switch for it.
 
 use std::f64::consts::PI;
 use std::sync::OnceLock;
 
 use paper_geom::DVec3;
 
-use super::{Flow, StripLoad, lattice_weights};
+use super::{Flow, StripLoad, Terms, lattice_weights};
 use crate::FlightModel;
-use crate::lattice::Strip;
 use crate::linalg::apply;
 
 /// The two constants of the paper's braking torque (their `μ1`, `μ2`, set
@@ -94,13 +94,14 @@ impl Moment {
         named.join(", ")
     }
 
-    /// The loads of a strip with every force at the middle of its chord, if
-    /// this moment asks for that: the attached load, the first moment of
-    /// the other normal force, and the turning drag, as `strip_load` holds
-    /// them before it sums them. The forces stay as they are.
+    /// The loads of a strip whose middle is at `centre` with every force at
+    /// the middle of its chord, if this moment asks for that: the attached
+    /// load, the first moment of the other normal force, and the turning
+    /// drag, as `AirLoad::groups` holds them before it sums them. The
+    /// forces stay as they are.
     pub(super) fn at_mid_chord(
         self,
-        strip: &Strip,
+        centre: DVec3,
         attached: StripLoad,
         normal_force: f64,
         lever: DVec3,
@@ -110,12 +111,9 @@ impl Moment {
         if !self.centred {
             return (attached, lever, turning_drag);
         }
-        let attached = StripLoad {
-            torque: strip.centre.cross(attached.force),
-            lever: strip.centre * attached.normal_force,
-            ..attached
-        };
-        (attached, strip.centre * normal_force, turning_drag)
+        let attached =
+            StripLoad { torque: centre.cross(attached.force), lever: centre * attached.normal_force, ..attached };
+        (attached, centre * normal_force, turning_drag)
     }
 
     /// The torque on the whole plane that this moment adds, about the centre
@@ -162,11 +160,10 @@ pub(crate) fn moment() -> Moment {
     *MOMENT.get_or_init(|| Moment::named(&std::env::var("E4_MOMENT").unwrap_or_default()))
 }
 
-/// The terms of the model that the probe of the thrown sheet can leave out
-/// (`flex/probe/thrown_sheet.rs`, `docs/flight/blank-sheet.md`): each is in
-/// the model while its field is true. Test code only, like [`Moment`]: one
-/// switch for the whole test process, the environment variable
-/// `SHEET_TERMS`, read once.
+/// The terms of the model that the probe of the thrown sheet leaves out
+/// (`flex/probe/thrown_sheet.rs`, `docs/flight/blank-sheet.md`), by their
+/// names in the environment variable `SHEET_TERMS`, read once. The probe
+/// passes the value with its flights and flows.
 ///
 /// | `SHEET_TERMS` | what the flight lacks |
 /// |---|---|
@@ -176,21 +173,12 @@ pub(crate) fn moment() -> Moment {
 /// | `no-guard` | the guard on the power of the air loads: on the strips of a stiff flight and on the force of D103. The strips of a bending flight keep theirs (`flex/air.rs`) |
 ///
 /// Several names are joined by commas.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Terms {
-    pub lattice_turning: bool,
-    pub turning_force: bool,
-    pub guard: bool,
-}
-
 impl Terms {
-    const PROGRAM: Terms = Terms { lattice_turning: true, turning_force: true, guard: true };
-
     /// The terms that are left once those of `names` are taken out.
     fn without(names: &str) -> Terms {
-        names.split(',').map(str::trim).filter(|name| !name.is_empty()).fold(Terms::PROGRAM, |terms, name| match name {
+        names.split(',').map(str::trim).filter(|name| !name.is_empty()).fold(Terms::ALL, |terms, name| match name {
             "no-lattice-turning" => Terms { lattice_turning: false, ..terms },
-            "no-turning-force" => Terms { turning_force: false, ..terms },
+            "no-turning-force" => Terms { turning_air: false, ..terms },
             "no-guard" => Terms { guard: false, ..terms },
             other => panic!("SHEET_TERMS: no term is called {other:?}"),
         })
@@ -200,7 +188,7 @@ impl Terms {
     pub(crate) fn label(self) -> String {
         let parts = [
             (self.lattice_turning, "the lattice's answer to turning"),
-            (self.turning_force, "the force of the turning air"),
+            (self.turning_air, "the force of the turning air"),
             (self.guard, "the guard on the power of the air loads"),
         ];
         let left_out: Vec<&str> = parts.iter().filter(|(kept, _)| !kept).map(|(_, name)| *name).collect();
@@ -208,7 +196,8 @@ impl Terms {
     }
 }
 
-/// The terms of this test process: `SHEET_TERMS`, read once.
+/// The terms of this test process: `SHEET_TERMS`, read once. Only the
+/// probes that pass it with their flights and flows use it.
 pub(crate) fn terms() -> Terms {
     static TERMS: OnceLock<Terms> = OnceLock::new();
     *TERMS.get_or_init(|| Terms::without(&std::env::var("SHEET_TERMS").unwrap_or_default()))
@@ -230,11 +219,11 @@ mod tests {
 
     #[test]
     fn the_names_take_terms_out() {
-        assert_eq!(Terms::without(""), Terms::PROGRAM);
-        assert_eq!(Terms::PROGRAM.label(), "the program");
+        assert_eq!(Terms::without(""), Terms::ALL);
+        assert_eq!(Terms::ALL.label(), "the program");
         let bare = Terms::without("no-lattice-turning, no-turning-force,no-guard");
-        assert_eq!(bare, Terms { lattice_turning: false, turning_force: false, guard: false });
-        assert_eq!(Terms::without("no-guard"), Terms { guard: false, ..Terms::PROGRAM });
+        assert_eq!(bare, Terms { lattice_turning: false, turning_air: false, guard: false });
+        assert_eq!(Terms::without("no-guard"), Terms { guard: false, ..Terms::ALL });
         assert_eq!(Terms::without("no-guard").label(), "without the guard on the power of the air loads");
     }
 }
