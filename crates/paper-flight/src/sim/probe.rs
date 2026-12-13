@@ -250,7 +250,8 @@ fn fall(model: &FlightModel, environment: Environment, start: f64, dt: f64) -> F
         fall.up.push((state.orientation * DVec3::Y).y);
         let (across, other) = (state.velocity.z.abs(), state.angular_velocity.with_z(0.0).length());
         fall.out_of_plane = (fall.out_of_plane.0.max(across), fall.out_of_plane.1.max(other));
-        assert!(simulation.step_by(dt).is_none(), "the plate reached the floor");
+        simulation.step_by(dt);
+        assert!(simulation.ending().is_none(), "the plate reached the floor");
     }
     fall
 }
