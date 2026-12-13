@@ -462,12 +462,26 @@ impl Headless {
         })
     }
 
-    /// Renders the current state, as the window would show it.
+    /// Renders the current state, as the window would show it. This runs
+    /// one more frame, the one it renders.
+    ///
+    /// Without a graphics adapter it still runs that frame before it
+    /// returns [`SnapshotError::NoGpu`], so that what a test reads after a
+    /// snapshot, such as the text list of a reference, is the same on a
+    /// machine without a GPU: a held charge or a flight would otherwise
+    /// stand one frame earlier there.
     pub fn snapshot(&mut self) -> Result<RgbaImage, SnapshotError> {
         if self.gpu.is_none() {
-            let gpu = pollster::block_on(Gpu::headless()).map_err(SnapshotError::NoGpu)?;
-            let renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
-            self.gpu = Some((gpu, renderer));
+            match pollster::block_on(Gpu::headless()) {
+                Ok(gpu) => {
+                    let renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+                    self.gpu = Some((gpu, renderer));
+                }
+                Err(error) => {
+                    self.frames(1);
+                    return Err(SnapshotError::NoGpu(error));
+                }
+            }
         }
         // One picture per frame, as in a window, until every picture the
         // screen shows is rendered. A screen that asked for a new picture
