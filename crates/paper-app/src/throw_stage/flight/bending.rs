@@ -123,7 +123,7 @@ impl std::fmt::Debug for Job {
 }
 
 /// The bending model of `plane` with loose layers, the pick of
-/// `docs/flight/flexible-plane.md` ("Open decisions").
+/// `docs/flight/model.md` ("Choices of the build").
 pub(super) fn bending_model(plane: &PlaneGeometry, structure: Structure) -> Result<FlexModel, FlexError> {
     FlexModel::new(plane, structure, Layers::Loose)
 }
