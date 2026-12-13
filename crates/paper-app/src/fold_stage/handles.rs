@@ -10,6 +10,11 @@
 //! value 10° away. The side of the line whose paper moves between the two
 //! shapes is the side the handle sits on, and the two places of the handle
 //! give the circle it moves on and how far it turns per degree.
+//!
+//! Between two findings, as while a slider is dragged, a handle follows the
+//! paper as drawn ([`Handle::moved`]): its line and its dot are points of
+//! the sheet, placed again on the shape of the frame, which costs no
+//! shaping.
 
 use std::ops::RangeInclusive;
 
@@ -34,10 +39,12 @@ const OFFSETS: [f64; 3] = [0.005, 0.0025, 0.001];
 /// of the paper that moves: on the dart about 55 points on a desktop, so
 /// that the circles show large enough to aim along. Where the flat paper
 /// beside the line is narrower, the dot stands nearer: at the largest of
-/// these shares of it that still lies on that paper. A dot never stands
-/// off the paper.
+/// these shares of it that still lies on that paper, down to 2 mm. Where
+/// none does, the dot stands on the paper that showed the side that moves,
+/// by the middle of the line: a fold never loses its dot (review of the
+/// screens fix rounds, finding 3). A dot never stands off the paper.
 const RADIUS: f64 = 0.04;
-const RADII: [f64; 5] = [1.0, 0.75, 0.5, 0.35, 0.25];
+const RADII: [f64; 8] = [1.0, 0.75, 0.5, 0.35, 0.25, 0.15, 0.1, 0.05];
 
 /// The places along its line a dot may take, on the sheet: so many steps
 /// between the ends of the line, kept off by `INSET`.
@@ -117,11 +124,21 @@ impl Swing {
 }
 
 /// A place a dot may take beside its line: the foot of its circle on the
-/// line, and how far the dot stands from it.
+/// line, how far the dot stands from it, and the point of the sheet under
+/// the dot.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Place {
     centre: DVec3,
     radius: f64,
+    on_sheet: DVec2,
+}
+
+/// Where a handle is fastened to the paper: its line by two points of the
+/// sheet, and the span of the line drawn, along it from the first point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fastened {
+    line: [DVec2; 2],
+    span: [f64; 2],
 }
 
 /// A handle of the plane as it is now.
@@ -135,12 +152,44 @@ pub struct Handle {
     /// The places its dot may take, each on the paper beside the line,
     /// nearest to the middle of the line first. Never empty.
     pub places: Vec<Place>,
+    pub fastened: Fastened,
 }
 
 impl Handle {
     /// Where the dot is, with the value the plane had when it was found.
     pub fn dot(&self) -> DVec3 {
         self.swing.at(self.swing.value)
+    }
+
+    /// The handle as found, placed again on `now`, the plane as drawn,
+    /// with the value at `value` (D128): its line and its dots stand where
+    /// their points of the sheet lie now, so they stay on the paper while a
+    /// slider moves it, and nothing is shaped for it. The circle turns as
+    /// much per degree as when it was found. A place whose point lies on no
+    /// paper now is left out; the handle stays as it was where none is
+    /// left.
+    pub fn moved(&self, now: &PlaneGeometry, value: f64) -> Handle {
+        let at = |sheet: DVec2| on_plane(now.panels(), sheet);
+        let [start, end] = self.fastened.line.map(at);
+        let Some((start, axis)) = start.zip(end).and_then(|(start, end)| Some((start, (end - start).try_normalize()?)))
+        else {
+            return self.clone();
+        };
+        let foot = |point: DVec3| start + axis * (point - start).dot(axis);
+        let mut out = None;
+        let places: Vec<Place> = self
+            .places
+            .iter()
+            .filter_map(|place| {
+                let dot = at(place.on_sheet)?;
+                out = out.or_else(|| (dot - foot(dot)).try_normalize());
+                Some(Place { centre: foot(dot), ..*place })
+            })
+            .collect();
+        let (Some(first), Some(out)) = (places.first(), out) else { return self.clone() };
+        let swing = Swing { centre: first.centre, axis, out, radius: first.radius, value, ..self.swing };
+        let line = self.fastened.span.map(|along| start + axis * along);
+        Handle { sets: self.sets.clone(), line, swing, places, fastened: self.fastened }
     }
 
     /// The handle with its dot at `place`.
@@ -160,8 +209,9 @@ pub struct Holding {
 }
 
 /// What [`swing`] finds: the circle, the ends of the line, the places of
-/// the dot, and the segment of the sheet it stands on.
-pub type Found = (Swing, [DVec3; 2], Vec<Place>, (DVec2, DVec2));
+/// the dot, where it is fastened to the paper, and the segment of the
+/// sheet it stands on.
+pub type Found = (Swing, [DVec3; 2], Vec<Place>, Fastened, (DVec2, DVec2));
 
 /// The circle of the handle on the line of a fold or a bend, whose
 /// `segments` of the sheet are one per layer: found on the longest whose
@@ -196,14 +246,16 @@ pub fn swing(
     let places = places(now, &side, start + axis * ((low + high) / 2.0));
     let first = places.first()?;
     let swing = Swing { centre: first.centre, axis, out, radius: first.radius, value, turn: angle / (probe - value) };
-    Some((swing, [start + axis * low, start + axis * high], places, side.segment))
+    let fastened = Fastened { line: side.ends, span: [low, high] };
+    Some((swing, [start + axis * low, start + axis * high], places, fastened, side.segment))
 }
 
 /// The places a dot may take beside the line of `side`: one per step along
 /// its segment of the sheet, each as far from the line as the flat paper
 /// of the side that moves allows, up to `RADIUS`; nearest to `middle`
 /// first. A place is on that paper: its point of the sheet lies where the
-/// dot stands.
+/// dot stands. Where no step has room for the nearest of these, the one
+/// place is where the paper beside the line was seen to move.
 fn places(now: &PlaneGeometry, side: &Side, middle: DVec3) -> Vec<Place> {
     let (from, to) = side.segment;
     let mut places: Vec<Place> = (0..=PLACES)
@@ -216,9 +268,14 @@ fn places(now: &PlaneGeometry, side: &Side, middle: DVec3) -> Vec<Place> {
                 dot.is_some_and(|dot| dot.distance(centre + side.out * radius) < ON_LINE)
             };
             let radius = RADII.iter().map(|share| share * RADIUS).find(|&radius| flat(radius))?;
-            Some(Place { centre, radius })
+            Some(Place { centre, radius, on_sheet: on_sheet + side.across * radius })
         })
         .collect();
+    if places.is_empty() {
+        let foot = side.start + side.axis * (side.here - side.start).dot(side.axis);
+        let radius = (side.here - foot).length();
+        places.push(Place { centre: foot, radius, on_sheet: side.seen });
+    }
     places.sort_by(|a, b| a.centre.distance(middle).total_cmp(&b.centre.distance(middle)));
     places
 }
@@ -239,6 +296,12 @@ struct Side {
     /// On the sheet, square to the segment toward the paper that moves, of
     /// length 1.
     across: DVec2,
+    /// The points of the sheet `start` and the other end of the line lie on.
+    ends: [DVec2; 2],
+    /// The point of the sheet beside the middle of the line that was seen
+    /// to move, and where it lies on the plane.
+    seen: DVec2,
+    here: DVec3,
 }
 
 /// On one segment of the sheet, the line on the plane, if it stays where it
@@ -278,6 +341,9 @@ fn moving_side(now: &PlaneGeometry, tried: &PlaneGeometry, (from, to): (DVec2, D
             turned: from_line(there).try_normalize()?,
             segment: (from, to),
             across: across * sign,
+            ends,
+            seen: middle + across * (sign * offset),
+            here,
         })
     })
 }
@@ -415,9 +481,9 @@ mod tests {
         let degree = 1f64.to_radians();
         let (now, tried) = (sheet_folded(30.0 * degree), sheet_folded(40.0 * degree));
         let line = [(DVec2::new(0.1, 0.0), DVec2::new(0.1, 0.2))];
-        let (swing, ends, places, _) = swing(&now, &tried, &line, 30.0, 40.0).expect("one side moves");
+        let (swing, ends, places, fastened, _) = swing(&now, &tried, &line, 30.0, 40.0).expect("one side moves");
         assert!(ends[0].distance(DVec3::new(0.1, 0.0, 0.01)) < 1e-9, "{ends:?}");
-        let handle = Handle { sets: Sets::Hinge(vec![0]), line: ends, swing, places };
+        let handle = Handle { sets: Sets::Hinge(vec![0]), line: ends, swing, places, fastened };
         assert!(handle.dot().x > 0.1, "on the side that moves: {}", handle.dot());
         for value in [0.0, 30.0, 90.0, 180.0] {
             let wanted = sheet_folded(value * degree);
@@ -445,20 +511,55 @@ mod tests {
     }
 
     /// On a flap narrower than the dot's distance, the dot stands nearer to
-    /// the line, on the paper; on none narrower than the nearest distance
-    /// there is no dot at all, rather than one beside the paper.
+    /// the line, on the paper; on one narrower than the nearest of those
+    /// distances it stands where the flap was seen to move, still on it:
+    /// no fold loses its dot (review of the screens fix rounds, finding 3).
     #[test]
     fn a_dot_never_stands_off_the_paper() {
         let degree = 1f64.to_radians();
         let line = [(DVec2::new(0.1, 0.0), DVec2::new(0.1, 0.2))];
-        for (width, radius) in [(0.11, RADIUS), (0.035, 0.75 * RADIUS), (0.015, 0.35 * RADIUS)] {
+        let cases = [(0.11, RADIUS), (0.035, 0.75 * RADIUS), (0.015, 0.35 * RADIUS), (0.005, 0.1 * RADIUS)];
+        for (width, radius) in cases {
             let (now, tried) = (flap_folded(30.0 * degree, 0.1 + width), flap_folded(40.0 * degree, 0.1 + width));
-            let (swing, _, places, _) = swing(&now, &tried, &line, 30.0, 40.0).expect("one side moves");
+            let (swing, _, places, _, _) = swing(&now, &tried, &line, 30.0, 40.0).expect("one side moves");
             assert!(places.iter().all(|place| place.radius == radius), "on a flap {width} m wide: {places:?}");
             assert!((swing.at(30.0) - swing.centre()).length() < width, "the dot is on the flap");
         }
-        let (now, tried) = (flap_folded(30.0 * degree, 0.105), flap_folded(40.0 * degree, 0.105));
-        assert_eq!(swing(&now, &tried, &line, 30.0, 40.0), None, "a flap 5 mm wide carries no dot");
+        let (now, tried) = (flap_folded(30.0 * degree, 0.1015), flap_folded(40.0 * degree, 0.1015));
+        let (swing, _, places, _, _) = swing(&now, &tried, &line, 30.0, 40.0).expect("a flap 1.5 mm wide keeps a dot");
+        assert_eq!(places.len(), 1, "{places:?}");
+        let on_flap = on_plane(now.panels(), places[0].on_sheet).expect("on the paper");
+        assert!(swing.at(30.0).distance(on_flap) < 1e-9, "the dot is on the flap: {places:?}");
+    }
+
+    /// A handle found on one shape and placed again on another, as while
+    /// a slider moves the paper, has its dot where its point of the sheet
+    /// lies now and its line where the fold is now (review of the screens
+    /// fix rounds, finding 4).
+    #[test]
+    fn a_handle_moved_onto_a_new_shape_stays_on_its_paper() {
+        let degree = 1f64.to_radians();
+        let (now, tried) = (sheet_folded(30.0 * degree), sheet_folded(40.0 * degree));
+        let line = [(DVec2::new(0.1, 0.0), DVec2::new(0.1, 0.2))];
+        let (swing, line, places, fastened, _) = swing(&now, &tried, &line, 30.0, 40.0).expect("one side moves");
+        let handle = Handle { sets: Sets::Hinge(vec![0]), line, swing, places, fastened };
+        // The whole plane turned a quarter about the y axis and moved.
+        let turned = |plane: &PlaneGeometry| {
+            let panels = plane.panels().iter().map(|panel| {
+                let outline = panel.outline().iter().map(|at| DVec3::new(at.z, at.y + 0.05, -at.x)).collect();
+                paper_fold::Panel::new(outline, panel.paper_points().to_vec(), 0).expect("a panel")
+            });
+            PlaneGeometry::new(paper_fold::Paper::A4_80, panels.collect())
+        };
+        let later = turned(&sheet_folded(55.0 * degree));
+        let moved = handle.moved(&later, 55.0);
+        for place in &moved.places {
+            let dot = on_plane(later.panels(), place.on_sheet).expect("on the paper");
+            let shown = moved.placed(*place).dot();
+            assert!(shown.distance(dot) < 1e-9, "the dot {shown} lies on its paper at {dot}");
+        }
+        let end = on_plane(later.panels(), DVec2::new(0.1, 0.01)).expect("on the line");
+        assert!(moved.line[0].distance(end) < 1e-9, "{:?} against {end}", moved.line);
     }
 
     /// Two handles whose dots would stand on each other move apart along
@@ -468,8 +569,8 @@ mod tests {
         let degree = 1f64.to_radians();
         let (now, tried) = (sheet_folded(30.0 * degree), sheet_folded(40.0 * degree));
         let line = [(DVec2::new(0.1, 0.0), DVec2::new(0.1, 0.2))];
-        let (swing, line, places, _) = swing(&now, &tried, &line, 30.0, 40.0).expect("one side moves");
-        let handle = Handle { sets: Sets::Hinge(vec![0]), line, swing, places };
+        let (swing, line, places, fastened, _) = swing(&now, &tried, &line, 30.0, 40.0).expect("one side moves");
+        let handle = Handle { sets: Sets::Hinge(vec![0]), line, swing, places, fastened };
         let to_window = |at: DVec3| Some(Pos2::new((at.x * 1000.0) as f32, (at.z * 1000.0) as f32));
         let window = |handle: &Handle| to_window(handle.dot()).expect("shows");
         let spread = spread(&[handle.clone(), handle.clone()], to_window, 44.0);

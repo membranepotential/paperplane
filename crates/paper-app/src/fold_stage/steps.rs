@@ -221,7 +221,16 @@ pub struct History {
     past: Vec<Snapshot>,
     future: Vec<Snapshot>,
     /// The drag whose first frame is already in `past`.
-    dragging: Option<Drag>,
+    dragging: Option<Dragging>,
+}
+
+/// A drag under way, and the redo list its first frame cleared: Escape
+/// gives it back, so a cancelled drag leaves the history as it was before
+/// the press (D128).
+#[derive(Debug, Clone, PartialEq)]
+struct Dragging {
+    drag: Drag,
+    future: Vec<Snapshot>,
 }
 
 impl History {
@@ -237,17 +246,18 @@ impl History {
 
     /// Remembers the state before the first frame of a drag.
     pub fn record_drag(&mut self, drag: Drag, before: Snapshot) {
-        if self.dragging != Some(drag) {
+        if self.dragging.as_ref().map(|dragging| &dragging.drag) != Some(&drag) {
+            let future = std::mem::take(&mut self.future);
             self.record(before);
-            self.dragging = Some(drag);
+            self.dragging = Some(Dragging { drag, future });
         }
     }
 
     /// Takes back the drag under way as if it had not been made: the state
-    /// before its first frame, which leaves the history. `None` while no
-    /// drag has changed anything.
+    /// before its first frame, which leaves the history, and the redo list
+    /// as it was before. `None` while no drag has changed anything.
     pub fn take_back_drag(&mut self) -> Option<Snapshot> {
-        self.dragging.take()?;
+        self.future = self.dragging.take()?.future;
         self.past.pop()
     }
 
