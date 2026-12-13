@@ -4,19 +4,27 @@
 
 use std::sync::Arc;
 
-use paper_flight::flex::{FlexModel, ReleaseShape, Shape};
+use paper_flight::flex::{FlexModel, PaperBend, ReleaseShape, Shape};
 use paper_flight::{
-    AeroParams, Ending, Environment, Handling, PHYSICS_DT, PaperFlight, Plane, RigidState, Simulation, SimulationError,
-    ThrowParams, Trajectory,
+    AeroParams, Ending, Environment, Forces, Handling, PHYSICS_DT, PaperFlight, Plane, RigidState, Simulation,
+    SimulationError, ThrowParams, Trajectory,
 };
 use paper_fold::PlaneGeometry;
-use paper_geom::Angle;
 
 use super::airframe::Airframe;
-use super::bending::largest_turn;
 use super::flown::Flown;
 use super::{CUT_OFF, FAST_STEPS_PER_FRAME, KEEP_EVERY, STEPS_PER_FRAME, release_pace};
-use crate::throw_stage::settings::{Paper, ThrowSettings};
+use crate::throw_stage::settings::{Paper, PaperStiffness, ThrowSettings};
+
+/// Whether a flight measures how far its paper bends (weakness 161). The
+/// player's throws do, for the flight panel, the card and the session log;
+/// the throws of "Throw it 20 times", whose card shows no bend, and the
+/// test throws of the mark "can fold up" do not (review finding M2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Measure {
+    Bend,
+    Nothing,
+}
 
 /// How fast a flight in progress is computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,9 +77,10 @@ pub(super) struct Bending {
     pub(super) flex: Arc<FlexModel>,
     /// The shape at each kept state, in step with them.
     pub(super) shapes: Vec<Shape>,
-    /// The largest turn of a part against its fold line at each kept
-    /// state, radians.
-    pub(super) turns: Vec<f64>,
+    /// How far the paper was bent at each kept state
+    /// (`FlexModel::bend`); `None` for a flight that does not measure it
+    /// ([`Measure::Nothing`]).
+    pub(super) bends: Option<Vec<PaperBend>>,
 }
 
 impl Bending {
@@ -83,7 +92,9 @@ impl Bending {
 
     pub(super) fn keep(&mut self) {
         let shape = self.shape();
-        self.turns.push(largest_turn(&self.flex, &shape));
+        if let Some(bends) = &mut self.bends {
+            bends.push(self.flex.bend(&shape));
+        }
         self.shapes.push(shape);
     }
 }
@@ -103,7 +114,7 @@ impl Stepper {
         Ok(match PaperFlight::new(plane, paper, throw, environment, AeroParams::default())? {
             PaperFlight::Stiff(simulation) => Stepper::Stiff(simulation),
             PaperFlight::Bending { simulation, flex } => {
-                Stepper::Bending(Bending { simulation, flex, shapes: Vec::new(), turns: Vec::new() })
+                Stepper::Bending(Bending { simulation, flex, shapes: Vec::new(), bends: None })
             }
         })
     }
@@ -142,6 +153,7 @@ pub struct Flight {
     pub(super) stepper: Stepper,
     pub(super) handling: Handling,
     pub(super) thrown: ThrowSettings,
+    pub(super) stiffness: PaperStiffness,
     /// The states kept so far: at release and after every [`KEEP_EVERY`] steps.
     pub(super) kept: Vec<RigidState>,
     pub(super) steps: usize,
@@ -154,19 +166,30 @@ impl Flight {
     /// "Paper bends" at `paper`, once its bending model, which both papers
     /// need (D68), is there: `None` before ([`Airframe::plane`]). A throw
     /// then waits in the hand for the model rather than fold up by another
-    /// rule than the next throw (D77).
+    /// rule than the next throw (D77). `measure` says whether it measures
+    /// how far its paper bends.
     pub fn start(
         airframe: &Airframe,
         thrown: ThrowSettings,
         environment: Environment,
         paper: Paper,
+        measure: Measure,
     ) -> Option<Result<Flight, SimulationError>> {
         let plane = airframe.plane()?;
         Some(Stepper::new(plane, paper, thrown.params(), environment).map(|mut stepper| {
+            if let (Stepper::Bending(bending), Measure::Bend) = (&mut stepper, measure) {
+                bending.bends = Some(Vec::new());
+            }
             stepper.keep();
             let kept = vec![*stepper.simulation().state()];
-            Flight { stepper, handling: airframe.handling, thrown, kept, steps: 0, owed: 0.0 }
+            let stiffness = airframe.paper();
+            Flight { stepper, handling: airframe.handling, thrown, stiffness, kept, steps: 0, owed: 0.0 }
         }))
+    }
+
+    /// How stiff the paper is, against copy paper (request 186).
+    pub fn stiffness(&self) -> PaperStiffness {
+        self.stiffness
     }
 
     pub fn thrown(&self) -> ThrowSettings {
@@ -194,15 +217,20 @@ impl Flight {
         self.stepper.bending().map(|bending| bending.flex.bent(&bending.shape()))
     }
 
-    /// The largest turn of a part against its fold line so far, at the
-    /// kept states. `None` for stiff paper.
-    pub fn most_bent(&self) -> Option<Angle> {
-        self.stepper.bending().map(|bending| most(&bending.turns))
+    /// How far the paper has bent so far, at the kept states. `None` for
+    /// stiff paper and for a flight that does not measure it.
+    pub fn bend(&self) -> Option<PaperBend> {
+        self.stepper.bending().and_then(|bending| most(bending.bends.as_deref()?))
     }
 
     /// Seconds since release.
     pub fn time(&self) -> f64 {
         self.stepper.simulation().time()
+    }
+
+    /// The forces on the plane now (D115), as `paper-flight` computes them.
+    pub fn forces(&self) -> Forces {
+        self.stepper.simulation().forces()
     }
 
     /// The plane now, in the hall.
@@ -265,19 +293,20 @@ impl Flight {
         };
         let release = self.stepper.simulation().release_shape();
         let folded_up = matches!(end.ending(), Some(Ending::FoldedUp(_)));
+        let params = *self.stepper.simulation().params();
         let shapes = match self.stepper {
-            Stepper::Bending(Bending { flex, shapes, turns, .. }) => Shapes::Bending(Bends { flex, shapes, turns }),
+            Stepper::Bending(Bending { flex, shapes, bends, .. }) => Shapes::Bending(Bends { flex, shapes, bends }),
             Stepper::Stiff(simulation) => {
                 Shapes::Stiff { folded: folded_up.then(|| simulation.watched_plane()).flatten().map(Arc::new) }
             }
         };
-        Flown::new(self.thrown, trajectory, &self.handling, shapes, release)
+        Flown::new(self.thrown, self.stiffness, trajectory, &self.handling, shapes, release, params)
     }
 }
 
-/// The largest of `turns`, radians, as an angle; zero for none.
-pub(super) fn most(turns: &[f64]) -> Angle {
-    Angle::from_radians(turns.iter().copied().fold(0.0, f64::max))
+/// The most the paper bent over `bends`; `None` for none.
+pub(super) fn most(bends: &[PaperBend]) -> Option<PaperBend> {
+    bends.iter().copied().reduce(PaperBend::most)
 }
 
 /// What a flight keeps of its paper's shape besides its states (D73), to
@@ -301,14 +330,15 @@ pub(super) struct Bends {
     pub(super) flex: Arc<FlexModel>,
     /// In step with the states of the flight.
     pub(super) shapes: Vec<Shape>,
-    /// The largest turn of a part at each state, radians.
-    pub(super) turns: Vec<f64>,
+    /// How far it was bent at each state; `None` if the flight did not
+    /// measure it.
+    pub(super) bends: Option<Vec<PaperBend>>,
 }
 
 /// Two records are equal if they are of the same model and kept the same.
 impl PartialEq for Bends {
     fn eq(&self, other: &Bends) -> bool {
-        Arc::ptr_eq(&self.flex, &other.flex) && self.shapes == other.shapes && self.turns == other.turns
+        Arc::ptr_eq(&self.flex, &other.flex) && self.shapes == other.shapes && self.bends == other.bends
     }
 }
 

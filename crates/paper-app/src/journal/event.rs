@@ -185,6 +185,11 @@ pub enum Event {
         /// without a bending model, and in journals of format 2 and older.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         release: Option<ReleaseName>,
+        /// How stiff the paper was, in times copy paper (the slider
+        /// "Stiffness", request 186). Absent for copy paper, and in
+        /// journals of format 9 and older, which had only copy paper.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stiffness: Option<f64>,
         /// The kept state: the plane, with the `paper-cli` call that throws it again.
         file: String,
     },
@@ -196,6 +201,8 @@ pub enum Event {
     SeriesEnded { throws: usize },
     /// The way of throwing changed.
     ThrowMode { mode: ThrowModeName },
+    /// The switch "Forces" of the throw screen was flipped (D115).
+    Forces { on: bool },
     /// A drag of the throw arrow ended (D118): the part dragged, and the
     /// throw the arrow then shows, in metres per second and degrees.
     ArrowSet { part: ArrowPart, speed: f64, elevation: f64, heading: f64 },
@@ -329,9 +336,17 @@ pub enum RefusedPart {
 /// are the usual native way, and it has no `asked`, `answered`,
 /// `written_without_dialog` and `listed_without_dialog` (D127); format 8
 /// has no `arrow_set` event, and a press on the throw screen's hall aimed
-/// and charged a throw where it now turns the view (D117, D118). This
-/// build reads them all.
-pub const FORMAT: u32 = 9;
+/// and charged a throw where it now turns the view (D117, D118); format 9
+/// has no `forces` event (D115), no `stiffness` of a throw (request 186),
+/// and its `landed` has only the turn at a fold in `bent`, where `bent` is
+/// now the larger of `at_fold` and `between_folds` (weakness 161). Format 9
+/// also had another throw screen: its button "Simulation" now stands where
+/// "Paper bends" stood, and "Forces" moved the tools after it. A session of
+/// format 9 or older that pressed "Paper bends" or one of those tools
+/// replays differently from that press on, as its presses land on other
+/// controls; exact replay across a change of the screen's layout is not
+/// promised. This build reads them all.
+pub const FORMAT: u32 = 10;
 
 /// The commit this program was built from, as `build.rs` found it.
 pub const COMMIT: &str = env!("PAPERPLANE_COMMIT");
@@ -569,12 +584,15 @@ impl From<crate::throw_stage::settings::Paper> for PaperName {
 }
 
 impl PaperName {
-    /// The option of `paper-cli` that flies the same paper: none for stiff.
-    pub fn cli_option(self) -> &'static str {
-        match self {
+    /// The options of `paper-cli` that fly the same paper: none for stiff
+    /// copy paper; `stiffness` in times copy paper where it is not 1.
+    pub fn cli_options(self, stiffness: Option<f64>) -> String {
+        let paper = match self {
             PaperName::Stiff => "",
             PaperName::Bending => " --bending",
-        }
+        };
+        let stiffness = stiffness.map_or(String::new(), |times| format!(" --stiffness {times}"));
+        format!("{paper}{stiffness}")
     }
 }
 
@@ -652,10 +670,19 @@ pub struct Landing {
     pub sentence: String,
     /// The speed really thrown, in m/s.
     pub speed: f64,
-    /// Bending paper: the largest turn of a part against its fold line over
-    /// the flight, in degrees. Absent for stiff paper.
+    /// Bending paper: the larger of [`Landing::at_fold`] and
+    /// [`Landing::between_folds`], as the flight panel's "Bent up to" says
+    /// it, in degrees. Format 9 and older wrote only the turn at a fold
+    /// here. Absent for stiff paper and for a throw of a series.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bent: Option<f64>,
+    /// The largest turn of a part against its fold line, degrees. Absent
+    /// for a plane without a fold, where `bent` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_fold: Option<f64>,
+    /// The bend of the paper between the folds, degrees (weakness 161).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub between_folds: Option<f64>,
 }
 
 impl From<&crate::throw_stage::ToldFlight> for Landing {
@@ -665,7 +692,9 @@ impl From<&crate::throw_stage::ToldFlight> for Landing {
             seconds: told.seconds,
             sentence: told.sentence.clone(),
             speed: told.speed,
-            bent: told.bent,
+            bent: told.bent.map(|bent| bent.largest().degrees()),
+            at_fold: told.bent.and_then(|bent| bent.at_fold()).map(|turn| turn.degrees()),
+            between_folds: told.bent.map(|bent| bent.between_folds().degrees()),
         }
     }
 }

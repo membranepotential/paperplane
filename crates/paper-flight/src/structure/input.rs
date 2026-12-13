@@ -48,6 +48,21 @@ impl Default for StiffnessParams {
     }
 }
 
+impl StiffnessParams {
+    /// Paper `times` as stiff as this: both bending moduli and the creases
+    /// scaled alike, the limit of folding up kept. The one rule by which the
+    /// screen's slider and `paper-cli --stiffness` change the paper
+    /// (request 186). `Structure::new` checks the result's ranges.
+    pub fn times(self, times: f64) -> StiffnessParams {
+        StiffnessParams {
+            modulus_machine: self.modulus_machine * times,
+            modulus_cross: self.modulus_cross * times,
+            crease_stiffness: self.crease_stiffness * times,
+            ..self
+        }
+    }
+}
+
 /// The machine direction of the sheet: the direction in which the fibres
 /// mostly lie and the paper is stiffest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

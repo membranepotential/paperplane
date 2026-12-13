@@ -27,6 +27,7 @@ mod input;
 mod integrator;
 mod paper;
 mod record;
+mod telemetry;
 mod throw;
 
 use std::sync::Arc;
@@ -45,7 +46,8 @@ pub use fold_up::{FOLD_TIME, FoldUp, Strain};
 pub use hall::{Landing, Obstacle};
 pub use input::{MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Quantity, SimulationError};
 pub use paper::{PaperFlight, PaperMode, Plane};
-pub use record::{Trajectory, simulate, simulate_paper, simulate_with_structure};
+pub use record::{LOOK_STEPS, Trajectory, simulate, simulate_paper, simulate_with_structure};
+pub use telemetry::{Forces, Loaded, SMALL_AIR, forces};
 pub use throw::ThrowParams;
 
 use equations::{Equations, total_inertia};
@@ -289,6 +291,10 @@ impl Simulation {
 
     /// The shape the flight started in (D61). `None` for a stiff flight and
     /// for a plane without shape coordinates.
+    pub fn params(&self) -> &AeroParams {
+        &self.equations.params
+    }
+
     pub fn release_shape(&self) -> Option<ReleaseShape> {
         self.kind.bending().map(|bending| bending.flexing.release())
     }

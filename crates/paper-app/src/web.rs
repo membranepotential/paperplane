@@ -359,7 +359,10 @@ fn throw_told(core: &Core) -> JsValue {
         set(&entry, "seconds", flight.seconds.into());
         set(&entry, "sentence", flight.sentence.as_str().into());
         set(&entry, "speed", flight.speed.into());
-        set(&entry, "bent", flight.bent.map_or(JsValue::NULL, JsValue::from));
+        let degrees = |angle: Option<paper_geom::Angle>| angle.map_or(JsValue::NULL, |angle| angle.degrees().into());
+        set(&entry, "bent", degrees(flight.bent.map(|bent| bent.largest())));
+        set(&entry, "atFold", degrees(flight.bent.and_then(|bent| bent.at_fold())));
+        set(&entry, "betweenFolds", degrees(flight.bent.map(|bent| bent.between_folds())));
         entry.into()
     });
     set(&entry, "flight", flight);

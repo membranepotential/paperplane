@@ -173,6 +173,16 @@ pub fn take(ctx: &egui::Context) -> Registry {
     ctx.data_mut(|data| data.remove_temp::<Registry>(storage())).unwrap_or_default()
 }
 
+/// What the frame being built has drawn so far, where it shows: its paper
+/// surfaces and its controls. A label laid over the view keeps clear of
+/// them (D115).
+pub fn drawn_so_far(ctx: &egui::Context) -> Vec<Rect> {
+    ctx.data_mut(|data| {
+        let registry = data.get_temp_mut_or_default::<Registry>(storage());
+        registry.surfaces.iter().copied().chain(registry.controls.iter().map(|(_, control)| control.rect)).collect()
+    })
+}
+
 /// Records the control behind `response` under `id` if any of it is visible.
 /// A disabled control senses only hover, so the caller says whether it is enabled.
 pub fn record(ui: &egui::Ui, id: TestId, response: &Response, enabled: bool) {

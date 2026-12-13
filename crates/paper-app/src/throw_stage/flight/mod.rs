@@ -47,7 +47,7 @@ pub use self::flown::{Flown, Path, Reading, pose};
 pub use self::fold_search::MOST_SCAN_FRAMES;
 #[cfg(test)]
 pub(crate) use self::fold_search::{SCAN_PLACES, SCAN_STEP};
-pub use self::in_flight::{Flight, Pace, interval};
+pub use self::in_flight::{Flight, Measure, Pace, interval};
 #[cfg(test)]
 pub(crate) use self::{airframe::BendingTaken, bending::Arrival};
 

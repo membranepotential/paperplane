@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use paper_flight::structure::{StiffnessParams, Structure};
+use paper_flight::structure::Structure;
 use paper_flight::{AeroParams, Environment, FlightModel, Handling, ModelError};
 use paper_fold::PlaneGeometry;
 
@@ -14,7 +14,7 @@ use super::bending::{Bendable, Job, READY_AFTER, RUNS_BESIDE, Readiness, Unbenda
 use super::fold_search::{FOLD_SEARCH_STEPS_PER_FRAME, FoldCase, FoldSpeeds};
 use super::{BUILDS, Builds, builds};
 use crate::plane::FlightReady;
-use crate::throw_stage::settings::{Paper, ReleaseAngles};
+use crate::throw_stage::settings::{Paper, PaperStiffness, ReleaseAngles};
 #[cfg(test)]
 use paper_flight::flex::{FlexError, FlexModel};
 
@@ -39,6 +39,8 @@ pub struct Airframe {
     pub(super) geometry: Arc<PlaneGeometry>,
     pub(super) model: FlightModel,
     pub(super) handling: Handling,
+    /// The paper the stiffness and the bending are worked out for.
+    pub(super) paper: PaperStiffness,
     pub(super) stiffness: Stiffness,
     pub(super) bendable: Bendable,
     pub(super) fold_speeds: FoldSpeeds,
@@ -77,6 +79,7 @@ impl Airframe {
             geometry: Arc::clone(plane),
             model,
             handling,
+            paper: PaperStiffness::COPY_PAPER,
             stiffness: Stiffness::Unknown,
             bendable: Bendable::Unasked,
             fold_speeds: FoldSpeeds::default(),
@@ -105,6 +108,23 @@ impl Airframe {
         self.handling = handling;
     }
 
+    /// Makes the plane of `paper`: if that is another paper, what follows
+    /// from the stiffness, the bending model and the marks "can fold up",
+    /// is worked out anew, as for a plane not seen before.
+    pub fn set_paper(&mut self, paper: PaperStiffness) {
+        if paper != self.paper {
+            self.paper = paper;
+            self.stiffness = Stiffness::Unknown;
+            self.bendable = Bendable::Unasked;
+            self.fold_speeds = FoldSpeeds::default();
+        }
+    }
+
+    /// The paper the plane is worked out for.
+    pub fn paper(&self) -> PaperStiffness {
+        self.paper
+    }
+
     /// Whether [`Airframe::stiffen`] has run.
     pub fn is_stiffened(&self) -> bool {
         matches!(self.stiffness, Stiffness::Known(_))
@@ -114,7 +134,7 @@ impl Airframe {
     pub fn stiffen(&mut self) {
         if !self.is_stiffened() {
             BUILDS.set(Builds { stiffnesses: builds().stiffnesses + 1, ..builds() });
-            let structure = Structure::new(&self.geometry, &self.model, StiffnessParams::default());
+            let structure = Structure::new(&self.geometry, &self.model, self.paper.params());
             self.stiffness = Stiffness::Known(structure.ok().map(Arc::new));
         }
     }
@@ -379,26 +399,36 @@ impl Airframes {
         self.kept.iter().rposition(|kept| Arc::ptr_eq(&kept.plane, plane) || kept.plane == *plane)
     }
 
-    /// What is still to work out for `plane` before a throw, if anything.
-    pub fn missing(&self, plane: &FlightReady) -> Option<Missing> {
+    /// What is still to work out for `plane` of `paper` before a throw, if
+    /// anything. An airframe worked out for another paper misses its
+    /// stiffness.
+    pub fn missing(&self, plane: &FlightReady, paper: PaperStiffness) -> Option<Missing> {
         match self.place(plane.geometry()).map(|place| &self.kept[place].airframe) {
             None => Some(Missing::Model),
+            Some(Ok(airframe)) if airframe.paper != paper => Some(Missing::Stiffness),
             Some(Ok(airframe)) => airframe.missing(),
             Some(Err(_)) => None,
         }
     }
 
     /// Works out the next piece that [`Airframes::missing`] names for
-    /// `plane`, in the air of `environment`. Nothing if nothing is missing.
-    /// The bending model starts on its thread and is not waited for.
-    pub fn prepare(&mut self, plane: &FlightReady, environment: &Environment) {
-        let missing = self.missing(plane);
+    /// `plane` of `paper`, in the air of `environment`, for the paper the
+    /// slider "Stiffness" sets (review finding L5). Nothing if nothing is
+    /// missing. The bending model starts on its thread and is not waited
+    /// for.
+    pub fn prepare(&mut self, plane: &FlightReady, environment: &Environment, paper: PaperStiffness) {
+        let missing = self.missing(plane, paper);
         if missing == Some(Missing::Model) {
-            self.put(plane.geometry(), Airframe::new(plane.geometry(), environment));
+            let airframe = Airframe::new(plane.geometry(), environment).map(|mut airframe| {
+                airframe.set_paper(paper);
+                airframe
+            });
+            self.put(plane.geometry(), airframe);
             return;
         }
         let Some(place) = self.place(plane.geometry()) else { return };
         let Ok(airframe) = &mut self.kept[place].airframe else { return };
+        airframe.set_paper(paper);
         match missing {
             None | Some(Missing::Model) => {}
             Some(Missing::Stiffness) => airframe.stiffen(),
@@ -411,8 +441,8 @@ impl Airframes {
     /// missing; the stiffness and the bending are left to whoever has the
     /// time.
     pub fn open(&mut self, plane: &FlightReady, environment: &Environment) -> Result<Airframe, ModelError> {
-        if self.missing(plane) == Some(Missing::Model) {
-            self.prepare(plane, environment);
+        if self.place(plane.geometry()).is_none() {
+            self.prepare(plane, environment, PaperStiffness::COPY_PAPER);
         }
         let place = self.place(plane.geometry()).expect("the plane was just prepared");
         // The plane in use is the last to go when there are too many.
@@ -423,11 +453,11 @@ impl Airframes {
     }
 
     /// Keeps `airframe` in place of what was kept for its plane if more of
-    /// it is worked out: a visit hands back the airframe it worked the
-    /// stiffness or the bending out for.
+    /// it is worked out, or if it is of another paper: a visit hands back
+    /// the airframe it worked the stiffness or the bending out for.
     pub fn keep(&mut self, airframe: &Airframe) {
         let behind = match self.place(airframe.geometry()).map(|place| &self.kept[place].airframe) {
-            Some(Ok(kept)) => kept.progress() < airframe.progress(),
+            Some(Ok(kept)) => kept.paper != airframe.paper || kept.progress() < airframe.progress(),
             Some(Err(_)) | None => true,
         };
         if behind {

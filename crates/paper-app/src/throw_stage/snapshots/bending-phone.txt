@@ -9,17 +9,18 @@ control tab-throw at 12.0 387.4 183.0x44.0
 control tab-flight at 195.0 387.4 183.0x44.0
 control sheet-body at 0.0 371.4 390.0x472.6
 control throw-exact at 12.0 435.5 206.5x44.0
-control throw-bends at 238.5 435.5 119.1x44.0
-control throw-speed-number at 303.9 527.5 74.1x44.0
-control throw-speed-band at 62.0 593.5 107.8x16.0
-control throw-speed at 12.0 579.5 366.0x44.0
-control throw-angle-number at 306.0 718.9 72.0x44.0
-control throw-angle at 12.0 770.9 366.0x44.0
-control throw-series at 8.0 68.0 95.1x44.0
-control throw-repeat at 111.1 68.0 74.6x44.0 disabled
-control card-show at 193.6 68.0 71.0x44.0 disabled
-control camera-follow at 272.6 68.0 98.3x44.0 disabled
-control throw-hint at 8.0 120.0 374.0x39.6
+control throw-simulation at 238.5 435.5 98.6x44.0
+control throw-bends at 12.0 487.5 119.1x44.0
+control throw-stiffness at 12.0 579.5 366.0x44.0
+control throw-speed-number at 303.9 687.5 74.1x44.0
+control throw-speed-band at 62.0 753.5 107.8x16.0
+control throw-speed at 12.0 739.5 366.0x44.0
+control throw-series at 8.0 68.0 143.8x44.0
+control throw-repeat at 159.8 68.0 139.6x44.0 disabled
+control throw-forces at 307.4 68.0 71.0x44.0
+control card-show at 8.0 120.0 129.5x44.0 disabled
+control camera-follow at 145.5 120.0 123.0x44.0 disabled
+control throw-hint at 8.0 172.0 374.0x39.6
 control throw-plane at 166.6 187.3 56.7x56.7
 control throw-arrow-head at 136.2 144.1 44.0x44.0
 control throw-arrow-shaft at 148.6 160.8 44.0x44.0
@@ -29,19 +30,18 @@ text "3  Throw" at 245.7 22.0 size 13 B612 Bold colour #edf1e7ff
 text "Throw" at 84.3 401.4 size 13 B612 Bold colour #1f2a2eff
 text "Flight" at 268.3 401.4 size 13 Proportional colour #5e6a6bff
 text "Set the throw by numbers" at 12.0 449.5 size 13 Proportional colour #1f2a2eff
-text "Paper bends" at 238.5 449.5 size 13 Proportional colour #1f2a2eff
-text "Drag the arrow, then tap the plane." at 12.0 503.5 size 13 Proportional colour #1f2a2eff
-text "Speed" at 12.0 535.5 size 13 Proportional colour #5e6a6bff
-text "8.7" at 315.9 541.5 size 13 Proportional colour #1f2a2eff
-text " m/s" at 336.8 541.5 size 13 Proportional colour #1f2a2eff
-text "Yellow: with stiff paper it glides when thrown at 5.4 to 12.4 m/s. Up to 25.0 m/s it does not loop." at 12.0 654.9 size 13 Proportional colour #5e6a6bff
-text "Looking for the speed it can fold up at." at 12.0 694.9 size 13 Proportional colour #5e6a6bff
-text "Angle" at 12.0 726.9 size 13 Proportional colour #5e6a6bff
-text "10" at 331.6 732.9 size 13 Proportional colour #1f2a2eff
-text "°" at 348.5 732.9 size 13 Proportional colour #1f2a2eff
-text "Balance" at 12.0 838.9 size 16 B612 Bold colour #1f2a2eff
-text "Drag the arrow, then tap or hold the plane." at 195.0 124.0 size 13 Proportional colour #1f2a2eff
-text "20 throws" at 24.0 82.0 size 13 Proportional colour #1f2a2eff
-text "Repeat" at 127.1 82.0 size 13 Proportional colour #5e6a6bff
-text "Result" at 209.6 82.0 size 13 Proportional colour #5e6a6bff
-text "Reset view" at 288.6 82.0 size 13 Proportional colour #5e6a6bff
+text "Simulation" at 254.5 449.5 size 13 Proportional colour #edf1e7ff
+text "Paper bends" at 12.0 501.5 size 13 Proportional colour #1f2a2eff
+text "Stiffness" at 12.0 547.5 size 13 Proportional colour #5e6a6bff
+text "1.0× copy paper" at 378.0 547.5 size 13 Proportional colour #1f2a2eff
+text "Drag the arrow, then tap the plane." at 12.0 663.5 size 13 Proportional colour #1f2a2eff
+text "Speed" at 12.0 695.5 size 13 Proportional colour #5e6a6bff
+text "8.7" at 315.9 701.5 size 13 Proportional colour #1f2a2eff
+text " m/s" at 336.8 701.5 size 13 Proportional colour #1f2a2eff
+text "Yellow: with stiff paper it glides when thrown at 5.4 to 12.4 m/s. Up to 25.0 m/s it does not loop." at 12.0 814.9 size 13 Proportional colour #5e6a6bff
+text "Drag the arrow, then tap or hold the plane." at 195.0 176.0 size 13 Proportional colour #1f2a2eff
+text "Throw it 20 times" at 24.0 82.0 size 13 Proportional colour #1f2a2eff
+text "Repeat the throw" at 175.8 82.0 size 13 Proportional colour #5e6a6bff
+text "Forces" at 323.4 82.0 size 13 Proportional colour #1f2a2eff
+text "Show the result" at 24.0 134.0 size 13 Proportional colour #5e6a6bff
+text "Reset the view" at 161.5 134.0 size 13 Proportional colour #5e6a6bff

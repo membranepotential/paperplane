@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use paper_flight::flex::{FlexError, FlexModel, Layers, Shape};
+use paper_flight::flex::{FlexError, FlexModel, Layers};
 use paper_flight::structure::Structure;
 use paper_fold::PlaneGeometry;
 
@@ -205,10 +205,4 @@ fn join(worker: &mut Option<Worker>) -> Result<FlexModel, FlexError> {
         Some(Err(panic)) => std::panic::resume_unwind(panic),
         None => unreachable!("a job is joined only in `Job::take`, and then holds its result"),
     }
-}
-
-/// The largest turn of a part of `flex`'s plane against the paper across
-/// its fold line in `shape`, radians: what D49 compares with its limit.
-pub(super) fn largest_turn(flex: &FlexModel, shape: &Shape) -> f64 {
-    flex.part_turns(shape).iter().map(|turn| turn.length()).fold(0.0, f64::max)
 }

@@ -13,13 +13,12 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use paper_flight::flex::{FlexError, FlexModel, Layers};
+use paper_flight::flex::{FlexError, FlexModel, Layers, PaperBend};
 use paper_flight::structure::{StiffnessError, StiffnessParams, Structure};
 use paper_flight::{
     AeroParams, Environment, FlightModel, FlightReport, Handling, Plane, Trajectory, simulate, simulate_paper,
 };
 use paper_fold::{FoldProgram, Packet, PlaneGeometry, fixtures, fold, parse_program, shape};
-use paper_geom::Angle;
 
 use crate::error::{Error, ProgramProblem};
 use crate::request::{Fixture, FlightRequest, FoldSource, Paper, PlaneSource};
@@ -28,9 +27,9 @@ use crate::request::{Fixture, FlightRequest, FoldSource, Paper, PlaneSource};
 #[derive(Debug)]
 pub struct Flight {
     pub trajectory: Trajectory,
-    /// Bending paper: the largest turn of a part against its fold line over
-    /// the flight. `None` for a plane that flew stiff.
-    pub bent: Option<Angle>,
+    /// Bending paper: how far it bent at most over the flight, at a fold and
+    /// between the folds. `None` for a plane that flew stiff.
+    pub bent: Option<PaperBend>,
     /// Why a plane flew rigid although a paper of the throw screen was
     /// asked for: its bending cannot be worked out.
     pub unbendable: Option<Unbendable>,
@@ -104,8 +103,8 @@ pub fn fly(geometry: &PlaneGeometry, model: FlightModel, request: &FlightRequest
     let handling = model.handling(&environment, &params);
     let (trajectory, bent, unbendable) = match request.paper {
         Paper::Rigid => (simulate(model, throw, environment, params, max_time).map_err(Error::Flight)?, None, None),
-        Paper::Screen(paper) => {
-            let (plane, unbendable) = match bending_model(geometry, &model) {
+        Paper::Screen { mode: paper, stiffness } => {
+            let (plane, unbendable) = match bending_model(geometry, &model, stiffness) {
                 Ok(flex) => (Plane::Bendable(Arc::new(flex)), None),
                 Err(why) => (Plane::Unbendable(model), Some(why)),
             };
@@ -119,9 +118,11 @@ pub fn fly(geometry: &PlaneGeometry, model: FlightModel, request: &FlightRequest
 }
 
 /// The bending model of the plane of `geometry` and `model`, built as the
-/// throw screen builds it: the default stiffness, loose layers.
-fn bending_model(geometry: &PlaneGeometry, model: &FlightModel) -> Result<FlexModel, Unbendable> {
-    let structure = Structure::new(geometry, model, StiffnessParams::default()).map_err(Unbendable::Stiffness)?;
+/// throw screen builds it: copy paper `stiffness` times as stiff, loose
+/// layers.
+fn bending_model(geometry: &PlaneGeometry, model: &FlightModel, stiffness: f64) -> Result<FlexModel, Unbendable> {
+    let params = StiffnessParams::default().times(stiffness);
+    let structure = Structure::new(geometry, model, params).map_err(Unbendable::Stiffness)?;
     FlexModel::new(geometry, structure, Layers::Loose).map_err(Unbendable::Model)
 }
 
@@ -130,6 +131,7 @@ mod tests {
     use std::path::PathBuf;
 
     use paper_flight::{Ending, Obstacle, PaperMode, Simulation, ThrowParams};
+    use paper_geom::Angle;
 
     use super::*;
 
@@ -143,7 +145,7 @@ mod tests {
         FlightRequest {
             plane: PlaneSource::Folded(FoldSource::Program(presets().join(format!("{name}.ron")))),
             throw: ThrowParams { speed, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() },
-            paper: Paper::Screen(paper),
+            paper: Paper::Screen { mode: paper, stiffness: 1.0 },
             max_time: 60.0,
             csv: None,
             report: None,
@@ -235,6 +237,6 @@ mod tests {
         let mut flexible = Simulation::flexible(flex, request.throw, environment, params).unwrap();
         assert_eq!(flight.trajectory.ending, Some(ending(&mut flexible)));
         assert_eq!(flight.trajectory.strains, flexible.strains());
-        assert!(flight.bent.is_some_and(|bent| bent.degrees() > 1.0), "{:?}", flight.bent);
+        assert!(flight.bent.is_some_and(|bent| bent.largest().degrees() > 1.0), "{:?}", flight.bent);
     }
 }

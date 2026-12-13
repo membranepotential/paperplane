@@ -20,10 +20,11 @@ mod module_test;
 
 pub use air::SurfaceLoad;
 pub use flight::{
-    CheckedFlight, Ending, EnergyGuardActivity, FOLD_TIME, FoldUp, GuardActivity, Landing, MAX_FLIGHT_TIME,
+    CheckedFlight, Ending, EnergyGuardActivity, FOLD_TIME, FoldUp, GuardActivity, LOOK_STEPS, Landing, MAX_FLIGHT_TIME,
     MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle, PaperFlight, PaperMode, Plane, Quantity, Simulation, SimulationError,
     Strain, ThrowParams, Trajectory, simulate, simulate_paper, simulate_with_structure,
 };
+pub use flight::{Forces, Loaded, SMALL_AIR, forces};
 pub use handling::{Balance, BalanceVerdict, BankAfterError, Glide, Handling, SpeedRange, Trim, YawStability};
 pub use model::{FlightModel, ModelError};
 pub use polar::{Causes, Polar, PolarPoint};

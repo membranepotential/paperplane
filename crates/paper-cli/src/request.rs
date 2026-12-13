@@ -82,14 +82,16 @@ pub enum Fixture {
 }
 
 /// How the paper behaves in the air.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Paper {
     /// A paper of the throw screen, flown as the screen flies it
     /// (`paper_flight::PaperFlight::new`, D68, D73): stiff paper by
     /// default, bending paper with `--bending`. Both fold up where a part
     /// turns too far against its fold line. A plane whose bending cannot be
     /// worked out flies rigid and never folds up, as on the screen.
-    Screen(PaperMode),
+    /// `stiffness` is how stiff the paper is in times copy paper
+    /// (`--stiffness`, the screen's slider "Stiffness").
+    Screen { mode: PaperMode, stiffness: f64 },
     /// A rigid body that never folds up (`--stiff`).
     Rigid,
 }

@@ -73,6 +73,7 @@ struct Seen {
     notice: Option<String>,
     told: Option<Told>,
     mode: ThrowModeName,
+    forces: bool,
     lightened: bool,
     too_small: Option<TooSmall>,
 }
@@ -92,6 +93,7 @@ impl Seen {
             notice: core.notice_shown().map(str::to_owned),
             told,
             mode: app.throw.mode.into(),
+            forces: app.throw.forces,
             lightened: core.lightened(),
             too_small: core.too_small(),
         }
@@ -248,6 +250,9 @@ impl Observer {
         if now.mode != before.mode {
             journal.emit(Event::ThrowMode { mode: now.mode });
         }
+        if now.forces != before.forces {
+            journal.emit(Event::Forces { on: now.forces });
+        }
         if now.lightened && !before.lightened {
             journal.emit(Event::Lightened);
         }
@@ -270,8 +275,9 @@ impl Observer {
         // and lands in the same frame of the journal.
         if let Some(now) = now {
             for (params, flight) in now.series_throws.iter().skip(self.series_written) {
-                let (paper, release) = (flight.paper().into(), flight.release.map(ReleaseName::from));
-                let throw = journal.thrown(ThrowHow::Series, params, paper, release, app.plane.program());
+                let (paper, release) = (flight.paper.into(), flight.release.map(ReleaseName::from));
+                let program = app.plane.program();
+                let throw = journal.thrown(ThrowHow::Series, params, paper, release, flight.stiffness, program);
                 journal.landed(throw, Landing::from(flight));
             }
             self.series_written = now.series_throws.len();
@@ -289,7 +295,8 @@ impl Observer {
                 let params = now.and_then(|told| told.thrown).unwrap_or_else(|| app.throw.settings().params());
                 let paper = now.and_then(|told| told.paper).unwrap_or(app.throw.paper).into();
                 let release = now.and_then(|told| told.release).map(ReleaseName::from);
-                let thrown = journal.thrown(how, &params, paper, release, app.plane.program());
+                let stiffness = now.and_then(|told| told.stiffness).unwrap_or(1.0);
+                let thrown = journal.thrown(how, &params, paper, release, stiffness, app.plane.program());
                 self.throw = Some(thrown);
             }
             Some(ToldPhase::Landed) => {

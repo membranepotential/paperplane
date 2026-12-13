@@ -12,6 +12,7 @@ use paper_render::{Camera, Pose};
 
 use super::camera::{Follow, Shot, Stage};
 use super::flight::{Pace, Path};
+use super::forces::{self, ForceArrow};
 use super::phase::{Hand, Phase, Series, SeriesDone};
 use super::session::{Look, Session, pending};
 use super::settings::Charge;
@@ -68,9 +69,42 @@ impl Session {
         }
     }
 
-    /// The scene of the frame. The throw arrow (D118) is drawn over the
+    /// The force arrows of the frame (D115): with the switch "Forces" on,
+    /// on the plane in flight and in the replay before its end. None in the
+    /// hand, after the landing, while the plane comes to rest and in a
+    /// series: no flight of the model is shown there. The replay shows the
+    /// forces of the kept state at or before the moment shown, from the
+    /// centre of mass of the plane as drawn.
+    pub(super) fn force_arrows(&self, state: &ThrowState) -> Vec<ForceArrow> {
+        if !state.forces {
+            return Vec::new();
+        }
+        let (forces, centre) = match &self.phase {
+            Phase::Flying(flying) => (flying.flight.forces(), flying.flight.state().position),
+            Phase::Replay(replay) if !replay.at_the_end() => {
+                let flown = &replay.landed.flown;
+                let forces = flown.forces_at(replay.time, self.airframe.model(), &self.environment);
+                (forces, flown.state_at(replay.time).position)
+            }
+            Phase::Aiming(_) | Phase::Landed(_) | Phase::Replay(_) | Phase::Series(_) | Phase::SeriesDone(_) => {
+                return Vec::new();
+            }
+        };
+        // The weight's arrow is as long as the plane from nose to tail.
+        let length = self.airframe.handling().balance.length();
+        forces::arrows(&forces, centre, length, self.radius).to_vec()
+    }
+
+    /// The scene of the frame, with the force `arrows` (D115), their heads
+    /// flat to an eye at `eye`. The throw arrow (D118) is drawn over the
     /// view (`hud::handles`), not in the scene: the scene's lines are thin.
-    pub(super) fn scene(&self, plane: &FlightReady, state: &ThrowState) -> SceneContent {
+    pub(super) fn scene(
+        &self,
+        plane: &FlightReady,
+        state: &ThrowState,
+        arrows: &[ForceArrow],
+        eye: DVec3,
+    ) -> SceneContent {
         let mut scene = SceneContent::default();
         let model = self.airframe.model();
         // The newest line of the log is the flight a result or a replay
@@ -142,6 +176,7 @@ impl Session {
         };
         let geometry = bent.map_or_else(|| Arc::clone(plane.geometry()), Arc::new);
         scene.paper = Some(Placed { geometry, pose });
+        forces::draw(&mut scene, arrows, eye);
         scene
     }
 

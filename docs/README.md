@@ -140,7 +140,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D112](interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments) | One tool "Align" makes every other fold line from two alignments | [interface/](interface/README.md) |
 | [D113](interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which) | The squash fold is a move of the list, and a tip that opens at several folds asks which | [interface/](interface/README.md) |
 | [D114](interface/README.md#d114-a-bend-line-is-marked-on-the-shaped-plane) | A bend line is marked on the shaped plane | [interface/](interface/README.md) |
-| [D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does) | Not built: arrows for weight, lift and drag show why the plane flies as it does | [interface/](interface/README.md) |
+| [D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does) | Arrows for weight, lift and drag show why the plane flies as it does | [interface/](interface/README.md) |
 | [D116](interface/README.md#d116-no-bar-at-the-bottom-the-hint-stands-under-the-tools-and-the-timeline-floats) | No bar at the bottom; the hint stands under the tools and the timeline floats | [interface/](interface/README.md) |
 | [D117](interface/README.md#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view) | A press on the plane throws and a press beside it turns the view | [interface/](interface/README.md) |
 | [D118](interface/README.md#d118-an-arrow-at-the-plane-sets-the-throw) | An arrow at the plane sets the throw | [interface/](interface/README.md) |

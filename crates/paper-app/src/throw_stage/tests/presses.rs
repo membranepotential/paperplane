@@ -279,15 +279,14 @@ fn the_controls_of_a_phase_are_off_for_a_moment_after_the_screen_changed() {
 
 /// Where the tools on the view of a phone flow into two lines, the place
 /// beside the shorter line is hall: a finger that drags there turns the
-/// view, and the tools do not swallow the press (D116). With the exact
-/// values they flow into two lines on the narrowest phone; at 828 by 388
-/// points they stand in one.
+/// view, and the tools do not swallow the press (D116). By aim and hold
+/// they flow into two lines on the narrowest phone, the second shorter;
+/// with the exact values, "Throw" makes the two lines equally long.
 #[test]
 fn the_hall_beside_the_shorter_line_of_tools_takes_a_finger() {
     let mut player = player_at([FOR_A_FINGER.narrowest().x, FOR_A_FINGER.narrowest().y], true);
-    player.state().mode = ThrowMode::Exact;
     player.settle();
-    let tools = ["throw", "throw-series", "throw-repeat", "card-show", "camera-follow"];
+    let tools = ["throw", "throw-series", "throw-repeat", "throw-forces", "card-show", "camera-follow"];
     let rects: Vec<egui::Rect> =
         tools.into_iter().filter_map(|name| player.app.control(name)).map(|c| c.whole).collect();
     let first_top = rects.iter().map(|rect| rect.top()).fold(f32::INFINITY, f32::min);

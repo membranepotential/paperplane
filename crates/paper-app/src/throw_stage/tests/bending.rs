@@ -17,7 +17,7 @@ use crate::journal::time::Wall;
 use crate::journal::{About, Journal, MemoryLog, MemorySink, Mode, Opening, Recorder};
 use crate::plane::{Origin, Plane};
 use crate::state::{App, Stage};
-use crate::throw_stage::flight::{Airframe, Flight, Flown, Readiness};
+use crate::throw_stage::flight::{Airframe, Flight, Flown, Measure, Readiness};
 use crate::throw_stage::phase::Phase;
 use crate::throw_stage::settings::{Gauge, Paper, ReleaseAngles, Side, ThrowMode, ThrowSettings, usually_off};
 use crate::throw_stage::{ThrowState, text};
@@ -41,7 +41,7 @@ fn reached_the_limit(flown: &Flown) -> bool {
 /// The whole flight of a throw at `speed` with the screen's other defaults.
 fn fly(airframe: &mut Airframe, speed: f64, paper: Paper) -> Flown {
     let thrown = ThrowSettings { speed, angles: ReleaseAngles::default() };
-    let mut flight = Flight::start(airframe, thrown, Environment::default(), paper)
+    let mut flight = Flight::start(airframe, thrown, Environment::default(), paper, Measure::Bend)
         .expect("the bending model is worked out")
         .expect("inside the hall");
     loop {
@@ -56,7 +56,11 @@ fn the_switch_is_off_at_the_start_of_every_session() {
     assert_eq!(ThrowState::default().paper, Paper::Stiff);
     let mut player = Player::desktop();
     player.app.advance(FRAME);
-    assert!(player.app.is_visible("throw-bends"), "the switch is in the throw panel");
+    assert!(player.app.is_visible("throw-simulation"), "the section of the switch is in the throw panel");
+    assert!(!player.app.is_visible("throw-bends"), "closed at the start (request 186)");
+    player.app.click("throw-simulation").expect("the section opens");
+    player.app.advance(FRAME);
+    assert!(player.app.is_visible("throw-bends"), "the switch is in the section");
     assert!(!player.tells(text::PAPER_BENDS_NOTE), "what it does is its tooltip, not a line (D92)");
     player.throw_exact();
     assert_eq!(player.flying().flight.paper(), Paper::Stiff);
@@ -71,7 +75,7 @@ fn the_switch_is_off_at_the_start_of_every_session() {
 fn on_the_bending_is_worked_out_and_the_next_throw_bends() {
     let mut player = Player::at_first_sight(Headless::new(1280.0, 800.0));
     player.app.advance(FRAME);
-    player.app.click("throw-bends").expect("the switch is there");
+    player.flip_paper();
     assert_eq!(player.state().paper, Paper::Bending);
     assert_eq!(player.session().airframe.readiness(), Readiness::Waiting);
     assert!(player.tells(text::preparing(Paper::Bending)), "it says that it works");
@@ -88,9 +92,9 @@ fn on_the_bending_is_worked_out_and_the_next_throw_bends() {
     assert_ne!(*drawn.geometry, *plane, "bent in the air");
     player.land();
     let flown = &player.landed().flown;
-    let bent = flown.most_bent().expect("bending paper bends");
+    let bent = flown.bend().expect("bending paper bends").largest();
     assert!(bent.degrees() > 0.5, "{bent:?}");
-    assert!(player.tells(&text::paper_of(Some(bent))), "the card says how far");
+    assert!(player.tells(&text::paper_of(flown.bend())), "the card says how far");
     let lies = player.app.scene().and_then(|scene| scene.paper.as_ref()).expect("drawn").geometry.clone();
     assert_eq!(Some(&*lies), flown.bent_at(flown.duration()).as_ref(), "it lies as the flight left it");
 }
@@ -103,7 +107,7 @@ fn on_the_bending_is_worked_out_and_the_next_throw_bends() {
 fn bending_paper_bends_the_dart_and_folds_the_basic_up() {
     let mut dart = airframe(Preset::ClassicDart);
     let hard = fly(&mut dart, 20.0, Paper::Bending);
-    let bent = hard.most_bent().expect("bending").degrees();
+    let bent = hard.bend().and_then(|bend| bend.at_fold()).expect("bending").degrees();
     assert!((14.0..=30.0).contains(&bent), "the dart bends about 20° at 20 m/s: {bent}°");
     assert!(!matches!(hard.ending(), Some(Ending::FoldedUp(_))), "{:?}", hard.ending());
 
@@ -170,7 +174,8 @@ fn the_mark_of_stiff_paper_is_what_a_throw_of_stiff_paper_does() {
     let gauge = Gauge::for_plane(basic.handling().throw_speeds().as_ref());
     let off = |side| usually_off(ThrowSettings { speed: stiff, angles }, gauge, side);
     let folds = |thrown: ThrowSettings| {
-        let mut flight = Flight::start(&basic, thrown, air, Paper::Stiff).expect("worked out").expect("inside");
+        let mut flight =
+            Flight::start(&basic, thrown, air, Paper::Stiff, Measure::Bend).expect("worked out").expect("inside");
         loop {
             if let (_, Some(end)) = flight.run(10_000) {
                 return matches!(end.ending(), Some(Ending::FoldedUp(_)));
@@ -223,7 +228,7 @@ fn repeat_after_the_switch_repeats_the_throw_the_other_way() {
     let stiff = player.landed().flown.thrown;
     assert_eq!(player.landed().flown.paper(), Paper::Stiff);
 
-    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.flip_paper();
     player.app.click("throw-repeat").expect("the tool row offers it");
     assert_eq!(player.flying().flight.thrown(), stiff, "the same values");
     assert_eq!(player.flying().flight.paper(), Paper::Bending);
@@ -251,13 +256,13 @@ fn a_series_after_the_switch_repeats_its_throws_the_other_way() {
     };
     let (paper, stiff) = series(&mut player);
     assert_eq!(paper, Some(Paper::Stiff));
-    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.flip_paper();
     let (paper, bending) = series(&mut player);
     assert_eq!(paper, Some(Paper::Bending));
     let thrown =
         |throws: &[(paper_flight::ThrowParams, _)]| throws.iter().map(|(params, _)| *params).collect::<Vec<_>>();
     assert_eq!(thrown(&bending), thrown(&stiff), "the same twenty throws");
-    assert!(bending.iter().all(|(_, flight)| flight.paper() == Paper::Bending));
+    assert!(bending.iter().all(|(_, flight)| flight.paper == Paper::Bending));
     let folded = bending.iter().filter(|(_, flight)| flight.sentence.starts_with("Folded up")).count();
     assert!(player.tells(&text::paper_of_series(Paper::Bending, folded, bending.len())), "the card counts them");
 }
@@ -281,7 +286,7 @@ pub(super) fn journaled() -> (Player, MemoryLog) {
 fn the_journal_names_the_paper_and_how_far_it_bent() {
     let (mut player, log) = journaled();
     player.app.advance(FRAME);
-    player.app.click("throw-bends").expect("the switch is there");
+    player.flip_paper();
     player.throw_exact();
     player.land();
     let entries = log.entries();
@@ -296,11 +301,15 @@ fn the_journal_names_the_paper_and_how_far_it_bent() {
     let call = kept.lines().find(|line| line.contains("paper-cli")).expect("with its call");
     assert!(call.ends_with(" --bending"), "{call}");
     let landed = entries.iter().find_map(|entry| match entry.event() {
-        Event::Landed { landing, .. } => Some(landing.bent),
+        Event::Landed { landing, .. } => Some(landing.clone()),
         _ => None,
     });
-    let bent = landed.flatten().expect("the landing says how far it bent");
-    assert_eq!(Some(bent), player.landed().flown.most_bent().map(|bent| bent.degrees()));
+    let landing = landed.expect("the throw landed");
+    // Review finding H2: both numbers of the card, from `FlexModel::bend`.
+    let bend = player.landed().flown.bend().expect("bending paper");
+    assert_eq!(landing.bent, Some(bend.largest().degrees()), "as the flight panel says it");
+    assert_eq!(landing.at_fold, bend.at_fold().map(|turn| turn.degrees()));
+    assert_eq!(landing.between_folds, Some(bend.between_folds().degrees()));
     let summary = crate::journal::summary::summary(&entries);
     assert!(summary.contains("Bending paper") && summary.contains("bent up to"), "{summary}");
 }
@@ -312,7 +321,7 @@ fn a_plane_that_cannot_bend_says_so_and_flies_stiff() {
     let mut player = Player::desktop();
     player.app.advance(FRAME);
     player.session().airframe.cannot_bend();
-    player.app.click("throw-bends").expect("the switch is there");
+    player.flip_paper();
     player.app.advance(FRAME);
     let Readiness::Cannot(why) = player.session().airframe.readiness() else { panic!("it cannot bend") };
     assert!(player.tells(text::cannot_bend(why)));
@@ -331,7 +340,7 @@ fn the_mark_can_fold_up_follows_the_paper() {
     player.state().mode = ThrowMode::Exact;
     player.app.advance(FRAME);
     let angles = player.state().angles;
-    player.app.click("throw-bends").expect("the switch is there");
+    player.flip_paper();
     assert_eq!(player.session().can_fold_from(angles, Paper::Bending), None, "no mark while it is scanned for");
     player.app.advance(FRAME);
     assert!(player.app.shows_text(text::SEEKING_MARK), "and a line under the slider says so");
@@ -376,7 +385,7 @@ fn the_cost_of_drawing_a_bent_plane() {
     for preset in [Preset::ClassicDart, Preset::TheChamp, Preset::TheBasic] {
         let airframe = airframe(preset);
         let thrown = ThrowSettings { speed: 12.0, angles: ReleaseAngles::default() };
-        let mut flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Bending)
+        let mut flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Bending, Measure::Bend)
             .expect("the bending model is worked out")
             .expect("thrown");
         let mut bent = Vec::new();
@@ -452,7 +461,7 @@ fn a_stiff_plane_that_folds_up_is_drawn_folded_up() {
 #[test]
 fn bent_up_to_shows_for_every_flight_of_bending_paper() {
     let mut player = Player::desktop();
-    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.flip_paper();
     player.throw_exact();
     assert_eq!(player.flying().flight.paper(), Paper::Bending);
     assert!(player.app.shows_text(text::BENT), "in the air");
@@ -470,7 +479,7 @@ fn bent_up_to_shows_for_every_flight_of_bending_paper() {
 
     player.settle();
     player.app.click("replay-close").expect("the replay can be closed");
-    player.app.click("throw-bends").expect("the switch is in the panel");
+    player.flip_paper();
     player.settle();
     player.app.click("throw").expect("the exact values have their button");
     assert_eq!(player.flying().flight.paper(), Paper::Stiff);

@@ -180,7 +180,10 @@ mod tests {
             assert_eq!(trajectory.samples.len() as f64 - 1.0, (ending.unwrap().time() / PHYSICS_DT).round());
             match paper {
                 PaperMode::Stiff => assert_eq!(most, None),
-                PaperMode::Bending => assert!(most.is_some_and(|most| most.degrees() > 45.0), "{most:?}"),
+                PaperMode::Bending => {
+                    let at_fold = most.and_then(|most| most.at_fold());
+                    assert!(at_fold.is_some_and(|turn| turn.degrees() > 45.0), "{most:?}");
+                }
             }
         }
         let endless =

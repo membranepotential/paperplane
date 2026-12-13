@@ -33,6 +33,7 @@
 //! | `phase` | [`Phase`](phase::Phase), a variant per state of the step, and the data of each state. |
 //! | `controls` | What the player does on the 3D view and with the keys in one frame, read from egui once. |
 //! | `scene` | The 3D view of a session: the plane, its arrow, the trail, earlier throws, the camera. |
+//! | `forces` | The force arrows (D115): where weight, lift and drag start, how long they are, their labels. |
 //! | `arrow` | The throw arrow (D118): where it lies, which part a press takes hold of (D117), the values a drag of it sets. |
 //! | `told` | What the stage tells the journal, the browser's test interface and the random player ([`Told`]). |
 //! | `settings` | The throw settings, the aim, the charge gauge's scale, the seeded release error and the scatter of a series. |
@@ -60,6 +61,7 @@ pub mod text;
 mod arrow;
 mod balance;
 mod camera;
+mod forces;
 mod hud;
 mod panels;
 mod record;
@@ -87,7 +89,7 @@ use self::arrow::Arrow;
 use self::flight::{Airframes, FAST_STEPS_PER_FRAME, Missing};
 use self::panels::Command;
 use self::record::Log;
-use self::settings::{Aim, Charge, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, aim, range};
+use self::settings::{Aim, Charge, Gauge, Paper, PaperStiffness, ReleaseAngles, ThrowMode, ThrowSettings, aim, range};
 use crate::plane::FlightReady;
 use crate::screen::{CameraRequest, Placed, Request, SceneContent, ScreenFrame, ScreenOutput};
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
@@ -209,6 +211,13 @@ pub struct ThrowState {
     /// The switch "Paper bends" (D73): how the next throw flies. It is kept
     /// in memory only, so every session starts with stiff paper.
     pub paper: Paper,
+    /// The switch "Forces" (D115): the arrows of weight, lift and drag on
+    /// the plane in flight and in the replay. Off at the start.
+    pub forces: bool,
+    /// The slider "Stiffness" of the section "Simulation" (request 186). The
+    /// plane is worked out for it once no press is down
+    /// ([`Session::show`]), not at every step of a drag.
+    pub stiffness: PaperStiffness,
     /// How many throws were made. Part of the seed of the next throw's
     /// random error.
     throws: u64,
@@ -230,6 +239,8 @@ impl Default for ThrowState {
             angles: ReleaseAngles::default(),
             // Off at the start of every session (D73).
             paper: Paper::Stiff,
+            forces: false,
+            stiffness: PaperStiffness::COPY_PAPER,
             throws: 0,
             log: Log::default(),
             airframes: Airframes::default(),
@@ -337,7 +348,7 @@ impl ThrowState {
     /// What is still to work out before `plane` can be thrown without a
     /// wait, if anything.
     pub fn missing_for(&self, plane: &FlightReady) -> Option<Missing> {
-        self.airframes.missing(plane)
+        self.airframes.missing(plane, self.stiffness)
     }
 
     /// Works out the next missing piece for `plane` and keeps it, so that
@@ -346,7 +357,7 @@ impl ThrowState {
     /// one piece, or starts the bending model beside the frames: see
     /// [`Missing`] and the README, "Slow starts".
     pub fn prepare(&mut self, plane: &FlightReady) {
-        self.airframes.prepare(plane, &hall_air());
+        self.airframes.prepare(plane, &hall_air(), self.stiffness);
     }
 }
 

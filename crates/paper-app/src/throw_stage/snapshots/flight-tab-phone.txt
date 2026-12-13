@@ -11,18 +11,19 @@ control sheet-body at 0.0 371.4 390.0x472.6
 control flight-record at 12.0 435.5 366.0x168.0
 control record-event-1 at 328.0 557.5 14.0x14.0
 control flight-event-1 at 12.0 842.5 366.0x1.5
-control throw-series at 8.0 68.0 95.1x44.0
-control throw-repeat at 111.1 68.0 74.6x44.0
-control card-show at 193.6 68.0 71.0x44.0 disabled
-control camera-follow at 272.6 68.0 72.3x44.0 disabled
+control throw-series at 8.0 68.0 143.8x44.0
+control throw-repeat at 159.8 68.0 139.6x44.0
+control throw-forces at 307.4 68.0 71.0x44.0
+control card-show at 8.0 120.0 129.5x44.0 disabled
+control camera-follow at 145.5 120.0 135.0x44.0 disabled
 control throw-timeline at 28.0 275.4 334.0x44.0
 control replay-time-play at 28.0 275.4 44.0x44.0
 control replay-time at 80.0 275.4 218.0x44.0
 control replay-event-1 at 284.2 287.4 1.0x7.0
-control throw-again at 35.0 195.5 108.1x44.0
-control replay at 151.1 195.5 73.3x44.0
-control card-hide at 232.3 195.5 59.9x44.0
-control throw-result at 23.0 135.5 344.0x116.0
+control throw-again at 35.0 211.5 108.1x44.0
+control replay at 151.1 211.5 73.3x44.0
+control card-hide at 232.3 211.5 59.9x44.0
+control throw-result at 23.0 151.5 344.0x116.0
 control throw-plane at 146.3 93.9 44.0x44.0
 text "1  Fold" at 42.2 22.0 size 13 Proportional colour #1f2a2eff
 text "2  Shape" at 141.9 22.0 size 13 Proportional colour #1f2a2eff
@@ -42,12 +43,13 @@ text "Angle of attack" at 12.0 755.5 size 13 Proportional colour #5e6a6bff
 text "5°" at 378.0 755.5 size 13 Monospace colour #1f2a2eff
 text "stall" at 173.0 805.5 size 11 Proportional colour #5e6a6bff
 text "3.0 s" at 319.8 289.4 size 13 Monospace colour #1f2a2eff
-text "20 throws" at 24.0 82.0 size 13 Proportional colour #1f2a2eff
-text "Repeat" at 127.1 82.0 size 13 Proportional colour #1f2a2eff
-text "Result" at 209.6 82.0 size 13 Proportional colour #5e6a6bff
-text "Follow" at 288.6 82.0 size 13 Proportional colour #5e6a6bff
-text "18.0 m in 3.0 s" at 35.0 147.5 size 13 B612 Bold colour #1f2a2eff
-text "Glided to the floor." at 35.0 171.5 size 13 Proportional colour #1f2a2eff
-text "Throw again" at 51.0 209.5 size 13 Proportional colour #edf1e7ff
-text "Replay" at 167.1 209.5 size 13 Proportional colour #1f2a2eff
-text "Hide" at 248.3 209.5 size 13 Proportional colour #1f2a2eff
+text "Throw it 20 times" at 24.0 82.0 size 13 Proportional colour #1f2a2eff
+text "Repeat the throw" at 175.8 82.0 size 13 Proportional colour #1f2a2eff
+text "Forces" at 323.4 82.0 size 13 Proportional colour #1f2a2eff
+text "18.0 m in 3.0 s" at 35.0 163.5 size 13 B612 Bold colour #1f2a2eff
+text "Glided to the floor." at 35.0 187.5 size 13 Proportional colour #1f2a2eff
+text "Throw again" at 51.0 225.5 size 13 Proportional colour #edf1e7ff
+text "Replay" at 167.1 225.5 size 13 Proportional colour #1f2a2eff
+text "Hide" at 248.3 225.5 size 13 Proportional colour #1f2a2eff
+text "Show the result" at 24.0 134.0 size 13 Proportional colour #5e6a6bff
+text "Follow the plane" at 161.5 134.0 size 13 Proportional colour #5e6a6bff

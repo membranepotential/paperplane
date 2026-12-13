@@ -6,7 +6,9 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, TouchDeviceId, Touc
 use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, PHYSICS_DT, RigidState};
 use paper_geom::{Angle, DQuat, DVec3};
 
-use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME, interval};
+use super::flight::{
+    Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Measure, Pace, Readiness, STEPS_PER_FRAME, interval,
+};
 use super::phase::{Flying, Landed, Phase, SetThrow, ThrowOrigin};
 use super::session::Session;
 use super::settings::{Aim, Paper, ReleaseAngles, Strength, ThrowMode, ThrowSettings};
@@ -19,6 +21,7 @@ mod bending;
 mod edges;
 mod flying;
 mod fold_mark;
+mod forces;
 mod input;
 mod landing;
 mod layout;
@@ -212,6 +215,15 @@ impl Player {
             self.app.click("throw-exact").expect("the throw panel has the switch");
         }
         self.app.click("throw").expect("the exact values have their button");
+    }
+
+    /// Flips the switch "Paper bends" (D73), opening the section
+    /// "Simulation" that holds it first if it is closed (request 186).
+    fn flip_paper(&mut self) {
+        if !self.app.is_visible("throw-bends") {
+            self.app.click("throw-simulation").expect("the throw panel has the section");
+        }
+        self.app.click("throw-bends").expect("the section has the switch");
     }
 
     /// Skips to the end of the flight in the air. Not through the "Skip"
@@ -445,7 +457,7 @@ fn the_flights_of_the_gallery_planes_are_printed() {
         airframe.bend_now();
         for strength in Strength::ALL {
             let thrown = ThrowSettings { speed: strength.speed(), angles: ReleaseAngles::default() };
-            let mut flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Stiff)
+            let mut flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Stiff, Measure::Bend)
                 .expect("the bending model is worked out")
                 .expect("inside the hall");
             let start = std::time::Instant::now();
@@ -529,7 +541,7 @@ fn the_bending_of_the_gallery_planes_is_printed() {
         for speed in [5.0, 10.0, 15.0, 20.0] {
             for paper in [Paper::Stiff, Paper::Bending] {
                 let thrown = ThrowSettings { speed, angles: ReleaseAngles::default() };
-                let mut flight = Flight::start(&airframe, thrown, environment, paper)
+                let mut flight = Flight::start(&airframe, thrown, environment, paper, Measure::Bend)
                     .expect("the bending model is worked out")
                     .expect("inside the hall");
                 let start = std::time::Instant::now();
@@ -546,7 +558,7 @@ fn the_bending_of_the_gallery_planes_is_printed() {
                     format!("{paper:?}"),
                     flown.report().numbers.distance,
                     flown.duration(),
-                    flown.most_bent().map_or_else(|| "–".to_owned(), |bent| format!("{:.0}°", bent.degrees())),
+                    flown.bend().map_or_else(|| "–".to_owned(), |bent| format!("{:.0}°", bent.largest().degrees())),
                     panels::told(&flown),
                     cost / flown.duration().max(PHYSICS_DT),
                 );

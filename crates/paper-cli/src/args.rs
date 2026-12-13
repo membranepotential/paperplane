@@ -80,6 +80,11 @@ pub struct Args {
     /// turns more than 45° against its fold line for 40 ms.
     #[arg(long, conflicts_with = "stiff")]
     bending: bool,
+    /// How stiff the paper is, in times 80 g/m² copy paper, as the throw
+    /// screen's slider "Stiffness" sets it: both bending moduli and the
+    /// creases scale alike.
+    #[arg(long, default_value_t = 1.0, value_parser = positive, conflicts_with = "stiff")]
+    stiffness: f64,
     /// Write the trajectory to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
@@ -92,6 +97,12 @@ pub struct Args {
     /// allowed with it.
     #[arg(long, value_name = "PATH", requires = "folded", conflicts_with = "flight")]
     export_fold: Option<PathBuf>,
+}
+
+/// A finite number above zero, for `--stiffness`.
+fn positive(text: &str) -> Result<f64, String> {
+    let value: f64 = text.parse().map_err(|_| format!("{text} is not a number"))?;
+    (value.is_finite() && value > 0.0).then_some(value).ok_or_else(|| format!("{text} is not above zero"))
 }
 
 /// The values of `--preset`: the names of the preset files.
@@ -141,8 +152,8 @@ impl From<Args> for Request {
         };
         let paper = match (args.stiff, args.bending) {
             (true, _) => Paper::Rigid,
-            (false, true) => Paper::Screen(PaperMode::Bending),
-            (false, false) => Paper::Screen(PaperMode::Stiff),
+            (false, true) => Paper::Screen { mode: PaperMode::Bending, stiffness: args.stiffness },
+            (false, false) => Paper::Screen { mode: PaperMode::Stiff, stiffness: args.stiffness },
         };
         Request::Fly(FlightRequest { plane, throw, paper, max_time: args.max_time, csv: args.csv, report: args.report })
     }
@@ -188,7 +199,8 @@ mod tests {
         let request = flight(&[]).unwrap();
         assert_eq!(request.plane, PlaneSource::Fixture(Fixture::Dart));
         assert_eq!(request.throw, ThrowParams::default());
-        assert_eq!((request.paper, request.max_time), (Paper::Screen(PaperMode::Stiff), 60.0));
+        let copy_paper = Paper::Screen { mode: PaperMode::Stiff, stiffness: 1.0 };
+        assert_eq!((request.paper, request.max_time), (copy_paper, 60.0));
         assert_eq!((request.csv, request.report), (None, None));
     }
 
@@ -253,7 +265,10 @@ mod tests {
     #[test]
     fn stiff_and_bending_choose_the_paper() {
         assert_eq!(flight(&["--stiff"]).unwrap().paper, Paper::Rigid);
-        assert_eq!(flight(&["--bending"]).unwrap().paper, Paper::Screen(PaperMode::Bending));
+        assert_eq!(flight(&["--bending"]).unwrap().paper, Paper::Screen { mode: PaperMode::Bending, stiffness: 1.0 });
+        let soft = Paper::Screen { mode: PaperMode::Bending, stiffness: 0.25 };
+        assert_eq!(flight(&["--bending", "--stiffness", "0.25"]).unwrap().paper, soft);
+        assert!(flight(&["--stiffness", "0"]).is_err() && flight(&["--stiff", "--stiffness", "2"]).is_err());
         let both = flight(&["--stiff", "--bending"]).unwrap_err();
         assert_eq!(both.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
