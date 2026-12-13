@@ -361,11 +361,30 @@ cargo test -p paper-flight --test handling -- --nocapture corpus   # prints the 
 | Grids of reports | `tests/report_grid.rs` | Each preset thrown at 3 to 15 m/s in steps of 0.05 m/s: the class changes between glide and dive only where the path crosses a bound of D36. Every corpus plane at 8 speeds, 5 elevations and 3 pitches: no tip contradicts the balance verdict. About two minutes |
 | Reports of the corpus | `tests/report.rs` | Every corpus plane at 5, 10 and 15 m/s, clean and 3° off, stiff and with the stiffness check: the table of classes and tips (read by a person, summary in D20), the class does not change with the sampling, the tip fits the plane, the events are in order, and the stiffness check ends no flight of a preset that is thrown within its speeds |
 | Folded up | `tests/fold_up.rs` | A plane that holds flies exactly as a stiff one; a load shorter than `FOLD_TIME` strains the plane and does not end the flight; a throw of 8 m/s strains no preset; a preset thrown far too fast folds up `FOLD_TIME` after the overload began; an ended flight stays as it is |
+| Flight dump | `tests/flight_dump.rs` | One preset in each kind of flight for 0.2 s, hashed and compared with a stored hash: a change of any flight fails it. The full dump of every flight is ignored, see [The flight dump](#the-flight-dump) |
 | Examples | this README | Compiled and run as doc tests |
 
 `tests/common/mod.rs` builds the test planes from flat parts: darts with and without fins and dihedral, gliders with winglets, a canard, a plane with a tail, a keel that gapes open. The random planes come from `proptest`; set `PROPTEST_CASES=3000` for a long run.
 
 No test depends on how fast the machine runs. `tests/robustness.rs` bounds what a second of flight costs by a count: at most 1.25 million strip loads (`FlightModel::strips_per_load()` times four evaluations per step times 2000 steps). The dart costs 520 000; the planes of the corpus cost 208 000 to 912 000, and 1 208 000 for `dart_elevators_unequal` (measured 2026-12-10 with `cargo test --release -p paper-flight --test robustness -- --nocapture a_second_of_flight`). One ignored test measures the time itself: the dart flies 37 times faster than real time on one core of a desktop machine, which is 53 ns per strip load (2026-12-10, on a busy machine: 36 and 37 times; 42 to 46 times on quieter ones; `cargo test --release -p paper-flight --test robustness -- --ignored --nocapture real_time`). The workspace optimises this crate, `paper-geom` and `glam` in debug builds too (`Cargo.toml`), because the flight tests would otherwise take minutes; the debug checks of the standard library and overflow checks stay on.
+
+### The flight dump
+
+A change that must keep every flight as it was, such as a restructuring of the force model, proves it with the flight dump: the dump before the change and the dump after it are byte-identical. The dump writes every number the crate gives for a fixed set of flights, each float as the 16 hexadecimal digits of its bits:
+
+- every corpus plane and preset, and the classic dart once more of paper 10⁴ times stiffer, which has no mode below `MODE_CAP` and so flies stiff in every kind of flight; each with its mass properties, its polar at 8 m/s from 0° to 90° and its handling values (as Rust's `Debug` text, which reads back to the same bits);
+- three throws per plane, at an elevation of 10° in the game's hall: 5 m/s released 3° off in yaw and roll, 10 m/s and 15 m/s released cleanly;
+- each throw stiff, watched and bending, for a plane that has a bending model: every tenth state and the last, with the bending coordinates; the load on every surface every 0.25 s; how the flight ended, and how often the guards acted.
+
+The test also checks that the dump reaches what it must cover: a landing, a fold-up of a watched and of a bending flight, a plane without a bending model, both guards on the power of the air loads, the force of the turning air, the edge vortices, the stalled blend and separated flow in the polars, and the rotational terms and the stall angle in flight.
+
+```sh
+cargo test -p paper-flight --release --test flight_dump -- --ignored --nocapture
+```
+
+It flies each plane on a thread of its own and takes about 15 s (74 MB, measured 2026-12-13). It prints the path of the file (`target/…/tmp/flight-dump.txt`, under the build folder), its size and its 64-bit FNV-1a hash, and the `sha256sum` command for the long hash. To compare two commits, run it on the first, copy the file aside, run it on the second and compare the hashes; `cmp` or `diff` names the first line that differs. The hash is the same on the same build and machine. Another processor or another C library may give a different one, because `exp`, `atan2`, `sin` and the other functions of the C library may round their last bit differently; so compare two dumps made on one machine.
+
+The small test `the_small_dump_keeps_its_hash` runs in the normal test run. Its hash is stored in the test, `SMALL_DUMP_HASH`; renew it only when flights are meant to change.
 
 ## Stiffness check
 
