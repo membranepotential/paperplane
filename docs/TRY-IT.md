@@ -59,7 +59,7 @@ A list opens right under its button. Escape or a press beside it closes it; whil
 
 Under the row a note says what the tool in force does, for example "Pick a point, then where it lands, or drag it onto an edge or a crease: the paper folds to lay it there." The same place shows the hint: what you are doing, why a line is refused, why a grey button is off (click or tap it to read why). While a list covers the note, the hint stands at the bottom of the view.
 
-Known to look wrong: on a phone with the sheet open, the hint at the bottom of the view covers the lower part of the paper and reaches into the sheet's grip. It is known; you need not report it.
+Known to look wrong: on a phone with the sheet open, the hint at the bottom of the view covers the lower part of the paper, and the paper's marked points are drawn over its text ([row 150](WEAKNESSES.md#the-list)). It is known; you need not report it.
 
 ### Point to point
 
@@ -210,7 +210,7 @@ The timeline floats as a card at the bottom of the view: a play button and a sli
 
 The tools stand at the foot of the throw panel and stay in place while the panel scrolls; on a phone they stand at the top left of the view. "Repeat the throw" ("Repeat") throws the last throw once more, a little different each time, as a hand does. "Throw it 20 times" ("20 throws") throws twenty with small changes and draws all paths; its card gives the range of distances.
 
-Known to look wrong: in a desktop window narrower than about 1190 points the hint at the top of the view is one line and loses its end. On a phone the mark of the landing spot can show through the hint. Both are known.
+In a narrow desktop window the hint at the top of the view takes two or three lines, so that it shows whole. Known to look wrong: on a phone the mark of the landing spot can show through the hint ([row 149](WEAKNESSES.md#the-list)), and with the sheet open the result card covers the plane ([row 153](WEAKNESSES.md#the-list)).
 
 ### Paper bends
 
