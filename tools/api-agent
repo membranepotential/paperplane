@@ -1,0 +1,46 @@
+#!/bin/sh
+# Runs one headless Claude Code agent that is billed to API credits, not to the subscription.
+#
+#   tools/api-agent NAME MODEL BUDGET_USD WORKDIR PROMPT_FILE
+#   tools/api-agent rf-d2 claude-opus-5-5 12 .claude/worktrees/api-rf-d2 .claude/reports/briefs/rf-d2.md
+#
+# The key is read from a sops file outside the repository (the skill "secrets" wrote it) and is
+# set for this one child process only. The agent works in WORKDIR (an existing git worktree) with
+# the project's CLAUDE.md and without MCP servers, and stops at BUDGET_USD.
+# Result: .claude/reports/api/NAME.json (the whole answer), NAME.md (the report's text), and one
+# line in .claude/reports/api/spend.tsv (time, name, model, cost in USD as the client counts it).
+set -eu
+[ $# -eq 5 ] || { sed -n '2,12p' "$0"; exit 2; }
+name=$1 model=$2 budget=$3 workdir=$4 prompt=$5
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$root/.claude/reports/api
+secrets=${PAPERPLANE_SECRETS:-$HOME/.config/paperplane/secrets.sops.env}
+secret=$HOME/.claude/skills/secrets/scripts/secret
+[ -f "$secrets" ] || { echo "api-agent: no key file $secrets (store one with: secret put -f $secrets ANTHROPIC_API_KEY)" >&2; exit 3; }
+[ -d "$workdir" ] || { echo "api-agent: no folder $workdir" >&2; exit 3; }
+prompt=$(cd "$(dirname "$prompt")" && pwd)/$(basename "$prompt")
+mkdir -p "$out"
+cd "$workdir"
+status=0
+"$secret" run -f "$secrets" --only ANTHROPIC_API_KEY -- \
+  claude -p "Your complete brief is the file $prompt . Read it first and follow it exactly. Your final message is the report." \
+    --model "$model" --output-format json --max-budget-usd "$budget" \
+    --permission-mode dontAsk --allowedTools "Read,Edit,Write,Bash,Glob,Grep" --strict-mcp-config \
+    > "$out/$name.json" 2> "$out/$name.err" || status=$?
+python3 - "$out" "$name" "$model" "$status" <<'PY'
+import json, sys, time
+out, name, model, status = sys.argv[1:5]
+try:
+    answer = json.load(open(f"{out}/{name}.json"))
+    if isinstance(answer, list):  # a stream of events: the result is the last one
+        answer = next((e for e in reversed(answer) if e.get("type") == "result"), {})
+except ValueError:
+    answer = {}
+cost = answer.get("total_cost_usd")
+open(f"{out}/{name}.md", "w").write(str(answer.get("result", "")))
+with open(f"{out}/spend.tsv", "a") as ledger:
+    ledger.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t{name}\t{model}\t{cost}\n")
+total = sum(float(line.split("\t")[3]) for line in open(f"{out}/spend.tsv") if line.split("\t")[3].strip() not in ("None", ""))
+print(f"api-agent {name}: exit {status}, turns {answer.get('num_turns')}, cost {cost} USD, spent so far {total:.2f} USD; report: {out}/{name}.md")
+PY
+exit "$status"

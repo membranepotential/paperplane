@@ -51,6 +51,7 @@ Several builds at the same time share the machine through three small tools:
 | `tools/code-map <folder>` | Prints each Rust file of a folder with its items and line numbers: one call in place of many searches |
 | `tools/contact-sheet <out.png> <pictures>` | Puts several pictures into one, to look at them in one go |
 | `tools/token-report` | Says where a Claude Code session and its agents spent their tokens (turns, re-read tokens, tool results by kind) |
+| `tools/api-agent NAME MODEL BUDGET WORKDIR BRIEF` | Runs one headless Claude Code agent on an API key (read from a sops file outside the repository) with a dollar cap; writes its report and one line of a spend ledger under `.claude/reports/api/` |
 | `mise.toml` | The tools beside the compiler (trunk, cargo-deny, node, pnpm, wgsl-analyzer), each at one version. `mise install` gets them; `tools/agent-env` puts them on the `PATH` |
 
 ## Architecture (enforced boundaries)
