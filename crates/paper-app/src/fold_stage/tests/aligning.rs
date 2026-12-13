@@ -777,9 +777,9 @@ fn the_lines_of_a_pair_can_be_left_with_cancel_escape_or_a_new_press() {
     }
 }
 
-/// The steps of "Align and squash" in `docs/TRY-IT.md` (item 7.4), done
-/// as written from a fresh blank sheet with a mouse, "Mirror" as it
-/// starts. A player who leaves "Mirror" on reads what to do.
+/// The steps of the sections "Align" and "Other folds" of `docs/TRY-IT.md`, done
+/// as written from a fresh blank sheet with a mouse, "Mirror" as it starts. A
+/// player who leaves "Mirror" on reads what to do.
 #[test]
 fn the_try_it_steps_of_align_and_squash_work_as_written() {
     use super::squash::{SKY_KING_HINGE, sky_king};
