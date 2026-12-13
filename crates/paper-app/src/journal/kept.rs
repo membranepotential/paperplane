@@ -66,7 +66,7 @@ pub fn refused_header(part: RefusedPart, reason: &str, error: &str) -> Vec<Strin
 
 /// `program` as RON after a header of `// ` lines: `first`, then `more`.
 pub fn program_text(program: &FoldProgram, first: &str, more: &[String]) -> String {
-    let config = ron::ser::PrettyConfig::new().indentor("    ").struct_names(false);
+    let config = crate::storage::format::ron_form();
     let body = ron::ser::to_string_pretty(program, config).expect("a fold program is plain data");
     let mut text = String::new();
     for line in std::iter::once(first).chain(more.iter().map(String::as_str)) {

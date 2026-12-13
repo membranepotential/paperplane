@@ -27,6 +27,9 @@ fn every_preset_reads_back_exactly() {
 fn a_file_says_what_it_is_and_holds_the_program_in_the_preset_form() {
     let text = dart_file().to_text();
     assert!(text.starts_with("// A paper plane folded in Paperplane."), "{text}");
+    // The same bytes on every platform: RON alone would end lines in
+    // `\r\n` on Windows.
+    assert!(!text.contains('\r'), "{text:?}");
     assert!(text.contains("    format: 1,\n    name: \"My dart\",\n    program: (\n"), "{text}");
     assert!(text.contains("Crease(Through(((0.105, 0.0)), ((0.105, 0.297))))"), "{text}");
 }

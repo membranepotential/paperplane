@@ -175,12 +175,20 @@ struct EnvelopeIn {
     program: FoldProgram,
 }
 
+/// The RON form the program writes fold programs in: the form of the
+/// presets, one field to a line. Lines end in `\n` on every platform: RON
+/// ends them in `\r\n` on Windows by default, which would make the bytes
+/// of a file depend on the machine that wrote it.
+pub fn ron_form() -> ron::ser::PrettyConfig {
+    ron::ser::PrettyConfig::new().indentor("    ").struct_names(false).new_line("\n")
+}
+
 impl PlaneFile {
     /// The text of the file: the header comment, then the envelope in the
     /// RON form of the presets, one field to a line.
     pub fn to_text(&self) -> String {
         let envelope = EnvelopeOut { format: FORMAT, name: self.name.as_str(), program: &self.program };
-        let config = ron::ser::PrettyConfig::new().indentor("    ").struct_names(false);
+        let config = ron_form();
         // A fold program holds only numbers, enums and lists, which RON
         // always writes.
         let body = ron::ser::to_string_pretty(&envelope, config).expect("a fold program is plain data");
