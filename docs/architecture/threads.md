@@ -305,8 +305,8 @@ Step [Q4](../ROADMAP.md#step-q4) of the roadmap, "Speed", in the throw lane afte
 
 ## Questions for the owner
 
-The design stands without the answers; each has a recommendation that the plan follows until he says otherwise.
+The owner answered all three with yes on 2026-12-13, before he had read the page; the plan follows the answers.
 
-1. **Messages in the browser, no nightly?** Recommendation: yes. Shared memory is taken up only if measurement M4 shows that messages are too slow.
-2. **May the scan use all free cores natively?** For a few seconds the fans may run up when a plane like The Stable is scanned. Recommendation: yes, the pool of cores minus two; the mark is the same either way.
-3. **May a recorded session's timing differ from what the frames would have given?** With `Live`, a mark or the bending model arrives when it is done, which differs from run to run; replay stays exact because the moment is recorded. Recommendation: yes; the alternative, `Paced` in the real program, keeps today's waits.
+1. **Messages in the browser, no nightly?** Yes (owner, 2026-12-13). Shared memory is taken up only if measurement M4 shows that messages are too slow.
+2. **May the scan use all free cores natively?** Yes (owner, 2026-12-13). For a few seconds the fans may run up when a plane like The Stable is scanned. Recommendation: yes, the pool of cores minus two; the mark is the same either way.
+3. **May a recorded session's timing differ from what the frames would have given?** Yes (owner, 2026-12-13): results may appear as soon as they are done. With `Live`, a mark or the bending model arrives when it is done, which differs from run to run; replay stays exact because the moment is recorded. Recommendation: yes; the alternative, `Paced` in the real program, keeps today's waits.
