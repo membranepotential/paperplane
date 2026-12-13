@@ -33,6 +33,7 @@ use super::pick::Ticks;
 use super::propose::{Draft, FlapPick, FlapRun, Flaps, every_run, halves_lie_on_each_other};
 use super::sight::{self, AskedBend};
 use super::steps::{Drag, Held, Opening, other_way};
+use super::text::StepsListed;
 use super::tools::{self, Glyph, Pressed, Rows, Tool};
 use super::{
     Action, Bending, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Record, ShapeControl, ShapeRefusal, panels,
@@ -350,6 +351,16 @@ impl FoldState {
         self.changed(before, drag.map_or(Record::Edit, Record::Drag));
     }
 
+    /// Escape during a hold on a handle (D128): the shape goes back to how
+    /// it was at the press, on both sides of a pair, and leaves no step in
+    /// the history. The rest of the drag does nothing.
+    fn let_go(&mut self, plane: &mut Plane) {
+        if let Some(before) = self.history.take_back_drag() {
+            self.change(plane, before, Record::Kept);
+        }
+        self.action = Action::HoldEnded;
+    }
+
     /// The commands of the Shape step.
     pub(super) fn apply_to_shape(&mut self, plane: &mut Plane, command: Command) {
         let program = plane.program();
@@ -402,6 +413,7 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
     let folding::Keys { cancel, commit, bend, .. } = folding::Keys::read(ui, state.pattern);
     if cancel {
         match (state.pattern, &state.action) {
+            (_, Action::Holding(_)) => state.let_go(plane),
             (PatternView::Large { .. }, _) => state.pattern = PatternView::InPanel,
             (_, Action::Choosing(_)) => state.close_the_list(),
             _ => state.action = Action::default(),
@@ -615,12 +627,20 @@ fn shaped(
     let input = read_pointer(ui, frame.view);
     let hover = frame.view.response.hover_pos().filter(|_| !metrics.touch);
     let grab = metrics.control_height / 2.0;
+    let down = ui.input(|input| input.pointer.any_down());
     let rest = matches!(state.action, Action::Line(_)) && state.pattern == PatternView::InPanel;
     let wanted = metrics.touch || hover.is_some() || pointed.is_some() || input.pressed.is_some();
-    let handles = if rest && wanted && plane.flight_ready().is_ok() { handles(state, plane) } else { Arc::default() };
+    let found =
+        if rest && wanted && plane.flight_ready().is_ok() { handles(state, plane, down) } else { Arc::default() };
+    // Neighbouring dots stand a target's size apart where their lines allow.
+    let handles = handles::spread(&found, to_window, metrics.control_height);
     let mut pointer = Pointer::Camera;
+    let over = input.released || input.cancelled || !down;
     match &state.action {
-        Action::Holding(_) if input.released || input.cancelled => state.action = Action::default(),
+        Action::Holding(_) | Action::HoldEnded if over => state.action = Action::default(),
+        // The rest of a drag whose hold Escape or undo ended is nobody's:
+        // the camera does not take it (D128).
+        Action::HoldEnded => pointer = Pointer::Screen,
         Action::Holding(holding) => {
             pointer = Pointer::Screen;
             let held = &holding.handle;
@@ -632,12 +652,8 @@ fn shaped(
             }
         }
         _ if rest => {
-            let pressed = input.pressed.and_then(|at| {
-                let near =
-                    |handle: &&Handle| to_window(handle.dot()).map(|dot| dot.distance(at)).filter(|&d| d <= grab);
-                handles.iter().filter_map(|handle| Some((handle, near(&handle)?))).min_by(|a, b| a.1.total_cmp(&b.1))
-            });
-            if let Some((handle, _)) = pressed {
+            let taken = input.pressed.and_then(|at| handles::taken_at(&handles, to_window, at, grab));
+            if let Some(handle) = taken {
                 state.action = Action::Holding(Holding { handle: handle.clone(), framed: subject });
                 pointer = Pointer::Screen;
             }
@@ -646,7 +662,7 @@ fn shaped(
     }
     let state = &*state;
 
-    let problem = folding::fold_problem(state, plane)
+    let problem = folding::fold_problem(state, plane, StepsListed::InTheFoldStep)
         .or_else(|| shell_text::plane_problem(plane, |step| state.row_of_step(step)));
     let refused =
         state.refused.as_ref().map(|refusal| (text::shape_refusal(&refusal.error, row_of(state)), Tone::Problem));
@@ -679,10 +695,9 @@ fn shaped(
     };
     // With a mouse the handle nearest to the pointer shows; with a finger,
     // which cannot point without pressing, the dots show all the time.
-    let near = hover.and_then(|at| {
-        let near = handles.iter().filter_map(|handle| Some((handle, handles::distance(handle, to_window, at)?)));
-        near.filter(|(_, apart)| *apart <= NEAR).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(handle, _)| handle)
-    });
+    // The same functions say which handle shows and which a press takes.
+    let near = hover.and_then(|at| handles::shown_at(&handles, to_window, at, grab));
+    let under = hover.and_then(|at| handles::taken_at(&handles, to_window, at, grab));
     let painter = ui.painter().with_clip_rect(frame.view.rect);
     for handle in held.into_iter().chain(handles.iter()) {
         let whole = held.is_some() || near == Some(handle) || pointed.as_ref() == Some(&handle.sets);
@@ -691,7 +706,7 @@ fn shaped(
         }
         let value = value_of(plane.program(), &handle.sets).unwrap_or(handle.swing.value());
         let dot = handle.swing.at(value);
-        let lit = held.is_some() || hover.zip(to_window(dot)).is_some_and(|(at, dot)| at.distance(dot) <= grab);
+        let lit = held.is_some() || under == Some(handle);
         let kind = if lit { MarkKind::SnapTarget } else { MarkKind::Landmark };
         scene.marks.push(Mark { at: SHAPE_SPOT + dot, kind });
         if whole {
@@ -707,14 +722,16 @@ fn shaped(
     (ScreenOutput { scene, camera, pointer, animating: pointer == Pointer::Screen, request: None }, command)
 }
 
-/// How near the pointer brings a handle out, in points: to its line or its
-/// dot (request 162).
-const NEAR: f32 = 40.0;
-
 /// The handles of the plane in work: one per fold of each slider and per
 /// bend (D128). A slider of a pair shaped alike has a handle on each side,
-/// and both drive the pair. Found once per shape of the plane.
-fn handles(state: &mut FoldState, plane: &Plane) -> Arc<Vec<Handle>> {
+/// and both drive the pair. Found once per shape of the plane. While a
+/// button is `down`, as while a slider is dragged, the handles found before
+/// stay: their dots turn with the value all the same, and finding them in
+/// every frame would shape the plane once more per slider.
+fn handles(state: &mut FoldState, plane: &Plane, down: bool) -> Arc<Vec<Handle>> {
+    if down && let Some(kept) = state.sight.handles.value() {
+        return Arc::clone(kept);
+    }
     let key = (plane.program().shape.clone(), state.apart.clone());
     let mut kept = std::mem::take(&mut state.sight.handles);
     let handles = Arc::clone(kept.get(key, || Arc::new(handles_of(state, plane))));
@@ -755,9 +772,21 @@ fn handles_of(state: &FoldState, plane: &Plane) -> Vec<Handle> {
                 .map(|line| aim::on_sheet(packet, &line.line))
                 .collect(),
         };
+        // The two bends of a mirrored pair lie on one line of the packet,
+        // whose segments cross both wings: each handle stands on a segment
+        // that no handle of the pair stands on yet, so one on each wing.
+        // Two lines resolved apart may differ by rounding.
+        let mut taken: Vec<(DVec2, DVec2)> = Vec::new();
+        let same = |a: &(DVec2, DVec2), b: &(DVec2, DVec2)| {
+            let near = |a: DVec2, b: DVec2| a.distance(b) < handles::ON_LINE;
+            (near(a.0, b.0) && near(a.1, b.1)) || (near(a.0, b.1) && near(a.1, b.0))
+        };
         for segments in lines {
-            if let Some((swing, line)) = handles::swing(now, &tried, &segments, value, probe) {
-                handles.push(Handle { sets: sets.clone(), line, swing });
+            let free: Vec<(DVec2, DVec2)> =
+                segments.into_iter().filter(|segment| !taken.iter().any(|done| same(done, segment))).collect();
+            if let Some((swing, line, places, segment)) = handles::swing(now, &tried, &free, value, probe) {
+                taken.push(segment);
+                handles.push(Handle { sets: sets.clone(), line, swing, places });
             }
         }
     }
@@ -955,7 +984,8 @@ fn bending(
     let told = drawn.as_ref().and_then(|drawn| drawn.told.clone());
     let doing = tools::with_told(doing, told);
     let note = drawn.as_ref().map(|drawn| drawn.places.note);
-    tools::hint(ui, frame, note, folding::fold_problem(state, plane), doing, || None, rows.note);
+    let problem = folding::fold_problem(state, plane, StepsListed::InTheFoldStep);
+    tools::hint(ui, frame, note, problem, doing, || None, rows.note);
 
     let hover = frame.view.response.hover_pos().filter(|_| !metrics.touch && !gesture.holds_the_pointer());
     let aimed = match gesture {

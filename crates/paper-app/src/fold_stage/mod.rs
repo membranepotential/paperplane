@@ -373,6 +373,10 @@ enum Action {
     Aligning(Aligning),
     /// Shape step: a handle on the plane is held and dragged (D128).
     Holding(handles::Holding),
+    /// Shape step: Escape, undo or redo ended the hold on a handle while
+    /// the button is still down. The rest of that drag does nothing, and
+    /// the camera does not take it (D128).
+    HoldEnded,
 }
 
 /// A bend line under way in the Shape step (D114). A bend has no move:
@@ -412,7 +416,8 @@ impl Action {
             | Action::Confirming { .. }
             | Action::Bending(_)
             | Action::Aligning(_)
-            | Action::Holding(_) => None,
+            | Action::Holding(_)
+            | Action::HoldEnded => None,
         }
     }
 
@@ -421,7 +426,7 @@ impl Action {
             Action::Line(gesture) => !matches!(gesture, Gesture::Idle | Gesture::Lost),
             Action::Choosing(menu) => menu.waiting().is_some(),
             Action::Confirming { .. } => true,
-            Action::Bending(_) | Action::Holding(_) => false,
+            Action::Bending(_) | Action::Holding(_) | Action::HoldEnded => false,
             Action::Aligning(aligning) => *aligning != Aligning::default(),
         }
     }
@@ -429,8 +434,10 @@ impl Action {
     /// The action as it goes on in `view`: what belongs to the other step
     /// ends when the player leaves it.
     fn in_view(self, view: FoldView) -> Action {
-        let shaping =
-            matches!(self, Action::Bending(_) | Action::Holding(_) | Action::Choosing(Menu::BendFlaps { .. }));
+        let shaping = matches!(
+            self,
+            Action::Bending(_) | Action::Holding(_) | Action::HoldEnded | Action::Choosing(Menu::BendFlaps { .. })
+        );
         if shaping == (view == FoldView::Shaped) { self } else { Action::default() }
     }
 }
@@ -940,11 +947,19 @@ pub fn show(
         FoldView::Flat => folding::show(ui, frame, state, plane),
         FoldView::Shaped => shaping::show(ui, frame, state, plane),
     };
+    let holding = matches!(state.action, Action::Holding(_));
     let noted = match history {
         Some(Way::Back) => state.undo(plane).then_some(Noted::FoldUndone),
         Some(Way::Forward) => state.redo(plane).then_some(Noted::FoldRedone),
         None => None,
     };
+    // Undo or redo during a hold on a handle acts on the history as it
+    // stands, in which the drag so far is the last edit: undo takes it back
+    // and redo brings it again. The hold ends, and the rest of the drag
+    // does nothing (D128).
+    if holding && noted.is_some() {
+        state.action = Action::HoldEnded;
+    }
     if let Some(noted) = noted {
         crate::journal::note::note(ui.ctx(), noted);
     }

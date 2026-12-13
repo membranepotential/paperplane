@@ -473,6 +473,7 @@ pub fn balance(ui: &mut Ui, state: &FoldState, plane: &Plane) {
             }
         }
         None if current => widgets::note(ui, text::BALANCE_NO_FLIGHT),
+        None if matches!(state.action, super::Action::Holding(_)) => widgets::note(ui, text::BALANCE_WAITS_FOR_THE_DOT),
         None => widgets::note(ui, text::BALANCE_WAITS),
     }
 }

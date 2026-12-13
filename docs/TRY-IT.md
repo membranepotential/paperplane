@@ -175,8 +175,10 @@ Each fold with a slider, and each bend, has a dot on the plane: its handle ([D12
 - **With a mouse** point near a fold of the plane, such as the root of a wing: its line turns yellow, a dot stands on the paper beside it, an arc runs from where the paper would lie flat to the dot, and a tag says the angle ("90°"). Pointing at a slider shows its handle too.
 - **With a finger** the dots show all the time. Put a finger on one.
 - **Drag the dot** around the line: the fold opens or closes as you drag, and the slider moves with it. Both wings of a pair move together while "Both sides alike" is on. A bend's dot bends its corner up or down. Undo takes back the whole drag.
-- **A press beside the dot** turns the view, as before. While you hold a dot the view stays still.
-- What to look for: the dot stays near the pointer, the value on the tag and the slider agree, and a shape the paper refuses stops with the reason in the hint.
+- **A press beside the dot** turns the view, as before. While you hold a dot the view stays still. With a mouse a press takes only the dot that shows.
+- **Escape while you hold a dot** puts the angle back where it was at the press and lets go; the rest of the drag does nothing, and there is nothing to undo. **Ctrl+Z while you hold a dot** takes the drag back; Ctrl+Shift+Z brings it again.
+- **On a phone** neighbouring dots stand at least a finger's width (44 points) apart where their folds are long enough; the two bent corners of the dart have a dot each. A dot always stands on the paper.
+- What to look for: the dot stays near the pointer, the value on the tag and the slider agree, a shape the paper refuses stops with the reason in the hint, and while you hold a dot the balance panel says "Let go to see the balance of this shape."
 
 ### Bend a corner
 

@@ -1,6 +1,8 @@
 //! The handles on the shaped plane (D128, request 162): a dot by each fold
 //! that opens and by each bend, dragged to set the angle its slider sets.
 
+use std::sync::Arc;
+
 use egui::Pos2;
 use paper_fold::Preset;
 
@@ -120,4 +122,184 @@ fn on_a_phone_every_dot_shows_and_a_bend_turns_by_its_dot() {
     player.drag(player.on_swing(&corner, before), player.on_swing(&corner, to));
     let bends: Vec<f64> = player.program().shape.bends.iter().map(|bend| signed_angle(bend).round()).collect();
     assert_eq!(bends, [to.round(), -to.round()], "each corner of the pair bends its own way");
+}
+
+/// Review of the handles, finding 3: with a mouse a press takes the handle
+/// that shows under the pointer and no other (D128). Around each dot, the
+/// dot drawn before a press is the dot held after it, and where none is
+/// drawn the press holds none.
+#[test]
+fn with_a_mouse_a_press_takes_only_the_handle_that_shows() {
+    let mut player = dart(Player::desktop);
+    let dots: Vec<Pos2> = player.handles().iter().map(|handle| player.window(SHAPE_SPOT + handle.dot())).collect();
+    let mut held = 0;
+    for dot in dots {
+        for turn in 0..16 {
+            let angle = turn as f32 / 16.0 * std::f32::consts::TAU;
+            let at = dot + egui::vec2(angle.cos(), angle.sin()) * 14.0;
+            player.to(at);
+            let shown: Vec<Pos2> = player.app.core().controls().marks().iter().map(|(at, _)| *at).collect();
+            player.down(at);
+            let holds = match player.action() {
+                Action::Holding(holding) => Some(player.window(SHAPE_SPOT + holding.handle.dot())),
+                _ => None,
+            };
+            player.up(at);
+            match (shown.as_slice(), holds) {
+                ([], None) => {}
+                ([shown], Some(holds)) if shown.distance(holds) < 1.0 => held += 1,
+                (shown, holds) => panic!("at {at:?} the dots {shown:?} show, and the press holds {holds:?}"),
+            }
+        }
+    }
+    assert!(held >= 16, "only {held} presses held a dot");
+}
+
+/// Hold the wing dot, drag it, then the rest of the drag after `ending`
+/// (Escape, undo): the view stays still and the angle does not move.
+/// Returns the player after the button is up.
+fn hold_and_end(ending: impl FnOnce(&mut Player)) -> Player {
+    let mut player = dart(Player::desktop);
+    let wing = player.handle(&Sets::Hinge(vec![6, 7]));
+    let dot = player.on_swing(&wing, 90.0);
+    player.to(dot);
+    let camera = player.app.scene().expect("a frame ran").camera;
+    player.down(dot);
+    player.to(player.on_swing(&wing, 80.0));
+    player.to(player.on_swing(&wing, 70.0));
+    assert_eq!(wings(&player), (70.0, 70.0));
+    ending(&mut player);
+    assert!(!matches!(player.action(), Action::Holding(_)), "the hold is over");
+    assert_eq!(wings(&player), (90.0, 90.0), "the angle of the press is back, on both sides");
+    for degrees in [60.0, 45.0, 30.0] {
+        player.to(player.on_swing(&wing, degrees));
+        assert_eq!(player.app.scene().expect("a frame ran").camera, camera, "the rest of the drag turns no view");
+        assert_eq!(wings(&player), (90.0, 90.0), "and sets no angle");
+    }
+    player.up(player.on_swing(&wing, 30.0));
+    assert_eq!(*player.action(), Action::default());
+    player
+}
+
+/// Review of the handles, finding 4: Escape during a hold gives back the
+/// angle of the press and leaves nothing to undo (D128).
+#[test]
+fn escape_during_a_hold_gives_the_angle_back_and_keeps_the_view_still() {
+    let mut player = hold_and_end(|player| player.key(egui::Key::Escape));
+    assert!(!player.can_press("undo"), "an Escape leaves no edit behind");
+    // The next drag beside the dots is the view's again.
+    let camera = player.app.scene().expect("a frame ran").camera;
+    let corner = player.view().left_top() + egui::vec2(20.0, 200.0);
+    player.drag(corner, corner + egui::vec2(80.0, 0.0));
+    assert_ne!(player.app.scene().expect("a frame ran").camera, camera);
+}
+
+/// Undo during a hold takes back the drag so far, which is the last edit,
+/// and ends the hold; redo brings the drag again (D128).
+#[test]
+fn undo_during_a_hold_takes_the_drag_back_and_ends_the_hold() {
+    let mut player = hold_and_end(|player| player.key_with(egui::Modifiers::COMMAND, egui::Key::Z));
+    assert!(!player.can_press("undo"), "the drag was the only edit");
+    player.push("redo");
+    assert_eq!(wings(&player), (70.0, 70.0), "redo brings the drag as far as it went");
+}
+
+/// Review of the handles, finding 6: while a dot is held the balance panel
+/// asks to let go, not to let go of a slider.
+#[test]
+fn while_a_dot_is_held_the_balance_waits_for_it() {
+    let mut player = dart(Player::desktop);
+    let wing = player.handle(&Sets::Hinge(vec![6, 7]));
+    player.down(player.on_swing(&wing, 90.0));
+    player.to(player.on_swing(&wing, 70.0));
+    // The panels show the plane of the frame before.
+    player.to(player.on_swing(&wing, 70.0));
+    assert!(player.app.shows_text(text::BALANCE_WAITS_FOR_THE_DOT), "{:?}", player.app.texts());
+    assert!(!player.app.shows_text(text::BALANCE_WAITS));
+}
+
+/// Review of the handles, finding 7: the Shape step lists no steps, so a
+/// step number it names says that it is the Fold step's.
+#[test]
+fn the_shape_step_names_steps_as_the_fold_step_numbers_them() {
+    let player = dart(Player::desktop);
+    let shut = "The folds of steps 2 and 3 of the Fold step stay shut: later folds hold them.";
+    assert!(player.app.shows_text(shut), "{:?}", player.app.texts());
+
+    let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
+    super::broken::break_the_dart(&mut player);
+    player.push("step-shape");
+    player.app.advance(0.5);
+    let texts = player.app.texts();
+    let hint = "Step 5 of the Fold step cannot be folded. The line of this step is not on the paper.";
+    assert!(texts.iter().any(|shown| shown.text == hint), "{texts:?}");
+}
+
+/// Review of the handles, finding 5: while a slider is dragged, its
+/// handles are not found again in every frame, which would shape the
+/// plane once more per slider; once it is let go they are.
+#[test]
+fn a_slider_drag_finds_the_handles_once() {
+    let mut player = dart(Player::desktop);
+    let rail = player.app.control("hinge-6").expect("the wing slider shows").rect;
+    let at = |share: f32| egui::pos2(rail.left() + rail.width() * share, rail.center().y);
+    player.to(at(0.5));
+    player.down(at(0.5));
+    let pressed = player_handles(&player);
+    for share in [0.45, 0.4, 0.35] {
+        player.to(at(share));
+        assert!(Arc::ptr_eq(&player_handles(&player), &pressed), "the handles stay while the slider is held");
+    }
+    assert_ne!(wings(&player), (90.0, 90.0), "the slider moved the wings");
+    player.up(at(0.35));
+    player.app.advance(0.0);
+    assert!(!Arc::ptr_eq(&player_handles(&player), &pressed), "let go, they are found for the new shape");
+}
+
+fn player_handles(player: &Player) -> Arc<Vec<Handle>> {
+    Arc::clone(player.state().sight.handles.value().expect("the handles were found"))
+}
+
+/// On a phone every dot stands a finger's target (44 points) from the
+/// next, where the lines of their folds allow it, and on the paper: so on
+/// the dart, whose keel and wing dots stood 30 points apart.
+#[test]
+fn on_a_phone_the_dots_stand_a_target_apart() {
+    let player = dart(Player::phone);
+    let dots: Vec<Pos2> = player.app.core().controls().marks().iter().map(|(at, _)| *at).collect();
+    assert_eq!(dots.len(), 5);
+    for (index, dot) in dots.iter().enumerate() {
+        for other in &dots[index + 1..] {
+            assert!(dot.distance(*other) >= 44.0 - 0.5, "{dot:?} and {other:?} stand {} apart", dot.distance(*other));
+        }
+    }
+}
+
+/// The preset planes on a phone whose dots cannot all stand 44 points
+/// apart: there their lines are too short, and a press takes the nearest
+/// dot (D128). Any other preset keeps them apart.
+#[test]
+fn the_presets_whose_dots_cannot_stand_a_target_apart() {
+    let mut crowded = Vec::new();
+    for preset in Preset::ALL {
+        let player = dart_like(preset);
+        let dots: Vec<Pos2> = player.app.core().controls().marks().iter().map(|(at, _)| *at).collect();
+        let nearest = dots
+            .iter()
+            .enumerate()
+            .flat_map(|(index, dot)| dots[index + 1..].iter().map(|other| dot.distance(*other)))
+            .fold(f32::INFINITY, f32::min);
+        if nearest < 44.0 - 0.5 {
+            crowded.push(preset.id());
+        }
+    }
+    assert_eq!(crowded, ["nakamura_lock"], "its keel and wing dots stand 34 points apart");
+}
+
+/// `preset` in the Shape step of a phone.
+fn dart_like(preset: Preset) -> Player {
+    let mut player = Player::phone(Origin::Preset(preset));
+    player.push("step-shape");
+    player.app.advance(0.5);
+    player
 }

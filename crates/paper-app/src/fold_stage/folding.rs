@@ -142,7 +142,7 @@ fn line_shown(action: &Action) -> Gesture<Pick> {
         Action::Line(gesture) => *gesture,
         Action::Choosing(menu) => menu.waiting().map_or(Gesture::Idle, waiting),
         Action::Confirming { draft, pick, .. } => Gesture::Proposed { draft: *draft, pick: *pick },
-        Action::Bending(_) | Action::Aligning(_) | Action::Holding(_) => Gesture::Idle,
+        Action::Bending(_) | Action::Aligning(_) | Action::Holding(_) | Action::HoldEnded => Gesture::Idle,
     }
 }
 
@@ -402,7 +402,7 @@ fn draw(
         ui,
         frame,
         note,
-        fold_problem(state, plane).filter(|_| !mending),
+        fold_problem(state, plane, text::StepsListed::Here).filter(|_| !mending),
         doing,
         || at_rest(state, plane, aimed, shown),
         text::tool_action(state.tool, state.kind),

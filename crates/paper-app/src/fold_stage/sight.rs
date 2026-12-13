@@ -62,7 +62,6 @@ impl<K: PartialEq, V> Memo<K, V> {
     }
 
     /// The value kept, whatever its key.
-    #[cfg(test)]
     pub fn value(&self) -> Option<&V> {
         self.0.as_ref().map(|(_, value)| value)
     }

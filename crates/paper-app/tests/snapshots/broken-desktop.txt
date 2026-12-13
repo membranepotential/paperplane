@@ -45,4 +45,4 @@ text "The balance drawing appears when the plane can be shaped." at 1012.0 422.0
 text "B" at 643.3 58.0 size 11 Proportional colour #5e6a6bff
 text "Bend a corner" at 572.8 84.0 size 11 Proportional colour #5e6a6bff
 text "Mirror" at 674.5 84.0 size 11 Proportional colour #edf1e7ff
-text "Step 2 cannot be folded. The line of this step is not on the paper." at 640.0 109.0 size 13 Proportional colour #b23a27ff
+text "Step 2 of the Fold step cannot be folded. The line of this step is not on the paper." at 640.0 109.0 size 13 Proportional colour #b23a27ff

@@ -310,12 +310,10 @@ fn reverse_folds_stay_shut_and_tucks_open_in_the_shape_step() {
     let mut player = zip_dart_after(Player::desktop(Origin::BlankSheet), 9);
     player.push("step-shape");
     player.settle();
-    assert!(
-        player
-            .app
-            .shows_text("Step 4 is an inside reverse fold: its tip is caught between the layers, so it stays shut.")
-    );
-    assert!(player.app.shows_text("The reverse fold of step 4 holds the fold of step 3 shut."));
+    assert!(player.app.shows_text(
+        "Step 4 of the Fold step is an inside reverse fold: its tip is caught between the layers, so it stays shut."
+    ));
+    assert!(player.app.shows_text("In the Fold step, the reverse fold of step 4 holds the fold of step 3 shut."));
     for step in 2..=4 {
         assert!(player.app.control(&format!("hinge-{step}")).is_none(), "no slider for step {step}");
     }

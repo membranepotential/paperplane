@@ -123,15 +123,16 @@ pub(super) fn at_rest(state: &FoldState, plane: &Plane, aimed: Option<Grip>, sho
 
 /// Why the plane does not fold, in the words of the step list: a file that
 /// cannot be read, a sheet that is no sheet, or a step that no longer
-/// folds, named by its row, where a mirrored pair is one.
-pub fn fold_problem(state: &FoldState, plane: &Plane) -> Option<String> {
+/// folds, named by its row, where a mirrored pair is one. `listed` says
+/// where the player finds the list that numbers the rows.
+pub fn fold_problem(state: &FoldState, plane: &Plane, listed: text::StepsListed) -> Option<String> {
     let unreadable = matches!(plane.source(), Source { start: Start::Unreadable { .. }, changed: false });
     match plane.fold_failure() {
         Some(FoldFailure::Step { step, error }) if !unreadable => {
             let entries = &state.insight.entries;
             let at = entry_of(entries, *step);
             let opener = state.insight.stopper();
-            Some(text::cannot_fold(at.unwrap_or(*step) + 1, error, opener))
+            Some(text::cannot_fold(at.unwrap_or(*step) + 1, listed, error, opener))
         }
         Some(_) => shell_text::plane_problem(plane, |step| state.row_of_step(step)),
         None => shell_text::plane_problem(plane, |step| state.row_of_step(step)).filter(|_| unreadable),
