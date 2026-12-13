@@ -515,7 +515,7 @@ A line chosen again replaces only the landing of its step: the pair it stores st
 
 Built on 2026-12-13 in step [A3](../ROADMAP.md#step-a3): the function `paper_flight::forces` (`crates/paper-flight/src/flight/telemetry.rs`), the arrows and their labels in `throw_stage/forces.rs`, and the tool "Forces".
 
-**Decision.** (Added 2026-12-12, [request 82](../REQUESTS.md#r82), [weakness row 33](../WEAKNESSES.md#w33); corrected the same day after review R33.) A switch among the tools of the throw view draws three arrows on the plane, in flight and in the replay: its weight, and the force of the air split into lift and drag. They answer the owner's question "why is this plane flying the way it is": in a steady glide lift and drag together are as long as the weight and point against it; where the air's force acts beside the centre of mass, it turns the plane.
+**Decision.** (Added 2026-12-12, [request 82](../REQUESTS.md#r82), the former row 33 of the weakness list; corrected the same day after review R33.) A switch among the tools of the throw view draws three arrows on the plane, in flight and in the replay: its weight, and the force of the air split into lift and drag. They answer the owner's question "why is this plane flying the way it is": in a steady glide lift and drag together are as long as the weight and point against it; where the air's force acts beside the centre of mass, it turns the plane.
 
 - **The three arrows.**
 

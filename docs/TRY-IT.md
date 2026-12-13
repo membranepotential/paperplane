@@ -16,7 +16,10 @@ Back to the [documentation hub](README.md).
 - The blue arc is gone: an arrow at the plane shows the throw, and you drag its shaft for the angle and its head for the strength. The panel shows the same numbers: [the throw arrow](#the-throw-arrow).
 - Shift and a drag sideways in the view move through the replay: [after the landing](#after-the-landing).
 - Dots on the shaped plane open its folds and turn its bends; "Bend a corner" has the key B; the Shape panel has no step list: [handles](#handles-on-the-plane).
-- Not in this build yet, and to follow: a visible bend of a bending sheet.
+- The tool "Forces" draws arrows for weight, lift and drag on the plane, in flight and in the replay: [Forces](#forces).
+- The card after a flight says how far the paper bent at a fold and between folds: [after the landing](#after-the-landing).
+- "Paper bends" moved into a small section "Simulation", with a slider for the paper's stiffness: [Simulation](#simulation-paper-bends-stiffness).
+- Not in this build yet, and to follow: a visible bend of a bending sheet. It is still drawn flat.
 
 ## Start
 
