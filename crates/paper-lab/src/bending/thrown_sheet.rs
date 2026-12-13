@@ -23,7 +23,7 @@ use paper_geom::{Grammage, Thickness};
 use super::*;
 use paper_flight::flex::targets::thrown_sheet::*;
 
-/// The air as the sheet meets it in `state`, as `Equations::flow` (`flight/mod.rs`) has it.
+/// The air as the sheet meets it in `state`, as `Equations::flow` (`flight/equations.rs`) has it.
 fn flow_in<'a>(state: &RigidState, environment: &Environment, params: &'a AeroParams) -> Flow<'a> {
     Flow {
         air: state.orientation.inverse() * -state.velocity,

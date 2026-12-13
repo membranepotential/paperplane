@@ -1,6 +1,6 @@
 //! The flexible flight through its public interface (D46 to D49): the
 //! flight, guard and cost rows of the table "Checks" in
-//! `docs/flight/flexible-plane.md`. The row of the plucked mode, the halved
+//! `docs/flight/model.md`. The row of the plucked mode, the halved
 //! step and the hard throws with one mode need the inside of the crate and
 //! are unit tests in `src/flex/run.rs` and `src/sim.rs`.
 //!

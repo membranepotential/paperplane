@@ -1,4 +1,4 @@
-//! The measurements behind D60 and D61 (`docs/flight/flexible-plane.md`,
+//! The measurements behind D60 and D61 (`docs/flight/model.md`,
 //! "How far the paper bends, checked") and the targets of the reference for
 //! bending (D105), and the experiments on bending inside a part (D106). The
 //! investigations print and assert nothing; they are ignored. Run them with

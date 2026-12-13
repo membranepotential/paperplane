@@ -1,5 +1,5 @@
 //! The structure of the flexible plane through its public interface: the
-//! rows of the table "Checks" in `docs/flight/flexible-plane.md` that need no
+//! rows of the table "Checks" in `docs/flight/model.md` that need no
 //! look inside the mesh. The others are unit tests in `src/flex/checks.rs`.
 
 mod common;

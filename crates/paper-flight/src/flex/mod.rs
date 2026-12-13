@@ -1,5 +1,5 @@
 //! The flexible plane, step 2 of decision D17: the structure. See
-//! `docs/flight/flexible-plane.md`, decisions D46 to D49.
+//! `docs/flight/model.md`, "The bending plane", decisions D46 to D49.
 //!
 //! The paper of the plane is cut into a mesh of triangles (`mesh`) whose
 //! springs store energy when it stretches, bends, opens a crease or pulls

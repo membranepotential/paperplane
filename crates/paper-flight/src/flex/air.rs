@@ -24,7 +24,7 @@
 //! panel of its strip. Each vortex moving with the paper under it (with the
 //! panel under it, or with the paper at its control point and under each
 //! piece) gives the same driving air stiffness on these modes and makes a
-//! mode grow from 5.5 m/s (FX3, `docs/flight/flexible-plane.md`, D60).
+//! mode grow from 5.5 m/s (FX3, `docs/flight/model.md`, D60).
 
 use paper_geom::{DMat3, DQuat, DVec3};
 

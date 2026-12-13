@@ -201,6 +201,8 @@ What this does **not** add, and why:
 
 ### 4. The path
 
+Step 7 is done (2026-12-13), adapted to the code after steps 1 to 6: `aero/` became `air/` with the lattice inside it (`air/lattice/`), `sim/` became `flight/` with `throw.rs` and a new `flight/equations.rs`. `body/`, `geometry/`, `motion/` and `analysis/` were not made: each would have been a folder for files that are already named after their part. The paths elsewhere in this note are those of 2026-12-12; the table at the top of [the flight model](../flight/model.md#the-model-at-a-glance) names the files of today.
+
 Each step is one agent's work in its own worktree, with flights that do not change. The proof for every step: the dump is byte-identical to the one before the step, `tools/check --changed` passes, and the validation table ([D13](../flight/README.md#d13-validation-before-tuning)) prints the same rows. RF-flight and RF-flight2 proved their rounds this way (`.claude/reports/rf-flight.md`, `rf-flight2.md`, not in git). Their dump tool lived in a scratch folder and in `target/slot-4/rf-flight2/`; both are gone (checked 2026-12-12). So step 0 comes first.
 
 | Step | Work | Proof | Notes |
