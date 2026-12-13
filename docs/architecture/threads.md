@@ -4,7 +4,7 @@
 
 The flight moves off the frame. Natively a second thread, the **flight thread**, runs the flight in view, prepares each plane for flight and flies the test throws of the scan and the throws of a series, one after another. In the browser a web worker runs the same task code and talks to the page by messages. The screens see one type, `TaskRunner`, the same on both targets: it starts tasks and hands their results to the frames. The main thread keeps everything the player sees: window, input, egui, renderer, journal, and every value a screen shows.
 
-**Reworked on 2026-12-13, after the owner read the first version.** Two things changed. The first version flew the scan's test throws and the series on a pool of threads (rayon); the owner: a pool only for these is overkill, and it is simpler to wait a little longer. So there is one flight thread and no pool. And the first version had names of its own for standard things; this page now says task, task id, result and task runner.
+**Reworked on 2026-12-13, after the owner read the first version.** Two things changed. The first version flew the scan's test throws and the series on a pool of threads (rayon); the owner: a pool only for these is overkill, and it is simpler to wait a little longer. So there is one flight thread and no pool. And the first version had names of its own for standard things; this page now says task, task id, result and task runner. The messages keep the words of the flight (`Open`, `Bendable`, `Flying`, `Landed`, `Marked`), and calls stay short (`take`): the owner wants the domain's words where they belong to the domain, and standard words for the machinery.
 
 Decisions on this page:
 
@@ -135,7 +135,7 @@ With messages the program needs no nightly. The point stays open only for the ca
 |---|---|
 | `spawn(task) -> TaskId` | Starts a task and returns its id. Never blocks. |
 | `cancel(id)` | The result of that task is not wanted. The flight thread stops it at its next check; a result with that id is dropped. |
-| `take_results() -> Vec<TaskResult>` | Called by the core once before each frame, as `Files::take_answered` is today. It hands over what the delivery rule allows for this frame, in the order of the task ids. |
+| `take() -> Vec<TaskResult>` | Called by the core once before each frame, as `Files::take_answered` is today. It hands over what the delivery rule allows for this frame, in the order of the task ids. |
 | `flight(id) -> &[RigidState]`, `flown_until(id) -> usize` | The kept states of a flight in view that have arrived, and how many steps that covers. |
 
 The shell creates the platform's `TaskRunner` and hands it to the core, as it hands it the store today (`attach_storage`): a threaded one natively, a worker one in the browser, an inline one for the fallback. The journal's `Recorder` wraps it, as it wraps the store in `TapedStore`, and records every result.
@@ -152,7 +152,7 @@ Tasks, from the main thread to the flight thread:
 
 | Message | Fields |
 |---|---|
-| `Prepare` | The plane's key (a number the core gives each plane it opens), its fold program, the hall's air (`Environment`). The flight thread derives the geometry, the flight model, the handling, the stiffness and the bending model, and keeps them in its cache. |
+| `Open` | The plane's key (a number the core gives each plane it opens), its fold program, the hall's air (`Environment`). The flight thread derives the geometry, the flight model, the handling, the stiffness and the bending model, and keeps them in its cache. |
 | `Fly` | The task id, the plane's key, the throw (`ThrowParams`), the paper (stiff or bending). |
 | `Scan` | The task id, the plane's key, the case (release angles and paper), the lowest speed known to fold the plane up, if any. |
 | `Series` | The task id, the plane's key, the base throw, the seed, the paper. |
@@ -163,11 +163,11 @@ Results, from the flight thread to the main thread:
 | Message | Fields |
 |---|---|
 | `Prepared` | The plane's key; natively the flight model and handling (`Arc`); in the browser the handling only, since the page works out its own flight model. |
-| `BendingReady` | The plane's key; the bending model (`Arc` natively, serialized in the browser) or why the plane cannot bend (`Unbendable`). |
-| `FlightChunk` | The task id, the number of the first step in the chunk, the kept states (`RigidState`), and with bending paper the shape at each kept state (`flex::Shape`). |
-| `FlightDone` | The task id, how the flight ended (`End`), the flight report (`FlightReport`). |
-| `ScanDone` | The task id, the case, the mark (a speed or none), the number of test throws flown. |
-| `SeriesThrowDone` | The task id, the throw's index, the flown throw (its kept states and report). |
+| `Bendable` | The plane's key; the bending model (`Arc` natively, serialized in the browser) or why the plane cannot bend (`Unbendable`). |
+| `Flying` | The task id, the number of the first step in the chunk, the kept states (`RigidState`), and with bending paper the shape at each kept state (`flex::Shape`). |
+| `Landed` | The task id, how the flight ended (`End`), the flight report (`FlightReport`). |
+| `Marked` | The task id, the case, the mark (a speed or none), the number of test throws flown. |
+| `SeriesThrow` | The task id, the throw's index, the flown throw (its kept states and report). |
 | `Failed` | The task id, the error (`SimulationError`), or a panic of the task with its message. |
 
 **Types that must become serializable**, for the browser only (natively nothing is serialized): `RigidState`, `Environment`, `Ending` and `End`, `SimulationError`, `FlexError`, and `Deserialize` for `ThrowParams`, `Handling`, `FlightReport` and `flex::Shape`, which already derive `Serialize`. The bending model `FlexModel` and its `Structure` only if measurement M4 keeps the model crossing. `FoldProgram` already reads and writes, so a plane crosses as its program, not as a `PlaneGeometry` ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)): the worker folds it again, in 0.3 ms for the dart. The vector types of glam need its `serde` feature, which is set in the workspace's `Cargo.toml`, a frozen file: the main session changes it.
@@ -234,7 +234,7 @@ Each measured natively, release build, on the owner's machine with no other buil
 | Name | What | Before |
 |---|---|---|
 | M1 | The frame time of the throw screen during a flight (mean, 95th percentile, longest): Classic dart, The Champ, The Basic, each with stiff and bending paper; and the count of shortfalls | Today's `Core::frame` per frame, measured by a new ignored test beside `start_times` in `tests/shell.rs` |
-| M2 | The time of one flight: from `Fly` to `FlightDone`, in wall time and in steps per second, for the same six cases | Today's `Flight::run` over the whole flight (`the_flights_of_the_gallery_planes_are_printed`) |
+| M2 | The time of one flight: from `Fly` to `Landed`, in wall time and in steps per second, for the same six cases | Today's `Flight::run` over the whole flight (`the_flights_of_the_gallery_planes_are_printed`) |
 | M3 | The time from entering the Throw step until the mark stands (The Stable, stiff, 10° up) and until the bending model is taken (Nakamura lock); in the browser also the longest frame of entering the Throw step and the frame rate of a bending flight | [D77](../interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)'s table, `the_mark_holds_over_the_sweep`, the browser test of the Stable's mark |
 | M4 | Browser only: bytes and milliseconds of the bending model of The Champ, and of a chunk of states, through serialize, `postMessage` and read back | None |
 | M5 | Browser only: the start time of the worker and the memory of its instance after preparing The Champ; on the phone profile too | None |
@@ -244,7 +244,7 @@ Each measured natively, release build, on the owner's machine with no other buil
 ### What can go wrong
 
 - **A second instance in the browser.** The worker has its own code and heap: the task code of `paper-fold` and `paper-flight` without wgpu or egui, and its cache of up to 16 planes with their bending models. The bending model of a plane is then on both sides. M5 measures it; on a phone the cache can keep fewer planes.
-- **Start-up.** The worker loads and compiles its module when the page starts, beside the page's own. The first `Prepare` waits in its queue until the worker says it is ready; the page goes on drawing.
+- **Start-up.** The worker loads and compiles its module when the page starts, beside the page's own. The first `Open` waits in its queue until the worker says it is ready; the page goes on drawing.
 - **A worker that does not start.** If creating the worker throws, its module fails to load, it reports an error, or it does not say ready within 5 s, `TaskRunner` switches to inline: the same task functions run in the frames, with today's budgets (100 steps a frame for a scan, 80 for a flight, the bending model in one frame). That is the program as it is today. The event log gets one `task_runner` event with the reason. The flight thread natively falls back the same way if it cannot be spawned or panics; a panic of a task is reported as `Failed` and, being the program's own fault, also as a `panic` event.
 - **A result for a plane the player has changed.** Each task names its plane's key; the core gives a new key when the plane changes. The main thread cancels the tasks of a plane it leaves and drops every result whose task id it has cancelled or whose plane is no longer the one in view. While a slider moves nothing is sent: a plane is opened on the flight thread when the player rests on it or enters the Throw step, as `Airframes::prepare` does today ("nothing is worked out while the player is busy").
 - **The phone.** A phone has fewer and slower cores. The worker takes one; the page keeps the other. A scan in the worker uses a core for as long as it uses today, but the screen does not draw meanwhile, so it costs less battery than today. Which versions of Safari on the phone run a WebAssembly module in a worker is not verified here.
@@ -305,7 +305,7 @@ Step [Q4](../ROADMAP.md#step-q4) of the roadmap, "Speed", in the throw lane afte
 | Round | Work | What a test proves | Weaknesses |
 |---|---|---|---|
 | 1. The seam | `TaskRunner` with only the inline backend and the `Paced` rule; tasks and messages as types; the scan as a pure task; the `task_result` feed and format 9 | Every test, golden picture and the flight dump give what they give today; `journal_replay` passes; marks and frames of the sweep unchanged; M1 and M2 recorded as the baseline and not worse | None: the program is the same |
-| 2. The flight thread natively, for preparing and scanning | The threaded backend with `Live` and `Replayed`; `Prepare` (stiffness, bending model), `Scan`, run in slices and paused for a flight in view | A live session with an early throw and a scan replays frame by frame with `Replayed`; the marks of `the_mark_holds_over_the_sweep` are unchanged; M3: The Stable's mark within 10 s natively (estimated 4 to 8 s; half a minute today), and a throw during the scan starts within a frame; M1 and M2 not worse | 36 natively |
+| 2. The flight thread natively, for preparing and scanning | The threaded backend with `Live` and `Replayed`; `Open` (stiffness, bending model), `Scan`, run in slices and paused for a flight in view | A live session with an early throw and a scan replays frame by frame with `Replayed`; the marks of `the_mark_holds_over_the_sweep` are unchanged; M3: The Stable's mark within 10 s natively (estimated 4 to 8 s; half a minute today), and a throw during the scan starts within a frame; M1 and M2 not worse | 36 natively |
 | 3. Flights natively | `Fly` for the flight in view, `Series`; shortfalls recorded | A series gives the same 20 flights bit for bit as inline; a flight's kept states equal the inline flight's; M1 better during a flight, no shortfall on a quiet machine; M2 not worse | None closed; prepares 73 |
 | 4. The browser worker | The second binary, serialization of the messages, the worker backend, the fallback | Browser tests: no frame over 50 ms on entering the Throw step ([weakness 35](../WEAKNESSES.md#w35)); a page whose worker is blocked falls back and still throws; M4 and M5 reported; M3 in the browser | 35; 73 if M3 shows the stiff frame rate for a bending flight, else 73 stays with its cause narrowed to drawing |
 
