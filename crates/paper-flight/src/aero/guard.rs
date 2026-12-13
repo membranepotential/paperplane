@@ -24,7 +24,8 @@ use crate::lattice::Lattice;
 /// see [`GUARD_MARGIN`].
 ///
 /// Measured 2026-12-10 on the 270 flights of the corpus test: the guard
-/// acts in 3 (`KNOWN_GUARDED` in `tests/corpus_flights.rs`). In 20000 random throws
+/// acted in 3. The test now lists 2 (`KNOWN_GUARDED` in
+/// `tests/corpus_flights.rs`), the count after later changes of the model. In 20000 random throws
 /// of the corpus planes it acts in 193; in 182 of them the two powers sum
 /// to a gain at the start of a step, in the other 11 to a loss within the
 /// margin. Without it the energy rises in 182.

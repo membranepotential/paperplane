@@ -10,7 +10,7 @@ Flies a folded plane: one rigid body, air forces computed from its geometry. Spe
 - **General, not per plane type (D10, D11).** The forces follow from the geometry: a vortex lattice for attached flow, a plate model for separated flow. No formula may name a kind of plane or a part of one ("dart", "keel", "winglet"). A correction taken from a measurement is a named parameter in `AeroParams` with its source.
 - **Test on folded planes, not only on fixtures.** A change of the model is flown on every plane of the corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at several speeds before it is reported as done: no crash, finite values, energy never rises, and the flights are plausible for paper (a sheet does not stay up for half a minute).
 - **Validation before tuning (D13).** The validation table in the spec exists as tests. If the model fails a row, keep the test honest: mark it `#[ignore]` with the reason and the measured number. Do not loosen a test or tune a number to make it pass without recording that in the spec.
-- **Out of scope until their milestone:** vortex lift from sharp swept edges, a flexible plane (D17 step 2), wind.
+- **Out of scope until their milestone:** vortex lift from sharp swept edges, wind. (The flexible plane of D17 step 2 is built: `src/flex/`, see `docs/flight/flexible-plane.md`.)
 
 ```sh
 cargo test -p paper-flight
