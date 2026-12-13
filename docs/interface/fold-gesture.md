@@ -13,7 +13,7 @@ This design has no line tools. What the pointer does says what is meant:
 
 The outcome in short:
 
-- The top row holds five buttons: "Valley", "Mountain", "Crease", "Other folds" and "Mirror". The four tool buttons, "Advanced" and the keys 1 to 5 go.
+- The top row holds five buttons: "Valley", "Mountain", "Crease", "Other folds" and "Mirror". The four tool buttons, "Advanced" and the keys 1 to 5 leave the screen; a setting shows them again as an optional row of line tools (owner, 2026-12-13, see [what goes and what stays](#4-what-goes-and-what-stays)).
 - A fold made by a drag or by two taps waits with its preview until "Fold" makes it, as every line does today ([D121](README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it)).
 - Tuck, reverse fold and squash stay one small choice at the line that waits, in "Other folds" ([D120](README.md#d120-other-folds-opens-without-a-line-and-says-what-each-fold-needs)). New: the button carries a yellow mark when the line can make more than a plain fold.
 - One gesture and one press of "Fold" make one move of [D130](../folding/moves.md#d130-a-program-stores-moves-and-derives-its-steps): one row of the step list, one undo.
@@ -278,6 +278,15 @@ Every button of the view sets a value that this block holds: "Other side" is "Mo
 
 ## 4. What goes and what stays
 
+**Changed on 2026-12-13 by the owner's answers.** The line tools do not go for good: they leave the screen and come back by a setting.
+
+- **Off by default.** The fold screen shows no tool buttons; the drag and the two taps are the way to fold.
+- **A setting "Line tools" shows an optional row** with the tools of today: "Point to point", "Edge to edge", "Two points", "Align" and "Free", with their keys 1 to 5. The owner: "they might be useful for debugging/trying out specific folds or designs."
+- **"Align" lives in that row only.** It keeps every fold line the engine can build reachable from the screen (the constructions O6 and O7 among them), without a place among the everyday tools. The owner: "It's important that we can express a wide range (ideally all) of folds/moves. We already established that expressing all moves is impossible, but maybe we can get sufficiently general."
+- A fold made with a line tool is a move like any other and waits for "Fold" as a line does.
+
+Where the table below says "goes" for a line tool, "Align", "Free" or the keys 1 to 5, read: leaves the default screen, stays in the optional row.
+
 | Part of the screen | What becomes of it | Why |
 |---|---|---|
 | "Point to point", key 1 | Merges into the drag: point on point, point on line | It is the drag of [D121](README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it) |
@@ -378,6 +387,14 @@ Step [B3](../ROADMAP.md#step-b3) starts when the moves of step [B2](../ROADMAP.m
 The main session owns the pages that change with it: [the interface page](README.md) ([D88](README.md#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view), [D89](README.md#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there), [D112](README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments), [D120](README.md#d120-other-folds-opens-without-a-line-and-says-what-each-fold-needs), [D121](README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it) and "Folding by hand"), `docs/TRY-IT.md` (the Fold part, rewritten in place), `docs/WEAKNESSES.md` (rows 13, 145) and [the Zero Fighter's list of clicks](../folding/zero-fighter.md#fold-it-by-hand-on-the-fold-screen). When a round is built, its part of this page moves to the interface page.
 
 ## 8. Questions for the owner
+
+**Answered by the owner on 2026-12-13.**
+
+1. No tool buttons on the default screen; a setting shows them as an optional row ([above](#4-what-goes-and-what-stays)).
+2. "Align" stays, in that optional row, for the sake of what the screen can express.
+3. The line waits after letting go (left to Claude; the owner tries the other way in his test of step [B3](../ROADMAP.md#step-b3)).
+
+The questions as they were asked:
 
 The design stands without the answers: each question has the choice this page takes.
 
