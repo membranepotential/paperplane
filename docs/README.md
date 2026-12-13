@@ -146,8 +146,9 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D121](interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it) | A point dragged onto an edge or a crease lands on it | [interface/](interface/README.md) |
 | [D127](interface/saving.md#d127-natively-a-plane-file-goes-through-the-systems-file-dialog) | Natively a plane file goes through the system's file dialog | [interface/](interface/saving.md) |
 | [D130](folding/moves.md#d130-a-program-stores-moves-and-derives-its-steps) | A program stores moves and derives its steps (a design, not built; step [B2](ROADMAP.md#step-b2) builds it) | [folding/](folding/README.md) |
+| [D132](interface/fold-gesture.md#d132-a-drag-lays-paper-on-a-target-and-two-taps-draw-a-line) | A drag lays paper on a target and two taps draw a line (a design, not built; step [B3](ROADMAP.md#step-b3) builds it) | [interface/](interface/README.md) |
 
-Numbers without a row: D95 to D101 belong to a first design of the next flight model that was given up; they are in [the archive](archive/next-model-first-design-2026-12-11.md) as history. D117 to D119 are taken by the throw arrow, which is on a branch. Never used: D38, D39, D41, D42, D54, D58, D59, D72, D74, D79 and D122 to D126. D128 and D129 are reserved for the handles of the Shape step, which are on a branch. The next free number is D131.
+Numbers without a row: D95 to D101 belong to a first design of the next flight model that was given up; they are in [the archive](archive/next-model-first-design-2026-12-11.md) as history. D117 to D119 are taken by the throw arrow, which is on a branch. Never used: D38, D39, D41, D42, D54, D58, D59, D72, D74, D79 and D122 to D126. D128 is taken by the handles of the Shape step and D131 by the crate for experiments; both are on branches. D129 is unused. The next free number is D133.
 
 ## How to find things
 
