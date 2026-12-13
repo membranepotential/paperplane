@@ -34,18 +34,18 @@ Paths are relative to `crates/paper-flight/src/`. The rows follow the order in w
 | Energy guard | scales a group of strip loads down while it would add energy; acts in 2 of 270 corpus flights | attached | [D11](README.md#the-blend) | `aero/guard.rs`, `EnergyGuard`, `kept` | [§9](#the-energy-guard) |
 | Force of the turning air | `−ω × p`, the momentum of the air that moves with the plane turned with it; Munk's moment stays out | attached | [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) | `aero/plane.rs`, `PlaneAirLoad::of_strips`, `plane_air_load` | [§8](#8-rotation-damping-rotational-lift-added-mass-yaw-and-roll) |
 | Its guard | keeps of that force at most what the strip loads take out | attached | [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) | `PlaneAirLoad::of_strips`, `kept` | [§9](#the-energy-guard) |
-| Equations of motion | gravity and the turning terms added; force and torque divided by the mass matrix with the added mass | core | [D10](README.md#d10-one-rigid-body-with-forces-per-strip) | `Simulation::motion_rate`, `Simulation::rate` | [§9](#forces-and-moments) |
+| Equations of motion | gravity and the turning terms added; force and torque divided by the mass matrix with the added mass | core | [D10](README.md#d10-one-rigid-body-with-forces-per-strip) | `Equations::motion_rate`, `Equations::rate` | [§9](#forces-and-moments) |
 | Integrator | classic RK4 with a fixed step of 0.5 ms | core | [D12](README.md#d12-fixed-step-integration) | `sim/integrator.rs`, `rk4_step` | [§9](#integrator-and-step) |
 | Throw | the state at release from speed, angles, spin and height | core | [throw](README.md#throw-wind-and-landing) | `throw.rs`, `ThrowParams::release` | [§9](#the-throw) |
 | Hall and landing | the flight ends where a corner first touches the hall | core | [D93](README.md#d93-one-hall-for-the-flight-and-the-picture) | `sim/hall.rs`, `first_contact`, `check_start` | [§9](#landing-and-wall-contact) |
 | Bending model | a mesh of springs (12 mm) and its lowest modes, at most 8 below 250 Hz, built once per bendable plane | switch | [D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates), [D47](flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane), [D62](flexible-plane.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement), [D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated) | `flex/model.rs`, `FlexModel::new` | [flexible plane](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates) |
 | Air on the bent plane | the strips turn with the paper under them, never in pitch; the change of the lattice loads is solved anew every step | switch | [D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice), [D60](flexible-plane.md#d60-strips-do-not-pitch-with-the-bending), [D69](flexible-plane.md#d69-the-air-does-not-see-bending-inside-a-chord) | `flex/air.rs`, `bent_load`; `flex/run.rs`, `Flexing::renew` | [D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice) |
-| Coupling | shape coordinates and rigid body in one RK4 state; the flight starts in the shape that balances the release load | switch | [D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates), [D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load) | `sim/mod.rs`, `flexible_rate`, `step_flexible`; `flex/run.rs`, `balance` | [D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load) |
-| Fold-up | a part turned beyond 45° for 0.04 s ends the flight; with the switch off the shape follows the air beside the stiff flight without acting back | attached | [D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches), [D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending) | `sim/paper.rs`, `PaperFlight::new`; `Simulation::watched_rate`, `step_flexible`; `sim/fold_up.rs` | [§10](#10-the-stiffness-check-and-folding-up-in-the-air) |
+| Coupling | shape coordinates and rigid body in one RK4 state; the flight starts in the shape that balances the release load | switch | [D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates), [D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load) | `sim/mod.rs`, `Equations::flexible_rate`, `Bending::advance`; `flex/run.rs`, `balance` | [D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load) |
+| Fold-up | a part turned beyond 45° for 0.04 s ends the flight; with the switch off the shape follows the air beside the stiff flight without acting back | attached | [D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches), [D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending) | `sim/paper.rs`, `PaperFlight::new`; `Equations::watched_rate`, `Bending::fold_up`; `sim/fold_up.rs` | [§10](#10-the-stiffness-check-and-folding-up-in-the-air) |
 | Stiffness check | static beam check of each member; its `Structure` is built in the program as the base of the bending model | tests only | [D17](README.md#d17-structural-stiffness-in-two-steps), [D21](README.md#d21-folded-up-in-the-air) | `structure/`, `Structure::check`, `report`; `sim/checked.rs` | [§10](#10-the-stiffness-check-and-folding-up-in-the-air) |
 | Handling values | trim, glide, stall, the speeds a plane takes, what a release error does; once per plane, on the stiff shape | read-out | [D20](README.md#d20-a-flight-report-from-the-trajectory-and-the-model), [D24](README.md#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag), [D25](README.md#d25-what-a-small-error-of-the-release-does) | `handling/steady.rs`, `FlightModel::handling`; `handling/phugoid.rs` | [§11](#handling-values) |
 | Flight report | class, events, numbers and one tip, from the path and the handling values | read-out | [D20](README.md#d20-a-flight-report-from-the-trajectory-and-the-model), [D26](README.md#d26-the-report-names-the-cause), [D36](README.md#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise) | `report.rs`, `FlightReport::new` | [§11](#reading-a-flight) |
-| Polar | lift and drag over the angle of attack, split by cause | tests only | [D13](README.md#what-the-model-can-reach) | `polar.rs`, `FlightModel::polar`; `aero/mod.rs`, `force_parts` | [§11](#steady-glide-and-trim) |
+| Polar | lift and drag over the angle of attack, split by cause | tests only | [D13](README.md#what-the-model-can-reach) | `polar.rs`, `FlightModel::polar`; `aero/mod.rs`, `StripAirLoads::force_parts` | [§11](#steady-glide-and-trim) |
 
 | State | Meaning |
 |---|---|
@@ -234,7 +234,7 @@ flowchart LR
 | bank $\phi$ | the right wing is down |
 | heading of a throw | to the thrower's right |
 
-The world frame is an inertial frame. The hall has no wind: the code has no term for moving air (`Simulation::flow` in `sim/mod.rs`).
+The world frame is an inertial frame. The hall has no wind: the code has no term for moving air (`Equations::flow` in `sim/mod.rs`).
 
 **Units.** The flight crate computes in SI units with 64-bit floats. Angles are radians inside; `ThrowParams` and the reports state which fields are degrees.
 
@@ -338,7 +338,7 @@ On a lifting sheet each strip is cut into 4 panels along the chord (`PANELS_ALON
 
 **What it computes and why.** Every force formula starts from the velocity of the air relative to the paper at the strip. This step gets it from the motion of the body.
 
-**Mathematics.** The simulation turns the velocity of the centre of mass into body axes and takes its negative (`Simulation::flow` in `sim/mod.rs`):
+**Mathematics.** The simulation turns the velocity of the centre of mass into body axes and takes its negative (`Equations::flow` in `sim/mod.rs`):
 
 $$\mathbf{U} = -\,\mathbf{q}^{-1}\,\mathbf{v}\,\mathbf{q} \tag{5}$$
 
@@ -378,7 +378,7 @@ In a glide only the lattice for air from the nose is in use. Between 30° and 60
 
 **Assumptions and limits.** The weights follow the velocity of the centre of mass. A plane that spins fast while its centre of mass hardly moves meets the air from different sides at different places, and the model still uses one blend ([Six lattices](README.md#six-lattices), known limit). The air is still: no wind, no gusts, no wake of the thrower.
 
-**Code and tests.** `Simulation::flow` (`sim/mod.rs`), `strip_load` and `lattice_weights` (`aero/strip.rs`, `aero/mod.rs`). Test: `the_air_force_changes_continuously_with_the_direction_of_the_flow` (`tests/robustness.rs`). Decision record: [The air at a strip](README.md#the-air-at-a-strip).
+**Code and tests.** `Equations::flow` (`sim/mod.rs`), `strip_load` and `lattice_weights` (`aero/strip.rs`, `aero/mod.rs`). Test: `the_air_force_changes_continuously_with_the_direction_of_the_flow` (`tests/robustness.rs`). Decision record: [The air at a strip](README.md#the-air-at-a-strip).
 
 **The classic dart** in its glide: $V$ = 6.95 m/s, $\bar{q}$ = 29.6 Pa. The Reynolds number is 3.1·10⁴ on the tip strip (chord 65 mm) and 1.3·10⁵ on the root strip (chord 282 mm).
 
@@ -715,7 +715,7 @@ Before [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-m
 
 ### Forces and moments
 
-`Simulation::rate` in `sim/mod.rs` sums the loads of all strips of the active lattices, weighted by (9), into one force $\mathbf{F}$ and one torque $\boldsymbol{\tau}$ about the centre of mass, both in body axes. Gravity in body axes is $\mathbf{g}_b = \mathbf{q}^{-1} (0, -g, 0)\, \mathbf{q}$. Newton's and Euler's equations in the turning body frame, with the added mass on the left and the momentum $\mathbf{p}$ of the air (30a) on the right:
+`Equations::rate` in `sim/mod.rs` sums the loads of all strips of the active lattices, weighted by (9), into one force $\mathbf{F}$ and one torque $\boldsymbol{\tau}$ about the centre of mass, both in body axes. Gravity in body axes is $\mathbf{g}_b = \mathbf{q}^{-1} (0, -g, 0)\, \mathbf{q}$. Newton's and Euler's equations in the turning body frame, with the added mass on the left and the momentum $\mathbf{p}$ of the air (30a) on the right:
 
 $$\left( \begin{pmatrix} m\,\mathbf{1} & \mathbf{0} \\ \mathbf{0} & \mathbf{I} \end{pmatrix} + \rho\,\mathbf{M}_a \right) \begin{pmatrix} \dot{\mathbf{v}}_b \\ \dot{\boldsymbol{\omega}} \end{pmatrix} = \begin{pmatrix} \mathbf{F} + m\,\mathbf{g}_b - \boldsymbol{\omega} \times \left( m\,\mathbf{v}_b + \chi_{\text{turn}}\,\mathbf{p} \right) \\ \boldsymbol{\tau} - \boldsymbol{\omega} \times \mathbf{I}\,\boldsymbol{\omega} \end{pmatrix} \tag{31}$$
 
@@ -794,7 +794,7 @@ There is no bounce and no slide: the first contact is the end.
 
 **Assumptions and limits.** One rigid body: with the switch "Paper bends" off the paper does not flex during the flight; the fold check of [section 10](#10-the-stiffness-check-and-folding-up-in-the-air) only watches whether it would fold up. With the switch on the paper bends ([flexible-plane.md](flexible-plane.md)). The hall is empty and its air is still. Contact is tested at the corners of the panels, which is exact for flat surfaces; an edge of the plane can touch the curved roof between two corners a little before a corner does.
 
-**Code and tests.** `sim/` (`Simulation::rate` in `mod.rs`, `rk4_step` in `integrator.rs`, `first_contact` and `check_start` in `hall.rs`, `check_input` in `input.rs`), `throw.rs` (`ThrowParams::release`), `aero/guard.rs` (`EnergyGuard`). Tests in `tests/validation.rs`: `without_air_the_centre_of_mass_flies_an_exact_parabola`, `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane`, `without_wind_the_mechanical_energy_never_increases`; in `tests/robustness.rs`: `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `the_dart_flies_much_faster_than_real_time`; in `tests/frame.rs`: `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset`.
+**Code and tests.** `sim/` (`Equations::rate` in `mod.rs`, `rk4_step` in `integrator.rs`, `first_contact` and `check_start` in `hall.rs`, `check_input` in `input.rs`), `throw.rs` (`ThrowParams::release`), `aero/guard.rs` (`EnergyGuard`). Tests in `tests/validation.rs`: `without_air_the_centre_of_mass_flies_an_exact_parabola`, `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane`, `without_wind_the_mechanical_energy_never_increases`; in `tests/robustness.rs`: `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `the_dart_flies_much_faster_than_real_time`; in `tests/frame.rs`: `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset`.
 
 **The classic dart.** Three throws from 1.8 m with a pitch offset of 5°:
 
@@ -884,7 +884,7 @@ The turn of a member is linear in the loads, so `Structure::new` computes the an
 | `Plane::Bendable` | `PaperMode::Bending` (switch on, `paper-cli --bending`) | `Simulation::flexible`: the paper bends and the air sees it | yes |
 | `Plane::Unbendable` (no `FlexModel`) | either | `Simulation::new` | never |
 
-The fold check runs at every physics step (`step_flexible` in `sim/mod.rs`). The shape coordinates turn each part of the `Structure`. A part whose turn exceeds `flex::FOLD_LIMIT` = 45° for `FOLD_TIME` = 0.04 s without a break ends the flight with `Ending::FoldedUp`, which records the time, the place, the part and the load factor; of several such parts it names the one that turned furthest. A shorter stretch adds a `Strain` event to the report: a peak load that passes faster than the paper can move does not fold the plane. `paper-cli --stiff` flies `Simulation::new` and never folds up.
+The fold check runs at every physics step (`Bending::fold_up` in `sim/mod.rs`). The shape coordinates turn each part of the `Structure`. A part whose turn exceeds `flex::FOLD_LIMIT` = 45° for `FOLD_TIME` = 0.04 s without a break ends the flight with `Ending::FoldedUp`, which records the time, the place, the part and the load factor; of several such parts it names the one that turned furthest. A shorter stretch adds a `Strain` event to the report: a peak load that passes faster than the paper can move does not fold the plane. `paper-cli --stiff` flies `Simulation::new` and never folds up.
 
 The older rule of this section, `CheckedFlight` in `sim/checked.rs`, ends a stiff flight when a member of this check is in the state `FoldsUp` at every check, every 10 steps (`STIFFNESS_CHECK_STEPS`), for `FOLD_TIME`. Only tests fly it ([D21](README.md#d21-folded-up-in-the-air)).
 
@@ -1575,7 +1575,7 @@ All estimates use these numbers. They come from the program (`paper-cli`, sectio
 
 **Real planes.** Always. Comfort standards for rooms allow air speeds around 0.15 to 0.2 m/s ([CBE](https://escholarship.org/content/qt99q2f4cf/qt99q2f4cf.pdf), [Designing Buildings](https://www.designingbuildings.co.uk/wiki/Indoor_air_velocity)), so air of that speed is normal indoors.
 
-**In the model.** None. The air is at rest (`Simulation::flow`).
+**In the model.** None. The air is at rest (`Equations::flow`).
 
 **Size.** A draft of 0.2 m/s across the path changes the angle of the air by $0.2/V$: 1.6° at 7 m/s and 3.8° at 3 m/s, as much as the 3° release error and a third of a slow glider's trim angle **[estimated]**. Rising or sinking air of 0.1 to 0.2 m/s is 4 % to 8 % of the dart's sink and 10 % to 20 % of a floater's 1 m/s: the flight time changes by that share **[estimated]**. Outdoors the wind is as fast as the plane.
 
@@ -1730,7 +1730,7 @@ cargo run --release -p paper-cli -- --program crates/paper-fold/presets/classic_
 
 It prints mass and centre of mass (line `plane`), the landing, the class and the tip, and the handling values (lines `balance`, `trim`, `speeds`, `yaw`). `--report <file>` writes all of it as JSON with full precision, and `--csv <file>` writes the trajectory. The other flights of this page use the same command with other values of `--speed`, `--elevation`, `--pitch`, `--height`, `--bank` and `--yaw`; the tables state them.
 
-**Numbers the CLI does not print.** The inertia tensor, the added mass, the surfaces, sheets and strips, the vortices of Figure 2, the sweeps over the angle of attack, the polar by cause, the paths of the phugoid point, the bank after a release error and the deflection of the wings came from a throwaway test inside the crate. It called `FlightModel::new`, `FlightModel::handling`, `FlightModel::polar`, `Steady::load`, `force_parts`, `swing`, `Simulation::new` with `Simulation::step`, and `Structure::report`, and wrote what they returned as JSON. The test is not part of the repository, because it only printed values that the code computes; the functions named are the way to get the numbers again.
+**Numbers the CLI does not print.** The inertia tensor, the added mass, the surfaces, sheets and strips, the vortices of Figure 2, the sweeps over the angle of attack, the polar by cause, the paths of the phugoid point, the bank after a release error and the deflection of the wings came from a throwaway test inside the crate. It called `FlightModel::new`, `FlightModel::handling`, `FlightModel::polar`, `Steady::load`, `StripAirLoads::force_parts`, `swing`, `Simulation::new` with `Simulation::step`, and `Structure::report`, and wrote what they returned as JSON. The test is not part of the repository, because it only printed values that the code computes; the functions named are the way to get the numbers again.
 
 **The data files** in [`figures/data/`](figures/data/) hold these numbers:
 

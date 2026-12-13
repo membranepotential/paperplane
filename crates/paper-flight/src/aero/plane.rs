@@ -1,7 +1,7 @@
 //! The whole load of the air on the plane in one state: the loads of the
 //! strips as the guard left them (D10, D11), and the force of the turning
 //! air (D103) under its own guard. The equations of motion add gravity and
-//! the plane's own turning terms to it (`Simulation::motion_rate`).
+//! the plane's own turning terms to it (`Equations::motion_rate` in `sim/mod.rs`).
 
 use paper_geom::DVec3;
 

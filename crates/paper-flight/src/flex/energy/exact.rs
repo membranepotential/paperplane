@@ -7,7 +7,7 @@
 //! - **Stretch:** Green's strain of each triangle, as [`Springs::energy`]
 //!   has it. The derivatives are worked out by hand.
 //! - **Hinges:** `k (θ − θ₀)² / 2` with the real angle `θ` between the two
-//!   triangles. Its first derivative is [`dihedral_gradient`]; its second
+//!   triangles. Its first derivative comes with it from [`dihedral`]; its second
 //!   comes from [`Dual`] numbers.
 //! - **Ties** of loose layers: the height of the point above the plane of
 //!   the triangle under it, along that triangle's normal as it is now. A
@@ -20,7 +20,7 @@ mod strains;
 use paper_geom::{DMat3, DVec3};
 
 use super::dual::{Dual, DualVec};
-use super::{Hinge, Springs, Stretch, TIE_STIFFNESS, Tie, dihedral, dihedral_gradient, wrap};
+use super::{Dihedral, Hinge, Springs, Stretch, TIE_STIFFNESS, Tie, dihedral, wrap};
 use crate::flex::Layers;
 use crate::flex::sparse::BlockMatrix;
 use crate::linalg::outer;
@@ -132,10 +132,10 @@ impl<'a> ExactSprings<'a> {
             }
         }
         for h in &self.springs.hinges {
-            let g = dihedral_gradient(h.points.map(|i| x[i]));
-            let moment = h.stiffness * turn(h, x);
+            let angle = dihedral(h.points.map(|i| x[i]));
+            let moment = h.stiffness * wrap(angle.angle - h.rest);
             for (k, &i) in h.points.iter().enumerate() {
-                out[i] += g[k] * moment;
+                out[i] += angle.gradient[k] * moment;
             }
         }
         for (t, rest) in self.ties() {
@@ -177,8 +177,8 @@ impl<'a> ExactSprings<'a> {
         }
         for h in &self.springs.hinges {
             let p = h.points.map(|i| x[i]);
-            let g = dihedral_gradient(p);
-            let moment = h.stiffness * turn(h, x);
+            let Dihedral { angle, gradient: g } = dihedral(p);
+            let moment = h.stiffness * wrap(angle - h.rest);
             // An unloaded hinge has no term of the angle's second derivative.
             let second = (moment != 0.0).then(|| dihedral_dual(p));
             for a in 0..4 {
@@ -205,7 +205,7 @@ impl<'a> ExactSprings<'a> {
 
 /// How far a hinge is turned from its rest angle at `x`, radians.
 fn turn(hinge: &Hinge, x: &[DVec3]) -> f64 {
-    wrap(dihedral(hinge.points.map(|i| x[i])) - hinge.rest)
+    wrap(dihedral(hinge.points.map(|i| x[i])).angle - hinge.rest)
 }
 
 /// [`dihedral`] with its derivatives by the four points.
@@ -263,6 +263,7 @@ mod tests {
     use crate::flex::checks::{preset, wobble};
     use crate::flex::model::MeshModel;
     use crate::flex::{Kind, MESH_EDGE};
+    use crate::linalg::assert_slope;
     use crate::structure::StiffnessParams;
 
     fn dart(layers: Layers) -> MeshModel {
@@ -313,15 +314,13 @@ mod tests {
             let exact = ExactSprings::new(&mesh.springs).unwrap().with_stretch_times(factor);
             let bent: Vec<DVec3> = rest.iter().zip(wobble(n, 3, 2e-3)).map(|(x, d)| *x + d).collect();
             let step = 1e-7;
-            let moved = |a: f64| -> Vec<DVec3> { (0..n).map(|i| bent[i] + v[i] * (a * step)).collect() };
-            let slope = (exact.energy(&moved(1.0)) - exact.energy(&moved(-1.0))) / (2.0 * step);
-            let gradient: f64 = exact.gradient(&bent).iter().zip(&v).map(|(g, v)| g.dot(*v)).sum();
-            assert!((gradient - slope).abs() < 1e-6 * gradient.abs(), "{gradient} against {slope}");
-            let (up, down) = (exact.gradient(&moved(1.0)), exact.gradient(&moved(-1.0)));
-            let curve: f64 =
-                up.iter().zip(&down).zip(&w).map(|((p, m), w)| (*p - *m).dot(*w)).sum::<f64>() / (2.0 * step);
+            let moved = |s: f64| -> Vec<DVec3> { (0..n).map(|i| bent[i] + v[i] * s).collect() };
+            let along = |g: &[DVec3], w: &[DVec3]| g.iter().zip(w).map(|(g, w)| g.dot(*w)).sum::<f64>();
+            let gradient = along(&exact.gradient(&bent), &v);
+            assert_slope("the gradient", |s| exact.energy(&moved(s)), step, gradient, 1e-6 * gradient.abs());
             let tangent = exact.tangent(&bent).form(&v, &w);
-            assert!((tangent - curve).abs() < 1e-6 * tangent.abs(), "{tangent} against {curve}");
+            let pull = |s: f64| along(&exact.gradient(&moved(s)), &w);
+            assert_slope("the tangent", pull, step, tangent, 1e-6 * tangent.abs());
         }
     }
 

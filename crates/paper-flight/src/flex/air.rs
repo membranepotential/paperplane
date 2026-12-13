@@ -32,7 +32,9 @@ use super::COORDINATE_ROOM;
 use super::mesh::Mesh;
 use super::modes::Mode;
 use super::motion::{RigidMotion, Weighted, fit};
-use crate::aero::{EnergyGuard, Flow, Pose, StripLoad, lattice_changes, lattice_weights, power, strip_parts};
+use crate::aero::{
+    EnergyGuard, Flow, Pose, StripLoad, StripParts, lattice_changes, lattice_weights, power, strip_parts,
+};
 use crate::lattice::{KeptVortex, Lattice, PaperMotion, PieceVortices, Strip};
 
 /// A triangle of the mesh can lie under a strip only if its
@@ -378,7 +380,7 @@ fn poses<'a>(
 /// each group of loads: the guard counts the energy of the shape as well
 /// (D46). Also the share of the loads that the guard kept.
 pub(crate) fn bent_load(air: BentAir, flow: &Flow, bend: Bend, changes: &LatticeChanges) -> (Load, f64) {
-    let [attached, rest] = groups(air, flow, bend, changes);
+    let [attached, rest] = groups(air, strip_parts(air.lattices, flow, poses(air, bend, changes)));
     let guard = EnergyGuard::new(attached.power(flow, bend.rates), rest.power(flow, bend.rates));
     let (attached, rest) = (attached.scaled(guard.attached), rest.scaled(guard.rest));
     let mut work = attached.work;
@@ -387,26 +389,20 @@ pub(crate) fn bent_load(air: BentAir, flow: &Flow, bend: Bend, changes: &Lattice
     (load, guard.attached.min(guard.rest))
 }
 
-/// Calls `each` with the guarded load on every strip of the bent plane that
-/// takes part. The sum of the loads is the force and torque of
-/// [`bent_load`].
-pub(crate) fn bent_strip_loads(
-    air: BentAir,
-    flow: &Flow,
-    bend: Bend,
-    changes: &LatticeChanges,
-    mut each: impl FnMut(StripLoad),
-) {
-    let [attached, rest] = groups(air, flow, bend, changes);
+/// The guarded load on every strip of the bent plane that takes part, each
+/// strip's load computed once. The sum of the loads is the force and torque
+/// of [`bent_load`].
+pub(crate) fn bent_strip_loads(air: BentAir, flow: &Flow, bend: Bend, changes: &LatticeChanges) -> Vec<StripLoad> {
+    let parts: Vec<StripParts> = strip_parts(air.lattices, flow, poses(air, bend, changes)).collect();
+    let [attached, rest] = groups(air, parts.iter().copied());
     let guard = EnergyGuard::new(attached.power(flow, bend.rates), rest.power(flow, bend.rates));
-    for parts in strip_parts(air.lattices, flow, poses(air, bend, changes)) {
-        each(parts.rest.scaled(guard.rest).plus(parts.attached.scaled(guard.attached)));
-    }
+    parts.iter().map(|parts| parts.guarded(guard)).collect()
 }
 
-/// The loads of the strips in their two groups, attached and the rest.
-fn groups(air: BentAir, flow: &Flow, bend: Bend, changes: &LatticeChanges) -> [Load; 2] {
-    strip_parts(air.lattices, flow, poses(air, bend, changes)).fold([Load::ZERO; 2], |[attached, rest], parts| {
+/// The loads of the strips `parts` of the bent plane in their two groups,
+/// attached and the rest.
+fn groups(air: BentAir, parts: impl Iterator<Item = StripParts>) -> [Load; 2] {
+    parts.fold([Load::ZERO; 2], |[attached, rest], parts| {
         let modes = &air.footprints[parts.lattice][parts.strip];
         [attached.plus(&parts.attached, modes), rest.plus(&parts.rest, modes)]
     })

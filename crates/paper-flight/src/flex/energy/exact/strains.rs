@@ -4,7 +4,7 @@
 
 use paper_geom::DVec3;
 
-use super::{ExactSprings, TIE_STIFFNESS, dihedral_gradient, tie_height, tie_points, turn};
+use super::{ExactSprings, TIE_STIFFNESS, dihedral, tie_height, tie_points, turn};
 
 /// A strain per triangle: Voigt order, twice the shear.
 pub(crate) type Strains = Vec<[f64; 3]>;
@@ -79,7 +79,7 @@ impl ExactSprings<'_> {
             }
         }
         for h in &self.springs.hinges {
-            let lever = dihedral_gradient(h.points.map(|i| rest[i]));
+            let lever = dihedral(h.points.map(|i| rest[i])).gradient;
             let moment = h.stiffness * turn(h, x);
             for (k, &i) in h.points.iter().enumerate() {
                 out[i] += lever[k] * moment;

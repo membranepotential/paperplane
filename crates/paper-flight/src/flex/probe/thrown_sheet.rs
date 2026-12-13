@@ -191,7 +191,7 @@ fn open_air() -> Environment {
     Environment { hall, ..Environment::default() }
 }
 
-/// The air as the sheet meets it in `state`, as `Simulation::flow` has it,
+/// The air as the sheet meets it in `state`, as `Equations::flow` (`sim/mod.rs`) has it,
 /// with the terms of this test process.
 fn flow_in<'a>(state: &RigidState, environment: &Environment, params: &'a AeroParams) -> Flow<'a> {
     Flow {
