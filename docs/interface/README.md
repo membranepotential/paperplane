@@ -28,7 +28,7 @@ Decision on this page:
 
 Saving and loading planes has its own page: [saving.md](saving.md) ([D50](saving.md#d50-a-plane-file-is-a-versioned-envelope-around-the-fold-program) to [D52](saving.md#d52-the-plane-in-work-is-kept-by-itself), [D87](saving.md#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept), [D127](saving.md#d127-natively-a-plane-file-goes-through-the-systems-file-dialog)).
 
-The fold gesture that replaces the line tools is a design that is not built: [fold-gesture.md](fold-gesture.md), [D132](fold-gesture.md#d132-a-drag-lays-paper-on-a-target-and-two-taps-draw-a-line).
+The fold gesture, which moves the line tools into an optional row, is a design that is not built: [fold-gesture.md](fold-gesture.md), [D132](fold-gesture.md#d132-a-drag-lays-paper-on-a-target-and-two-taps-draw-a-line).
 
 Related: the look of the 3D scene is [rendering, D14](../rendering/README.md#d14-stylized-papercraft). The fold gestures produce the fold lines of [folding, D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks). The application state is in [architecture](../architecture/README.md#application-state). The code is in `crates/paper-app/src/ui/`.
 Research: [prior art](../research/09-prior-art.md).
