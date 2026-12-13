@@ -633,7 +633,8 @@ fn shaped(
         }
         _ if rest => {
             let pressed = input.pressed.and_then(|at| {
-                let near = |handle: &&Handle| to_window(handle.dot()).map(|dot| dot.distance(at)).filter(|&d| d <= grab);
+                let near =
+                    |handle: &&Handle| to_window(handle.dot()).map(|dot| dot.distance(at)).filter(|&d| d <= grab);
                 handles.iter().filter_map(|handle| Some((handle, near(&handle)?))).min_by(|a, b| a.1.total_cmp(&b.1))
             });
             if let Some((handle, _)) = pressed {
@@ -1226,7 +1227,8 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> FromPanels {
         let at = bends[0];
         let mut degrees = signed_angle(&program.shape.bends[at]);
         let range = -BEND_LIMIT..=BEND_LIMIT;
-        let response = widgets::labelled_slider(ui, TestId::indexed("bend", at), &label, &mut degrees, range, Unit::Degrees);
+        let response =
+            widgets::labelled_slider(ui, TestId::indexed("bend", at), &label, &mut degrees, range, Unit::Degrees);
         if response.hovered() || response.dragged() || response.has_focus() {
             pointed = Some(Sets::Bend(bends.clone()));
         }

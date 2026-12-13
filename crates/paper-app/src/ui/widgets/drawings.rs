@@ -83,7 +83,13 @@ pub fn paint_tag(painter: &Painter, at: Pos2, text: &str) {
     let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(theme::TEXT_BODY), theme::INK);
     let size = galley.size();
     let rect = Rect::from_min_size(at - Vec2::new(0.0, size.y), size).expand(theme::SPACE_1);
-    painter.rect(rect, CornerRadius::same(2), theme::PAPER, Stroke::new(theme::HAIRLINE, theme::GRID), StrokeKind::Inside);
+    painter.rect(
+        rect,
+        CornerRadius::same(2),
+        theme::PAPER,
+        Stroke::new(theme::HAIRLINE, theme::GRID),
+        StrokeKind::Inside,
+    );
     painter.galley(rect.min + Vec2::splat(theme::SPACE_1), galley, theme::INK);
 }
 

@@ -184,9 +184,10 @@ fn moving_side(
     let [start, end] = ends.map(|end| on_plane(now.panels(), end));
     let (start, end) = (start?, end?);
     // The line must stay where it is: the handle turns about it.
-    let stays = ends.iter().zip([start, end]).all(|(&end, here)| {
-        on_plane(tried.panels(), end).is_some_and(|there| there.distance(here) < STAYS)
-    });
+    let stays = ends
+        .iter()
+        .zip([start, end])
+        .all(|(&end, here)| on_plane(tried.panels(), end).is_some_and(|there| there.distance(here) < STAYS));
     let axis = (end - start).try_normalize().filter(|_| stays)?;
     let from_line = |point: DVec3| point - (start + axis * (point - start).dot(axis));
     let (middle, across) = ((from + to) / 2.0, along.perp() / length);
@@ -216,7 +217,8 @@ pub fn value_at(
     pointer: Pos2,
 ) -> Option<f64> {
     let (low, high) = (range.start().ceil() as i32, range.end().floor() as i32);
-    let shown = (low..=high).map(f64::from).filter_map(|value| Some((value, to_window(swing.at(value))?.distance(pointer))));
+    let shown =
+        (low..=high).map(f64::from).filter_map(|value| Some((value, to_window(swing.at(value))?.distance(pointer))));
     let off = |value: f64| (value - swing.value).abs();
     shown.min_by(|a, b| a.1.total_cmp(&b.1).then(off(a.0).total_cmp(&off(b.0)))).map(|(value, _)| value)
 }

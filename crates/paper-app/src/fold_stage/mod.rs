@@ -429,7 +429,8 @@ impl Action {
     /// The action as it goes on in `view`: what belongs to the other step
     /// ends when the player leaves it.
     fn in_view(self, view: FoldView) -> Action {
-        let shaping = matches!(self, Action::Bending(_) | Action::Holding(_) | Action::Choosing(Menu::BendFlaps { .. }));
+        let shaping =
+            matches!(self, Action::Bending(_) | Action::Holding(_) | Action::Choosing(Menu::BendFlaps { .. }));
         if shaping == (view == FoldView::Shaped) { self } else { Action::default() }
     }
 }

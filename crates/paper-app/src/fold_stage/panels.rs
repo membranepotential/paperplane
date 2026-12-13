@@ -101,9 +101,7 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Walk) -> Optio
             {
                 command = Some(Command::Reopen(entry.steps.start));
             }
-            if widgets::tool_button(ui, TestId::new("step-delete-failed"), text::DELETE_FAILED, false, true)
-                    .clicked()
-            {
+            if widgets::tool_button(ui, TestId::new("step-delete-failed"), text::DELETE_FAILED, false, true).clicked() {
                 command = Some(Command::Delete(entry.steps.clone()));
             }
         }
