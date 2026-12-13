@@ -56,4 +56,4 @@ text "B" at 643.3 58.0 size 11 Proportional colour #1f2a2eff
 text "Bend a corner" at 572.8 84.0 size 11 Proportional colour #1f2a2eff
 text "Mirror" at 674.5 84.0 size 11 Proportional colour #edf1e7ff
 text "Point at a fold of the plane and drag the dot that shows, or a slider under Shape: the fold shows in yellow." at 640.0 109.0 size 13 Proportional colour #1f2a2eff
-text "60°" at 608.5 415.3 size 13 Proportional colour #1f2a2eff
+text "60°" at 608.3 415.7 size 13 Proportional colour #1f2a2eff
