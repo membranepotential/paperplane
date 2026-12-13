@@ -3,8 +3,9 @@
 //! (D12, D46). See `docs/flight/README.md`, sections "Equations of
 //! motion", "D12: Fixed-step integration", "Throw, wind and landing" and
 //! "D21: Folded up in the air", and for the flight of a plane that bends
-//! `docs/flight/flexible-plane.md`, D46 to D49.
+//! `docs/flight/model.md`, "The bending plane", D46 to D49.
 //!
+//! - [`throw`]: how the plane is thrown, and its state at release.
 //! - [`input`]: the limits of every number of a flight and their check.
 //! - [`hall`]: the sides of the hall, the landing, and the first contact
 //!   of a corner within a step.
@@ -24,6 +25,7 @@ mod input;
 mod integrator;
 mod paper;
 mod record;
+mod throw;
 
 use std::sync::Arc;
 
@@ -36,7 +38,7 @@ use crate::air::{
 use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};
 use crate::linalg::{Mat6, apply, inverse};
 use crate::structure::Member;
-use crate::{AeroParams, Environment, FlightModel, PHYSICS_DT, RigidState, ThrowParams};
+use crate::{AeroParams, Environment, FlightModel, PHYSICS_DT, RigidState};
 
 pub use checked::CheckedFlight;
 pub use fold_up::{FOLD_TIME, FoldUp, Strain};
@@ -44,6 +46,7 @@ pub use hall::{Landing, Obstacle};
 pub use input::{MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Quantity, SimulationError};
 pub use paper::{PaperFlight, PaperMode, Plane};
 pub use record::{Trajectory, simulate, simulate_paper, simulate_with_structure};
+pub use throw::ThrowParams;
 
 use fold_up::{FoldWatch, load_factor};
 use hall::{Contact, check_start, first_contact, near_hall};

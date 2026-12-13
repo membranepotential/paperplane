@@ -3,16 +3,15 @@
 mod added_mass;
 mod air;
 pub mod flex;
+mod flight;
 mod handling;
 mod linalg;
 mod mass;
 mod model;
 mod polar;
 mod report;
-mod sim;
 pub mod structure;
 mod surface;
-mod throw;
 
 #[cfg(feature = "lab")]
 pub mod lab;
@@ -20,16 +19,15 @@ pub mod lab;
 mod module_test;
 
 pub use air::SurfaceLoad;
+pub use flight::{
+    CheckedFlight, Ending, EnergyGuardActivity, FOLD_TIME, FoldUp, GuardActivity, Landing, MAX_FLIGHT_TIME,
+    MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle, PaperFlight, PaperMode, Plane, Quantity, Simulation, SimulationError,
+    Strain, ThrowParams, Trajectory, simulate, simulate_paper, simulate_with_structure,
+};
 pub use handling::{Balance, BalanceVerdict, BankAfterError, Glide, Handling, SpeedRange, Trim, YawStability};
 pub use model::{FlightModel, ModelError};
 pub use polar::{Causes, Polar, PolarPoint};
 pub use report::{FlightClass, FlightEvent, FlightNumbers, FlightReport, Moment, Sideways, Tip};
-pub use sim::{
-    CheckedFlight, Ending, EnergyGuardActivity, FOLD_TIME, FoldUp, GuardActivity, Landing, MAX_FLIGHT_TIME,
-    MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle, PaperFlight, PaperMode, Plane, Quantity, Simulation, SimulationError,
-    Strain, Trajectory, simulate, simulate_paper, simulate_with_structure,
-};
-pub use throw::ThrowParams;
 
 use paper_geom::{Angle, DQuat, DVec3, HALL, Hall};
 

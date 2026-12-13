@@ -2,7 +2,7 @@
 //! equations, the changes of the lattice loads by the bending (D48), and
 //! the shape at release (D61). The step itself, with the rigid body, and
 //! folding up
-//! (D49) are in `sim/mod.rs`.
+//! (D49) are in `flight/mod.rs`.
 
 use std::sync::Arc;
 
