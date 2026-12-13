@@ -3,9 +3,11 @@
 //! of the two by the local angle of attack, and skin friction. See
 //! `docs/flight/README.md`, decisions D10 and D11.
 //!
-//! This file blends the six lattices and sums the loads of their strips.
+//! This file names the terms of a strip's load ([`AirLoad`]), blends the
+//! six lattices and sums the loads of their strips.
 //!
-//! - [`strip`]: the load on one strip ([`strip_load`]).
+//! - [`strip`]: the terms of the load on one strip ([`strip_load`]) and
+//!   their two groups ([`AirLoad::groups`]).
 //! - [`guard`]: the guard that keeps the air from adding energy to the
 //!   motion ([`EnergyGuard`]).
 //! - `probe`, in tests only: experiment E4, the moment of Andersen and
@@ -92,23 +94,85 @@ pub(crate) fn lattice_weights(air: DVec3) -> [f64; 6] {
     raw.map(|w| w / sum)
 }
 
-/// The air load on one strip in two parts: what the lattice puts on it, and
-/// everything else (separated flow, turning, friction).
+/// A force, N, and its torque about the centre of mass, N·m, body frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ForceTorque {
+    pub force: DVec3,
+    pub torque: DVec3,
+}
+
+impl ForceTorque {
+    pub(crate) const ZERO: ForceTorque = ForceTorque { force: DVec3::ZERO, torque: DVec3::ZERO };
+}
+
+/// The air load on one strip, term by term, as [`strip_load`] computes it:
+/// before the weight of the strip's lattice and before the guard. The terms
+/// are those of the strip model (D10, D11; `docs/flight/model.md`, "The
+/// model at a glance"). [`AirLoad::groups`] sums them into the two groups
+/// that the guard judges, attached flow and the rest (D11, "The blend");
+/// the force of the turning air (D103) belongs to the whole plane, not to a
+/// strip.
+///
+/// Each term holds what gives its force and its torque. A term that acts
+/// at the middle of the strip, `centre`, holds its force alone: its torque
+/// is `centre × force`. The groups take that torque for friction and
+/// rotational lift together, as the flight always has.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AirLoad {
+    /// The aerodynamic surface the strip lies on.
+    pub surface: usize,
+    /// The normal of the strip as it lies, turned with the paper in a bent
+    /// plane (D48). Unit vector, body frame.
+    pub normal: DVec3,
+    /// The middle of the strip, body frame, metres.
+    pub centre: DVec3,
+    /// The share of attached flow, 0 to 1: the blend by the strip's angle
+    /// of attack (D11, D29). The attached terms below are before the blend;
+    /// the strip carries this share of them.
+    pub attached_fraction: f64,
+    /// Attached flow: the force of the lattice from the load table, times
+    /// the air density, and its torque, with the change by the bending
+    /// (D48). Before the blend and before the centre-of-pressure shift.
+    pub lattice: ForceTorque,
+    /// Attached flow: how far the lattice's force moves back as the stall
+    /// comes closer, later on a narrow surface (D11, D23), metres, body
+    /// frame. It adds the torque `−centre_shift × lattice.force`. Zero while
+    /// the strip has no attached flow.
+    pub centre_shift: DVec3,
+    /// Attached flow: the lift of the vortices along the side edges of a
+    /// narrow surface, `K_v sin² α` (D11, D29), before the blend. Zero while
+    /// the strip has no attached flow.
+    pub edge_vortices: ForceTorque,
+    /// Separated flow: the normal force of the plate model (D11), N, with
+    /// the share of separated flow in it. Its force is this times `normal`.
+    pub separated: f64,
+    /// The first moment of the separated normal force: position times
+    /// force, N·m. Its torque is `separated_lever × normal`.
+    pub separated_lever: DVec3,
+    /// Separated flow: the rotational lift of a plate that turns about its
+    /// span axis (D11), N, at the middle of the strip.
+    pub rotational_lift: DVec3,
+    /// Separated flow: the turning drag that brakes a spin (D11), a couple,
+    /// N·m.
+    pub turning_drag: DVec3,
+    /// Skin friction on both sides (D11), N, at the middle of the strip;
+    /// not blended.
+    pub friction: DVec3,
+}
+
+/// The air load on one strip of one lattice that takes part.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct StripParts {
     /// The strip: index of its lattice and index in the lattice.
     pub lattice: usize,
     pub strip: usize,
+    /// The weight of the lattice times the share of the strip in it.
+    pub weight: f64,
+    /// The terms of the load, before the `weight`.
+    pub terms: AirLoad,
+    /// The two groups of [`AirLoad::groups`], times the `weight`.
     pub attached: StripLoad,
     pub rest: StripLoad,
-    /// The part of the attached force that the vortices along the side edges
-    /// add. The other part comes from the lattice.
-    pub edge_vortices: DVec3,
-    /// The part of the other loads that is skin friction.
-    pub friction: DVec3,
-    /// The part of the other loads that comes from turning in separated
-    /// flow.
-    pub turning: DVec3,
 }
 
 /// How a strip of a bent plane lies and moves (D48). The strip keeps its
@@ -149,16 +213,16 @@ pub(crate) fn strip_parts<'a>(
     lattices.iter().zip(weights).enumerate().filter(|(_, (_, weight))| *weight > 0.0).flat_map(
         move |(index, (lattice, weight))| {
             lattice.strips.iter().enumerate().map(move |(number, strip)| {
-                let parts = strip_load(strip, pose(index, number).as_ref(), flow, &products);
+                let terms = strip_load(strip, pose(index, number).as_ref(), flow, &products);
                 let weight = weight * strip.share;
+                let [attached, rest] = terms.groups();
                 StripParts {
                     lattice: index,
                     strip: number,
-                    attached: parts.attached.scaled(weight),
-                    rest: parts.rest.scaled(weight),
-                    edge_vortices: parts.edge_vortices * weight,
-                    friction: parts.friction * weight,
-                    turning: parts.turning * weight,
+                    weight,
+                    terms,
+                    attached: attached.scaled(weight),
+                    rest: rest.scaled(weight),
                 }
             })
         },
@@ -213,8 +277,9 @@ pub(crate) fn lattice_changes(
     }
 }
 
-/// The air force on a group of strips, by what causes it. Body frame,
-/// newtons. The five parts add up to the force on the group.
+/// The air force on a group of strips, by what causes it, as the guard left
+/// it. Body frame, newtons. The five parts add up to the force on the
+/// group. The turning drag is a couple and has no force.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct ForceParts {
     /// Attached flow: the vortices of the lattice.
@@ -225,30 +290,31 @@ pub(crate) struct ForceParts {
     pub separated: DVec3,
     /// Skin friction.
     pub friction: DVec3,
-    /// The force from turning in separated flow.
-    pub turning: DVec3,
+    /// The rotational lift of separated flow.
+    pub rotational_lift: DVec3,
 }
 
-/// The air force on the strips whose normal `chosen` accepts, in parts.
-/// Summed over all strips the parts add up to the force of [`air_load`].
+/// The air force on the strips of the stiff plane whose normal `chosen`
+/// accepts, in parts. Summed over all strips the parts add up to the force
+/// of [`air_load`].
+///
+/// The lattice's part is the attached group less the edge vortices, and
+/// the separated part is the other group less friction and rotational
+/// lift: the sums the polar has always made, kept to the last bit.
 pub(crate) fn force_parts(lattices: &[Lattice; 6], flow: &Flow, chosen: impl Fn(DVec3) -> bool) -> ForceParts {
     let guard = energy_guard(group_sums(lattices, flow), flow);
-    let products = products(&motion(flow.air, flow.omega));
-    let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
-    let mut sum = ForceParts::default();
-    for (lattice, weight) in lattices.iter().zip(weights).filter(|(_, weight)| *weight > 0.0) {
-        for strip in lattice.strips.iter().filter(|strip| chosen(strip.normal)) {
-            let parts = strip_load(strip, None, flow, &products);
-            let weight = weight * strip.share;
-            let (attached, rest) = (weight * guard.attached, weight * guard.rest);
-            sum.lattice += (parts.attached.force - parts.edge_vortices) * attached;
-            sum.edge_vortices += parts.edge_vortices * attached;
-            sum.separated += (parts.rest.force - parts.friction - parts.turning) * rest;
-            sum.friction += parts.friction * rest;
-            sum.turning += parts.turning * rest;
-        }
-    }
-    sum
+    let chosen = strip_parts(lattices, flow, stiff).filter(|parts| chosen(parts.terms.normal));
+    chosen.fold(ForceParts::default(), |mut sum, StripParts { weight, terms, .. }| {
+        let [attached_group, rest_group] = terms.groups();
+        let (attached, rest) = (weight * guard.attached, weight * guard.rest);
+        let edge_vortices = terms.edge_vortices.force * terms.attached_fraction;
+        sum.lattice += (attached_group.force - edge_vortices) * attached;
+        sum.edge_vortices += edge_vortices * attached;
+        sum.separated += (rest_group.force - terms.friction - terms.rotational_lift) * rest;
+        sum.friction += terms.friction * rest;
+        sum.rotational_lift += terms.rotational_lift * rest;
+        sum
+    })
 }
 
 /// The air load on the plane: force and torque about the centre of mass, in

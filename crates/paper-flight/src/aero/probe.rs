@@ -1,7 +1,7 @@
 //! Experiment E4 (`docs/flight/next-model.md`): the moment of the air on the
 //! plane as Andersen, Pesavento and Wang (2005) write it, in place of the
 //! model's own. Test code only: the program is built without this file, and
-//! the three places that ask it (`strip_load`, `Simulation::motion_rate`,
+//! the three places that ask it (`AirLoad::groups`, `Simulation::motion_rate`,
 //! `Steady::load_turning`) do so under `#[cfg(test)]`.
 //!
 //! The model's own moment comes from where each strip's force acts: the
@@ -45,7 +45,6 @@ use paper_geom::DVec3;
 
 use super::{Flow, StripLoad, lattice_weights};
 use crate::FlightModel;
-use crate::lattice::Strip;
 use crate::linalg::apply;
 
 /// The two constants of the paper's braking torque (their `μ1`, `μ2`, set
@@ -94,13 +93,14 @@ impl Moment {
         named.join(", ")
     }
 
-    /// The loads of a strip with every force at the middle of its chord, if
-    /// this moment asks for that: the attached load, the first moment of
-    /// the other normal force, and the turning drag, as `strip_load` holds
-    /// them before it sums them. The forces stay as they are.
+    /// The loads of a strip whose middle is at `centre` with every force at
+    /// the middle of its chord, if this moment asks for that: the attached
+    /// load, the first moment of the other normal force, and the turning
+    /// drag, as `AirLoad::groups` holds them before it sums them. The
+    /// forces stay as they are.
     pub(super) fn at_mid_chord(
         self,
-        strip: &Strip,
+        centre: DVec3,
         attached: StripLoad,
         normal_force: f64,
         lever: DVec3,
@@ -110,12 +110,9 @@ impl Moment {
         if !self.centred {
             return (attached, lever, turning_drag);
         }
-        let attached = StripLoad {
-            torque: strip.centre.cross(attached.force),
-            lever: strip.centre * attached.normal_force,
-            ..attached
-        };
-        (attached, strip.centre * normal_force, turning_drag)
+        let attached =
+            StripLoad { torque: centre.cross(attached.force), lever: centre * attached.normal_force, ..attached };
+        (attached, centre * normal_force, turning_drag)
     }
 
     /// The torque on the whole plane that this moment adds, about the centre

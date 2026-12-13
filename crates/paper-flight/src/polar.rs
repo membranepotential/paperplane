@@ -43,12 +43,13 @@ impl Causes {
     /// The parts of `level` and the whole of `upright` along `direction`.
     fn along(direction: DVec3, level: &ForceParts, upright: &ForceParts) -> Causes {
         let whole = |parts: &ForceParts| {
-            (parts.lattice + parts.edge_vortices + parts.separated + parts.friction + parts.turning).dot(direction)
+            (parts.lattice + parts.edge_vortices + parts.separated + parts.friction + parts.rotational_lift)
+                .dot(direction)
         };
         Causes {
             lattice: level.lattice.dot(direction),
             edge_vortices: level.edge_vortices.dot(direction),
-            separated: (level.separated + level.turning).dot(direction),
+            separated: (level.separated + level.rotational_lift).dot(direction),
             friction: level.friction.dot(direction),
             upright: whole(upright),
         }

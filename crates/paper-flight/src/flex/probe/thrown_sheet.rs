@@ -294,8 +294,8 @@ fn sums(model: &FlightModel, flow: &Flow) -> Sums {
             attached: (sum.attached.0 + parts.attached.force, sum.attached.1 + parts.attached.torque),
             rest: (sum.rest.0 + parts.rest.force, sum.rest.1 + parts.rest.torque),
             separated: sum.separated + parts.rest.lever.cross(strip.normal),
-            rotational_lift: sum.rotational_lift + strip.centre.cross(parts.turning),
-            friction: sum.friction + strip.centre.cross(parts.friction),
+            rotational_lift: sum.rotational_lift + strip.centre.cross(parts.terms.rotational_lift * parts.weight),
+            friction: sum.friction + strip.centre.cross(parts.terms.friction * parts.weight),
         }
     })
 }
