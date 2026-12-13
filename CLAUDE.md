@@ -48,6 +48,9 @@ Several builds at the same time share the machine through three small tools:
 | `. tools/agent-env <1 to 8 \| main>` | Sets a checkout's build folder (`target/slot-N`), its ports for the browser tests, the pool, sccache, and private folders for saved planes and session logs. Source it at the start of every shell command that builds, or run the command through `tools/in-slot <slot> COMMAND` |
 | `tools/check` | The checks above |
 | `tools/link-ids` | Links every reference to a decision (`D23`), a request (`request 173`), a weakness or a step of the order under `docs/` to its row, and gives new rows their anchors. Run it after a change to `docs/`; `--check` changes nothing |
+| `tools/code-map <folder>` | Prints each Rust file of a folder with its items and line numbers: one call in place of many searches |
+| `tools/contact-sheet <out.png> <pictures>` | Puts several pictures into one, to look at them in one go |
+| `tools/token-report` | Says where a Claude Code session and its agents spent their tokens (turns, re-read tokens, tool results by kind) |
 | `mise.toml` | The tools beside the compiler (trunk, cargo-deny, node, pnpm, wgsl-analyzer), each at one version. `mise install` gets them; `tools/agent-env` puts them on the `PATH` |
 
 ## Architecture (enforced boundaries)

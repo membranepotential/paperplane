@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Prints a map of Rust code: each file with its first doc line and its items with line numbers.
+
+    tools/code-map crates/paper-flight/src/sim            a folder
+    tools/code-map --pub crates/paper-fold/src            only what is public
+    tools/code-map --tests crates/paper-app/src/fold_stage   test modules too
+
+One call of this replaces many single searches: read the map, then read the files you need.
+"""
+import os
+import re
+import sys
+
+ITEM = re.compile(
+    r"^(\s{0,4})((?:pub(?:\([a-z: ]+\))? )?(?:async |const |unsafe )*(?:fn|struct|enum|trait|impl|mod|const|static|type|macro_rules!)\b.*)"
+)
+
+
+def is_test(path):
+    parts = path.split(os.sep)
+    return "tests" in parts or os.path.basename(path) in ("tests.rs", "test.rs")
+
+
+def files(paths):
+    for path in paths:
+        if os.path.isfile(path):
+            yield path
+        for folder, dirs, names in os.walk(path):
+            dirs.sort()
+            for name in sorted(names):
+                if name.endswith(".rs"):
+                    yield os.path.join(folder, name)
+
+
+def main():
+    args = sys.argv[1:]
+    only_pub, tests = "--pub" in args, "--tests" in args
+    paths = [a for a in args if not a.startswith("--")]
+    if not paths:
+        print(__doc__)
+        return 2
+    for path in files(paths):
+        if not tests and is_test(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().split("\n")
+        doc = next((l[3:].strip() for l in lines[:5] if l.startswith("//!") and l[3:].strip()), "")
+        print(f"{path} ({len(lines)} lines){': ' + doc if doc else ''}")
+        in_tests = False
+        for number, line in enumerate(lines, 1):
+            if not tests and re.match(r"^(#\[cfg\(test\)\]|mod tests\b)", line):
+                in_tests = True
+            if in_tests and line.startswith("}"):
+                in_tests = False
+                continue
+            m = ITEM.match(line)
+            if not m or in_tests:
+                continue
+            item = m.group(2).rstrip(" {")
+            if only_pub and not item.startswith("pub"):
+                continue
+            print(f"  {number:>5}  {m.group(1)}{item[:118]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

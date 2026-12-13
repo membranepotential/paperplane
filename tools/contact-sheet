@@ -1,0 +1,7 @@
+#!/bin/sh
+# Puts several pictures into one, each with its file name under it, so that a reviewer looks at
+# one picture instead of many:  tools/contact-sheet target/sheet.png a.png b.png c.png
+# Needs ImageMagick (montage). Three pictures a row, each at most 640 points wide.
+set -eu
+out=$1; shift
+exec montage -label '%f' -pointsize 14 -tile 3x -geometry '640x480>+6+6' -background '#202020' -fill white "$@" "$out"

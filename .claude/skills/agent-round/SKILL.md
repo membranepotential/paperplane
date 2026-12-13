@@ -62,6 +62,20 @@ The brief is the agent's only context. It contains:
 
 Reviews work best when the reviewer plays a role: a tester who plays the program and looks at pictures, the owner who writes a comment, the developer who must find that moment. A reviewer changes nothing in the repository.
 
+## Economy: turns times context is the cost
+
+Measured on the night of 2026-12-12 with `tools/token-report` (owner, 2026-12-13, request 201): 22 agents made 2,987 turns and re-read 613 M tokens from cache against 1.8 M tokens of output. Every tool call is a turn, and a turn re-reads the whole context (205 k tokens on average). Two thirds of the agents' calls were single searches and file reads. So the cost of a round is the number of turns times the size of the context, and these rules follow:
+
+- **A brief is a file** under `.claude/reports/<session>/briefs/`, and the agent's prompt names it. The main session does not send the text twice, and a restart costs nothing.
+- **The brief gives the map.** It names the files and the functions the task touches. For a larger area it tells the agent to run `tools/code-map <folder>` once (each file with its items and line numbers) instead of searching.
+- **The brief carries the calling rules:** several commands in one Bash call; a file is read once, whole if it is under 600 lines; no narration between calls; a test run with a filter while working and `tools/check --changed` once at the end.
+- **Small agents with a fresh context.** One agent, one part that fits in about 150 turns. A larger task is cut into parts that hand over by a commit and a short report. Do not resume an agent with a long history for a small rest: a fresh agent with the report costs a fraction (the throw arrow's builder had 728 turns at 224 k tokens each).
+- **The model follows the work.** Sonnet for a tail that is mechanical: rerun tests, regenerate pictures, format, run the check, write the report from a draft. Opus builds. Fable designs.
+- **Proof of a failing test for the main claims only:** about three tests a round are seen failing on the old behaviour, named in the report.
+- **Pictures are looked at as one sheet:** `tools/contact-sheet target/<round>/sheet.png <pictures>` makes one picture of many.
+- **The main session counts its own turns too** (227 k tokens a turn on 2026-12-13): one call for several commands, one dashboard commit per event, no reading of what a script can check.
+- After a wave, run `tools/token-report` and compare turns and re-read tokens per agent with the wave before.
+
 ## When a report arrives
 
 1. Save it to `.claude/reports/<round>-<topic>.md` (the folder is not in git).
