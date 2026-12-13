@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560" role="img">
+  <title>Dart, move 5: the slanted edge was laid on the centre fold; both wings fold with one press</title>
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9.5,5 L0,9.2 z" fill="#1F2A2E"/></marker></defs>
+  <rect x="0" y="0" width="900" height="560" fill="#FFFFFF"/>
+  <rect x="0.5" y="0.5" width="899.0" height="559.0" rx="3" fill="#D5E0D3" stroke="#1F2A2E" stroke-width="1" />
+  <rect x="0.5" y="0.5" width="899.0" height="34.0" rx="3" fill="#EDF1E7" stroke="#1F2A2E" stroke-width="1" />
+  <text x="12.0" y="23.0" font-size="14" fill="#1F2A2E" text-anchor="start" font-weight="bold" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Paperplane</text>
+  <rect x="372.0" y="6.0" width="74.0" height="23.0" rx="2" fill="#1F2A2E" stroke="#1F2A2E" stroke-width="1" />
+  <text x="409.0" y="22.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">1  Fold</text>
+  <rect x="446.0" y="6.0" width="74.0" height="23.0" rx="2" fill="#FFFFFF" stroke="#1F2A2E" stroke-width="1" />
+  <text x="483.0" y="22.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">2  Shape</text>
+  <rect x="520.0" y="6.0" width="74.0" height="23.0" rx="2" fill="#FFFFFF" stroke="#1F2A2E" stroke-width="1" />
+  <text x="557.0" y="22.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">3  Throw</text>
+  <rect x="0.5" y="34.5" width="236.0" height="525.0" rx="0" fill="#EDF1E7" stroke="#1F2A2E" stroke-width="1" />
+  <text x="12.0" y="60.0" font-size="16" fill="#1F2A2E" text-anchor="start" font-weight="bold" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Steps</text>
+  <text x="14.0" y="88.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">0  Unfolded sheet</text>
+  <text x="14.0" y="112.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">1  Crease</text>
+  <text x="14.0" y="136.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">2  Valley folds, both sides</text>
+  <text x="14.0" y="160.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">3  Valley folds, both sides</text>
+  <text x="14.0" y="184.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">4  Valley fold</text>
+  <rect x="8.0" y="192.0" width="220.0" height="22.0" rx="2" fill="#F2D64B" stroke="none" stroke-width="1" />
+  <text x="14.0" y="208.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">5  Valley folds, both sides</text>
+  <line x1="8.0" y1="226.0" x2="228.0" y2="226.0" stroke="#C9D6C2" stroke-width="1.2" stroke-linecap="butt" opacity="1"/>
+  <text x="12.0" y="252.0" font-size="16" fill="#1F2A2E" text-anchor="start" font-weight="bold" font-family="B612, 'DejaVu Sans', Arial, sans-serif">This fold</text>
+  <text x="14.0" y="278.0" font-size="13" fill="#5E6A6B" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Takes</text>
+  <rect x="88.0" y="262.0" width="136.0" height="22.0" rx="2" fill="#FFFFFF" stroke="#C9D6C2" stroke-width="1" />
+  <text x="94.0" y="278.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">the slanted edge</text>
+  <text x="14.0" y="304.0" font-size="13" fill="#5E6A6B" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Lays it on</text>
+  <rect x="88.0" y="288.0" width="136.0" height="22.0" rx="2" fill="#FFFFFF" stroke="#C9D6C2" stroke-width="1" />
+  <text x="94.0" y="304.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">the centre fold</text>
+  <text x="14.0" y="330.0" font-size="13" fill="#5E6A6B" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Kind</text>
+  <rect x="88.0" y="314.0" width="136.0" height="22.0" rx="2" fill="#FFFFFF" stroke="#C9D6C2" stroke-width="1" />
+  <text x="94.0" y="330.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Valley</text>
+  <text x="14.0" y="356.0" font-size="13" fill="#5E6A6B" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Does</text>
+  <rect x="88.0" y="340.0" width="136.0" height="22.0" rx="2" fill="#FFFFFF" stroke="#C9D6C2" stroke-width="1" />
+  <text x="94.0" y="356.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Plain fold</text>
+  <text x="14.0" y="382.0" font-size="13" fill="#5E6A6B" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Flaps</text>
+  <rect x="88.0" y="366.0" width="136.0" height="22.0" rx="2" fill="#FFFFFF" stroke="#C9D6C2" stroke-width="1" />
+  <text x="94.0" y="382.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Top 2 of 4</text>
+  <text x="14.0" y="408.0" font-size="13" fill="#5E6A6B" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Sides</text>
+  <rect x="88.0" y="392.0" width="136.0" height="22.0" rx="2" fill="#FFFFFF" stroke="#C9D6C2" stroke-width="1" />
+  <text x="94.0" y="408.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Both sides</text>
+  <text x="14.0" y="434.0" font-size="13" fill="#5E6A6B" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Moves</text>
+  <rect x="88.0" y="418.0" width="136.0" height="22.0" rx="2" fill="#FFFFFF" stroke="#C9D6C2" stroke-width="1" />
+  <text x="94.0" y="434.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">the taken part</text>
+  <rect x="364.0" y="44.0" width="62.0" height="30.0" rx="3" fill="#1F2A2E" stroke="#1F2A2E" stroke-width="1.2" />
+  <text x="395.0" y="63.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Valley</text>
+  <rect x="432.0" y="44.0" width="80.0" height="30.0" rx="3" fill="#FFFFFF" stroke="#1F2A2E" stroke-width="1.2" />
+  <text x="472.0" y="63.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Mountain</text>
+  <rect x="518.0" y="44.0" width="62.0" height="30.0" rx="3" fill="#FFFFFF" stroke="#1F2A2E" stroke-width="1.2" />
+  <text x="549.0" y="63.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Crease</text>
+  <rect x="596.0" y="44.0" width="98.0" height="30.0" rx="3" fill="#FFFFFF" stroke="#1F2A2E" stroke-width="1.2" />
+  <text x="645.0" y="63.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Other folds</text>
+  <rect x="710.0" y="44.0" width="62.0" height="30.0" rx="3" fill="#1F2A2E" stroke="#1F2A2E" stroke-width="1.2" />
+  <text x="741.0" y="63.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Mirror</text>
+  <rect x="268.0" y="82.0" width="600.0" height="44.0" rx="3" fill="#FFFFFF" stroke="#C9D6C2" stroke-width="1" />
+  <text x="568.0" y="100.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">The edge lies along the centre fold. A valley fold on both sides: the wing</text>
+  <text x="568.0" y="117.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">underneath folds the other way, behind. Not folded yet.</text>
+  <rect x="388.2" y="134.0" width="131.5" height="30.0" rx="3" fill="#1F2A2E" stroke="#1F2A2E" stroke-width="1.2" />
+  <text x="454.0" y="153.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Fold both sides</text>
+  <rect x="525.8" y="134.0" width="64.0" height="30.0" rx="3" fill="#FFFFFF" stroke="#1F2A2E" stroke-width="1.2" />
+  <text x="557.8" y="153.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Cancel</text>
+  <rect x="595.8" y="134.0" width="88.0" height="30.0" rx="3" fill="#FFFFFF" stroke="#1F2A2E" stroke-width="1.2" />
+  <text x="639.8" y="153.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Other side</text>
+  <rect x="689.8" y="134.0" width="58.0" height="30.0" rx="3" fill="#FFFFFF" stroke="#1F2A2E" stroke-width="1.2" />
+  <text x="718.8" y="153.5" font-size="13" fill="#1F2A2E" text-anchor="middle" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">Flaps</text>
+  <polygon points="568.0,536.0 689.8,536.0 689.8,485.5 568.0,191.5" fill="#FBF4E6" fill-opacity="1" stroke="#1F2A2E" stroke-width="1.2" stroke-linejoin="round"/>
+  <polygon points="636.5,536.0 587.3,556.4 568.0,509.8 568.0,191.5" fill="#6F7B86" fill-opacity="0.38" stroke="#5E6A6B" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="568.0" y1="191.5" x2="689.8" y2="485.5" stroke="#F2D64B" stroke-width="7" stroke-linecap="round" opacity="1"/>
+  <line x1="568.0" y1="191.5" x2="689.8" y2="485.5" stroke="#1F2A2E" stroke-width="1.2" stroke-linecap="butt" opacity="1"/>
+  <line x1="568.0" y1="191.5" x2="568.0" y2="536.0" stroke="#F2D64B" stroke-width="7" stroke-linecap="round" opacity="1"/>
+  <line x1="568.0" y1="191.5" x2="568.0" y2="536.0" stroke="#1F2A2E" stroke-width="1.2" stroke-linecap="butt" opacity="1"/>
+  <line x1="568.0" y1="191.5" x2="636.5" y2="536.0" stroke="#2B6CB0" stroke-width="2.4" stroke-linecap="butt" opacity="1" stroke-dasharray="9 5"/>
+  <circle cx="568.0" cy="536.0" r="3.2" fill="#FFFFFF" fill-opacity="1" stroke="#1F2A2E" stroke-width="1.1"/>
+  <circle cx="689.8" cy="536.0" r="3.2" fill="#FFFFFF" fill-opacity="1" stroke="#1F2A2E" stroke-width="1.1"/>
+  <circle cx="689.8" cy="485.5" r="3.2" fill="#FFFFFF" fill-opacity="1" stroke="#1F2A2E" stroke-width="1.1"/>
+  <circle cx="568.0" cy="191.5" r="3.2" fill="#FFFFFF" fill-opacity="1" stroke="#1F2A2E" stroke-width="1.1"/>
+  <path d="M655.0,401.4 Q614.1,373.7 570.3,396.8" fill="none" stroke="#1F2A2E" stroke-width="1.5" marker-end="url(#ah)"/>
+  <rect x="722.0" y="196.0" width="150.8" height="44.0" rx="4" fill="#FFFFFF" stroke="#B23A27" stroke-width="1.2" />
+  <circle cx="737.0" cy="211.0" r="9.5" fill="#B23A27" fill-opacity="1" stroke="#B23A27" stroke-width="1"/>
+  <text x="737.0" y="215.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold" font-family="B612, 'DejaVu Sans', Arial, sans-serif">1</text>
+  <text x="752.0" y="215.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">the slanted edge</text>
+  <text x="752.0" y="232.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">was taken ...</text>
+  <rect x="252.0" y="250.0" width="143.5" height="44.0" rx="4" fill="#FFFFFF" stroke="#B23A27" stroke-width="1.2" />
+  <circle cx="267.0" cy="265.0" r="9.5" fill="#B23A27" fill-opacity="1" stroke="#B23A27" stroke-width="1"/>
+  <text x="267.0" y="269.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold" font-family="B612, 'DejaVu Sans', Arial, sans-serif">2</text>
+  <text x="282.0" y="269.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">... and laid on</text>
+  <text x="282.0" y="286.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">the centre fold</text>
+  <rect x="722.0" y="300.0" width="172.7" height="61.0" rx="4" fill="#FFFFFF" stroke="#B23A27" stroke-width="1.2" />
+  <circle cx="737.0" cy="315.0" r="9.5" fill="#B23A27" fill-opacity="1" stroke="#B23A27" stroke-width="1"/>
+  <text x="737.0" y="319.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold" font-family="B612, 'DejaVu Sans', Arial, sans-serif">3</text>
+  <text x="752.0" y="319.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">the wing would lie</text>
+  <text x="752.0" y="336.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">here; the other one</text>
+  <text x="752.0" y="353.0" font-size="13" fill="#1F2A2E" text-anchor="start" font-weight="normal" font-family="B612, 'DejaVu Sans', Arial, sans-serif">under the packet</text>
+</svg>
