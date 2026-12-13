@@ -25,16 +25,18 @@ control record-event-1 at 1055.1 163.5 14.0x14.0
 control record-event-2 at 1073.0 168.9 14.0x14.0
 control flight-event-1 at 1012.0 502.0 248.0x40.0
 control flight-event-2 at 1012.0 550.0 248.0x40.0
-control throw-timeline at 308.0 744.0 664.0x32.0
-control replay-time-play at 308.0 744.0 32.0x32.0
-control replay-time at 348.0 744.0 504.0x32.0
-control replay-event-1 at 680.0 750.0 1.0x7.0
-control replay-event-2 at 842.0 750.0 1.0x7.0
-control throw-again at 652.0 636.0 320.0x32.0
-control replay at 652.0 676.0 145.9x32.0
-control change-plane at 805.9 676.0 131.9x32.0
-control throw-result at 640.0 433.0 344.0x287.0
+control throw-timeline at 308.0 730.6 664.0x45.4
+control throw-scrub-hint at 308.0 762.6 664.0x13.4
+control replay-time-play at 308.0 730.6 32.0x32.0
+control replay-time at 348.0 730.6 504.0x32.0
+control replay-event-1 at 680.0 736.6 1.0x7.0
+control replay-event-2 at 842.0 736.6 1.0x7.0
+control throw-again at 652.0 623.0 320.0x32.0
+control replay at 652.0 663.0 145.9x32.0
+control change-plane at 805.9 663.0 131.9x32.0
+control throw-result at 640.0 420.0 344.0x287.0
 control throw-hint at 288.0 56.0 704.0x23.8
+control throw-plane at 415.3 379.3 89.4x89.4
 text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
 text "1  Fold" at 521.9 16.0 size 13 Proportional colour #1f2a2eff
 text "2  Shape" at 612.9 16.0 size 13 Proportional colour #1f2a2eff
@@ -85,16 +87,17 @@ text "1" at 1016.0 506.0 size 13 Proportional colour #5e6a6bff
 text "0.1 s: Strained by 24 times its weight" at 1036.0 506.0 size 13 Proportional colour #1f2a2eff
 text "2" at 1016.0 554.0 size 13 Proportional colour #5e6a6bff
 text "0.1 s: Folded up under 25 times its weight" at 1036.0 554.0 size 13 Proportional colour #1f2a2eff
-text "0.1 s of 0.1 s" at 853.7 752.0 size 13 Monospace colour #1f2a2eff
-text "Throw again, or a click on the hall, puts the plane back in the hand. Drag to turn the view, scroll to zoom." at 640.0 60.0 size 13 Proportional colour #1f2a2eff
-text "2.6 m" at 652.0 445.0 size 28 B612 Bold colour #1f2a2eff
-text "Distance" at 652.0 479.0 size 11 Proportional colour #5e6a6bff
-text "0.1 s" at 755.8 445.0 size 28 B612 Bold colour #1f2a2eff
-text "Time" at 755.8 479.0 size 11 Proportional colour #5e6a6bff
-text "Folded up in the air 0.1 s after the release, at 19.1 m/s." at 652.0 500.0 size 13 Proportional colour #1f2a2eff
-text "It can fold up from 9.5 m/s on. Every slower test throw held." at 652.0 540.0 size 13 Proportional colour #5e6a6bff
-text "Thrown at 25.0 m/s, 10° up, nose 5° up." at 652.0 580.0 size 13 Proportional colour #5e6a6bff
-text "Stiff paper." at 652.0 604.0 size 13 Proportional colour #5e6a6bff
-text "Throw again" at 774.0 644.0 size 13 Proportional colour #edf1e7ff
-text "Slow-motion replay" at 664.0 684.0 size 13 Proportional colour #1f2a2eff
-text "Change the plane" at 817.9 684.0 size 13 Proportional colour #1f2a2eff
+text "Shift and drag in the view to scrub." at 308.0 762.8 size 11 Proportional colour #5e6a6bff
+text "0.1 s of 0.1 s" at 853.7 738.6 size 13 Monospace colour #1f2a2eff
+text "Throw again, or a click on the plane, puts it back in the hand. Drag to turn the view, scroll to zoom." at 640.0 60.0 size 13 Proportional colour #1f2a2eff
+text "2.6 m" at 652.0 432.0 size 28 B612 Bold colour #1f2a2eff
+text "Distance" at 652.0 466.0 size 11 Proportional colour #5e6a6bff
+text "0.1 s" at 755.8 432.0 size 28 B612 Bold colour #1f2a2eff
+text "Time" at 755.8 466.0 size 11 Proportional colour #5e6a6bff
+text "Folded up in the air 0.1 s after the release, at 19.1 m/s." at 652.0 487.0 size 13 Proportional colour #1f2a2eff
+text "It can fold up from 9.5 m/s on. Every slower test throw held." at 652.0 527.0 size 13 Proportional colour #5e6a6bff
+text "Thrown at 25.0 m/s, 10° up, nose 5° up." at 652.0 567.0 size 13 Proportional colour #5e6a6bff
+text "Stiff paper." at 652.0 591.0 size 13 Proportional colour #5e6a6bff
+text "Throw again" at 774.0 631.0 size 13 Proportional colour #edf1e7ff
+text "Slow-motion replay" at 664.0 671.0 size 13 Proportional colour #1f2a2eff
+text "Change the plane" at 817.9 671.0 size 13 Proportional colour #1f2a2eff
