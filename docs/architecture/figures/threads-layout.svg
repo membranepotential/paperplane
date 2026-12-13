@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="560" viewBox="0 0 980 560" font-family="DejaVu Sans, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#333"/>
+    </marker>
+  </defs>
+  <rect width="980" height="560" fill="#ffffff"/>
+
+  <!-- Native -->
+  <text x="20" y="30" font-size="18" font-weight="bold">Native program</text>
+  <rect x="20" y="50" width="250" height="300" rx="8" fill="#e8f0fb" stroke="#4a78b5"/>
+  <text x="35" y="75" font-weight="bold">Main thread</text>
+  <text x="35" y="100">window, input, egui, renderer</text>
+  <text x="35" y="120">journal (records arrivals)</text>
+  <text x="35" y="140">all state the screens show</text>
+  <text x="35" y="160">shaping while a slider moves</text>
+  <text x="35" y="180">flight model and handling</text>
+  <rect x="35" y="200" width="220" height="130" rx="6" fill="#ffffff" stroke="#4a78b5"/>
+  <text x="48" y="222" font-weight="bold">Beside (handle)</text>
+  <text x="48" y="244">sends jobs with tickets</text>
+  <text x="48" y="264">takes arrivals before</text>
+  <text x="48" y="282">each frame</text>
+  <text x="48" y="304">drops stale tickets</text>
+
+  <rect x="360" y="50" width="250" height="170" rx="8" fill="#fbefe0" stroke="#c07a2c"/>
+  <text x="375" y="75" font-weight="bold">Flight thread</text>
+  <text x="375" y="100">the flight in view, run ahead</text>
+  <text x="375" y="120">stiffness, bending model</text>
+  <text x="375" y="140">cache of derived plane values</text>
+  <text x="375" y="160">hands batches to the pool</text>
+  <text x="375" y="185" font-style="italic">owns no state the screen shows</text>
+
+  <rect x="360" y="250" width="250" height="100" rx="8" fill="#f3e6f7" stroke="#8a4ca3"/>
+  <text x="375" y="275" font-weight="bold">rayon pool (cores minus 2)</text>
+  <text x="375" y="300">test throws of the scan</text>
+  <text x="375" y="320">the 20 throws of a series</text>
+
+  <line x1="272" y1="100" x2="358" y2="100" stroke="#333" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="276" y="80" font-size="11">Open, Fly, Scan,</text>
+  <text x="276" y="93" font-size="11">Series, Cancel</text>
+  <line x1="358" y1="150" x2="272" y2="150" stroke="#333" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="276" y="166" font-size="11">Prepared, Flying,</text>
+  <text x="276" y="179" font-size="11">Landed, Marked</text>
+  <line x1="480" y1="222" x2="480" y2="248" stroke="#333" stroke-width="1.6" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text x="20" y="380" font-size="12">Channels move Rust values; the bending model is shared by Arc. Nothing is serialized.</text>
+
+  <!-- Browser -->
+  <text x="640" y="30" font-size="18" font-weight="bold">Browser</text>
+  <rect x="640" y="50" width="320" height="140" rx="8" fill="#e8f0fb" stroke="#4a78b5"/>
+  <text x="655" y="75" font-weight="bold">Page (main thread, wasm instance 1)</text>
+  <text x="655" y="100">the same as natively: window, egui,</text>
+  <text x="655" y="120">renderer, journal, screens, Beside</text>
+  <text x="655" y="145">may never block on a wait</text>
+  <text x="655" y="170" font-style="italic">fallback: runs the jobs inline</text>
+
+  <rect x="640" y="250" width="320" height="100" rx="8" fill="#fbefe0" stroke="#c07a2c"/>
+  <text x="655" y="275" font-weight="bold">Web worker (wasm instance 2)</text>
+  <text x="655" y="300">the same job code, one job after</text>
+  <text x="655" y="320">another, in slices of a few ms</text>
+
+  <line x1="760" y1="192" x2="760" y2="248" stroke="#333" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="840" y1="248" x2="840" y2="192" stroke="#333" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="660" y="225" font-size="12">postMessage</text>
+  <text x="850" y="225" font-size="12">postMessage</text>
+  <text x="640" y="380" font-size="12">Messages are serialized;</text>
+  <text x="640" y="396" font-size="12">the two instances share no memory.</text>
+
+  <!-- timeline -->
+  <text x="20" y="425" font-size="16" font-weight="bold">One frame of a flight, natively</text>
+  <line x1="20" y1="445" x2="960" y2="445" stroke="#999"/>
+  <text x="20" y="470">main</text>
+  <rect x="80" y="455" width="40" height="22" fill="#c7d8ef"/>
+  <text x="82" y="471" font-size="11">take</text>
+  <rect x="120" y="455" width="330" height="22" fill="#9dbbe3"/>
+  <text x="130" y="471" font-size="11">input, egui, scene, draw (states up to the shown step)</text>
+  <rect x="470" y="455" width="40" height="22" fill="#c7d8ef"/>
+  <text x="472" y="471" font-size="11">take</text>
+  <rect x="510" y="455" width="330" height="22" fill="#9dbbe3"/>
+  <text x="520" y="471" font-size="11">next frame</text>
+  <text x="20" y="515">flight</text>
+  <rect x="80" y="500" width="760" height="22" fill="#f2cf9e"/>
+  <text x="90" y="516" font-size="11">steps of the flight, far ahead of what is shown; a chunk of kept states sent every few ms</text>
+  <text x="20" y="548" font-size="12">The frame never waits: it shows min(wanted, arrived) steps and records a shortfall. One flight is one chain of steps: no thread makes it faster.</text>
+</svg>
