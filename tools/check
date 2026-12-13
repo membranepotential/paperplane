@@ -236,6 +236,15 @@ opengl_tests() {
   run_tests tests-opengl -p paper-app -p paper-render
 }
 
+# The docs lint and the check that every reference under docs/ is a link
+# (tools/link-ids). Both run, so that the log shows both problems.
+docs_check() {
+  local status=0
+  jumanji check docs README.md crates/*/README.md STATUS.md || status=1
+  tools/link-ids --check || status=1
+  return $status
+}
+
 # Prints the command of a check, one word per line, or nothing if the check is
 # unknown. A check whose tool is missing prints "skip" and the reason.
 command_of() {
@@ -247,7 +256,7 @@ command_of() {
     tests-opengl) printf '%s\n' opengl_tests ;;
     docs)
       if command -v jumanji >/dev/null; then
-        printf '%s\n' jumanji check docs README.md crates/*/README.md STATUS.md
+        printf '%s\n' docs_check
       else
         printf '%s\n' skip "jumanji is not installed"
       fi ;;
