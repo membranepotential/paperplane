@@ -202,7 +202,11 @@ impl Session {
             // keeps its place while the arrow grows.
             let reach = frame.view.to_screen(release_point() + DVec3::Y * self.radius);
             let (start, tip) = arrow::ends(&state.aim.with(self.gauge().speed(Charge::FULL)), self.radius);
-            let arrow = frame.view.to_screen(start).zip(frame.view.to_screen(tip)).map(|(start, tip)| Rect::from_two_pos(start, tip));
+            let arrow = frame
+                .view
+                .to_screen(start)
+                .zip(frame.view.to_screen(tip))
+                .map(|(start, tip)| Rect::from_two_pos(start, tip));
             let keep_free = reach.map(|reach| hud::Avoid {
                 plane: Rect::from_center_size(hand, Vec2::splat(2.0 * hand.distance(reach))),
                 arrow,
@@ -279,7 +283,8 @@ impl Session {
         }
         // Shift and a drag sideways scrub the flight shown (D119): the
         // width of the view is the whole flight. It does not turn the view.
-        let scrubs = controls.shift && self.holding.is_none_or(|hold| hold.grip == Grip::Plane) && self.phase.shown().is_some();
+        let scrubs =
+            controls.shift && self.holding.is_none_or(|hold| hold.grip == Grip::Plane) && self.phase.shown().is_some();
         self.steer(controls, on_screen, !scrubs);
         if let Some((flown, time)) = self.phase.shown().filter(|_| scrubs && controls.steer.primary.x != 0.0) {
             let moved = f64::from(controls.steer.primary.x / controls.view.width().max(1.0));

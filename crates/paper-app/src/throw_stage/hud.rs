@@ -90,9 +90,7 @@ pub fn gauge_rect(at: Pos2, by: By, view: Rect, avoid: Option<Avoid>) -> Rect {
     // phone's on its side with the press on the plane, it only leaves the
     // point itself free.
     let pointer = by != By::Key;
-    let clear = |margin: f32| {
-        move |place: &Rect| !(pointer && place.expand(margin).contains(at))
-    };
+    let clear = |margin: f32| move |place: &Rect| !(pointer && place.expand(margin).contains(at));
     let overlap = |place: &Rect, other: Rect| place.intersect(other).area().max(0.0);
     let covered = |place: &Rect| {
         avoid.map_or(0.0, |avoid| overlap(place, avoid.plane) + avoid.arrow.map_or(0.0, |arrow| overlap(place, arrow)))

@@ -177,7 +177,10 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
         let gauge = player.session().gauge();
         let shown = Unit::MetresPerSecond.format(gauge.speed(Charge::after(held - SHORT_PRESS)));
         let on_screen = player.app.texts().iter().filter(|text| text.text == shown).count();
-        assert_eq!(on_screen, 3, "the gauge, the throw panel's strength and the flight panel show {shown} in the same frame");
+        assert_eq!(
+            on_screen, 3,
+            "the gauge, the throw panel's strength and the flight panel show {shown} in the same frame"
+        );
 
         player
             .queue
