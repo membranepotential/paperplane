@@ -723,7 +723,7 @@ These are files written by hand. In a plane folded on the fold screen with "Mirr
 | Hinges that name a move and a side | `HingeAngle { at: move, side }` | It would make a hand-written file a little easier to count. It changes `Shape`, `shape`, every shape error, the Shape step, the journal and tests of `paper-flight` and `paper-render`, and every existing file's shape would need a converter. With a fixed count per move it is not needed for correctness. It stays possible later. |
 | The squash of one side, then the squash of the other | The other order of the four steps of a mirrored squash | It needs a new search for the partner of a squash on paper that is not symmetric, see [a mirrored squash](#a-mirrored-squash). |
 | Recognise groups in old files by geometry | Keep today's `squash_hinge` and `symmetry` for files of version 0 and 1 | A recognition by geometry can be wrong both ways: it can take a reverse fold drawn by hand for the first half of a squash, and it misses a squash whose hinge moved ([weakness 129](../WEAKNESSES.md#w129)). The exact comparison of `regrouped` cannot be wrong: it groups only what the engine derives. |
-| Keep the flat list and recognise, as today | No change | [Weakness 129](../WEAKNESSES.md#w129), and the two gaps named under D130. |
+| Keep the flat list and recognise, as today | No change | [Weakness 129](../WEAKNESSES.md#w129), and the two gaps named under [D130](#d130-a-program-stores-moves-and-derives-its-steps). |
 
 ## 7. The build plan for step B2
 

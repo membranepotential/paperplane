@@ -16,6 +16,8 @@ Decisions on this page:
 - [D40: A plane that does not fold says so first](#d40-a-plane-that-does-not-fold-says-so-first)
 - [D71: A fold line keeps a hundredth of a millimetre from guide lines](#d71-a-fold-line-keeps-a-hundredth-of-a-millimetre-from-guide-lines)
 
+The moves of a program (a mirrored pair and a squash stored as one group) are a design that is not built: [moves.md](moves.md), [D130](moves.md#d130-a-program-stores-moves-and-derives-its-steps).
+
 Tucks and reverse folds have a page of their own, [tucks-and-reverse-folds.md](tucks-and-reverse-folds.md), with [D43](tucks-and-reverse-folds.md#d43-a-tuck-lands-against-the-paper-it-hangs-on) to [D45](tucks-and-reverse-folds.md#d45-tucks-and-reverse-folds-pair-and-open-like-folds-where-paper-allows) and [D110](tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers). Fold lines from two alignments (the axioms O4 to O7) have [aligned-lines.md](aligned-lines.md), with [D108](aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each). The squash fold, two steps made by one function, is on [fold-moves.md](fold-moves.md), with [D109](fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has). Toda's Zero Fighter, folded from A5 to its last step, with the lengths read from the book's pictures and its expected flight: [zero-fighter.md](zero-fighter.md).
 
 Related: [flight](../flight/README.md) and [rendering](../rendering/README.md) consume the `PlaneGeometry` defined here. The crate is `paper-fold`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell).
