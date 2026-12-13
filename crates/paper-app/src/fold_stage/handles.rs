@@ -159,6 +159,10 @@ pub struct Holding {
     pub framed: Bounds,
 }
 
+/// What [`swing`] finds: the circle, the ends of the line, the places of
+/// the dot, and the segment of the sheet it stands on.
+pub type Found = (Swing, [DVec3; 2], Vec<Place>, (DVec2, DVec2));
+
 /// The circle of the handle on the line of a fold or a bend, whose
 /// `segments` of the sheet are one per layer: found on the longest whose
 /// paper on one side moves between `now`, the plane with the value at
@@ -174,7 +178,7 @@ pub fn swing(
     segments: &[(DVec2, DVec2)],
     value: f64,
     probe: f64,
-) -> Option<(Swing, [DVec3; 2], Vec<Place>, (DVec2, DVec2))> {
+) -> Option<Found> {
     if value == probe {
         return None;
     }
