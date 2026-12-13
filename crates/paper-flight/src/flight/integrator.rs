@@ -5,7 +5,7 @@
 use paper_geom::{DQuat, DVec3};
 
 use crate::RigidState;
-use crate::aero::Kept;
+use crate::air::Kept;
 use crate::flex::Coordinates;
 
 /// Time derivative of a [`RigidState`].

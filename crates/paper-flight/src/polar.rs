@@ -10,9 +10,9 @@ use paper_geom::{Angle, DVec3};
 use serde::Serialize;
 
 #[cfg(test)]
-use crate::aero::air_load;
-use crate::aero::{Flow, ForceParts, StripAirLoads};
-use crate::lattice::Strip;
+use crate::air::air_load;
+use crate::air::lattice::Strip;
+use crate::air::{Flow, ForceParts, StripAirLoads};
 use crate::{AeroParams, Environment, FlightModel};
 
 /// One component of the air force, in newtons, by what causes it. The five

@@ -7,8 +7,10 @@
 //! change the model does not belong in `paper-lab`; it lives on a branch
 //! `experiment/<name>` (D131).
 
-pub use crate::aero::guard::{EnergyGuard, power};
-pub use crate::aero::{Flow, WeightedAirLoad, strip_air_loads};
+pub use crate::air::guard::{EnergyGuard, power};
+pub use crate::air::lattice::Lattice;
+pub use crate::air::lattice::vortex::{KeptVortex, PaperMotion, PieceVortices};
+pub use crate::air::{Flow, WeightedAirLoad, strip_air_loads};
 pub use crate::flex::air::{
     Bend, BentAir, Footprint, LatticeChanges, Load, ModeMotion, bent_load, closest_on_triangle,
 };
@@ -21,8 +23,6 @@ pub use crate::flex::motion::{RigidMotion, Weighted, fit};
 pub use crate::flex::run::balance;
 pub use crate::flex::shape::Coordinates;
 pub use crate::flex::sparse::{BlockMatrix, HeldAxes};
-pub use crate::lattice::Lattice;
-pub use crate::lattice::vortex::{KeptVortex, PaperMotion, PieceVortices};
 pub use crate::linalg::{Factors, symmetric_eigen};
 
 use paper_fold::PlaneGeometry;

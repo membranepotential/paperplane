@@ -2,6 +2,8 @@
 
 Measured on 2026-12-11 with mutation testing. The tests of `paper-geom` and `paper-fold` miss 27 and 384 of their mutants. Both crates are measured completely. `paper-flight` is measured for 1937 of its 5101 mutants (the folders `aero/` and `sim/` completely, `flex/` for 989 of 1235): its tests miss 218 and time out on 128. The rented machine was lost during the last two `flex/` shards, so the rest of `flex/` and the other 2918 mutants of the crate were not run. This page lists the gaps that matter, ranked, and the patterns behind them.
 
+The paths of `paper-flight` on this page are those of the measurement. On 2026-12-13 the flight code moved into the parts of [the flight model](../flight/model.md#the-model-at-a-glance): `aero/` is now `air/`, `lattice/` is `air/lattice/`, `sim/` is `flight/`, `throw.rs` is `flight/throw.rs`, and the equations of motion left `sim/mod.rs` for `flight/equations.rs`.
+
 **Mutation testing** changes one small thing in the code (for example `<` to `<=`, or a function body to a constant), runs the tests, and counts the change as *caught* if a test fails. A change that no test notices is *missed*: either the tests have a gap, or the change does not alter the behaviour.
 
 Decisions on this page: none. This page is a measurement, not a design.

@@ -2,13 +2,13 @@
 //! equations, the changes of the lattice loads by the bending (D48), and
 //! the shape at release (D61). The step itself, with the rigid body, and
 //! folding up
-//! (D49) are in `sim/mod.rs`.
+//! (D49) are in `flight/mod.rs`.
 
 use std::sync::Arc;
 
 use super::air::{Bend, LatticeChanges, Load, Work, bent_load, bent_strip_loads};
 use super::{Coordinates, FlexModel, ReleaseShape, Shape};
-use crate::aero::{Flow, StripLoad};
+use crate::air::{Flow, StripLoad};
 use crate::linalg::symmetric_eigen;
 
 /// The damping ratio of the paper's own swing, `ζ` of D46 and D47: half the
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn one_mode_turns_the_wings_as_all_modes_do() {
         // Speed, m/s, and the prototype's largest wing turn, degrees
-        // (`flexible-plane.md`, "Hard throws, flown", loose).
+        // (`model.md`, "Hard throws, flown", loose).
         const PROTOTYPE: [(f64, f64); 6] =
             [(7.0, 6.2), (10.0, 8.7), (15.0, 13.3), (20.0, 19.5), (25.0, 27.1), (30.0, 35.1)];
         let all = Arc::new(dart(Layers::Loose));

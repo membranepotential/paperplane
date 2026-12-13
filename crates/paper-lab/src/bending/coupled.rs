@@ -1,5 +1,6 @@
-//! Experiment code for D106 (`docs/flight/next-model.md`), not part of the
-//! program: bending shapes with a fourth-order energy that couples them.
+//! Experiment code for D106 (`docs/flight/next-model.md`; its experiment E2
+//! is in `docs/archive/next-model-experiments-2026-12-12.md`), not part of
+//! the program: bending shapes with a fourth-order energy that couples them.
 //!
 //! Two shapes bent together stretch the paper by the product of their
 //! slopes. An in-plane displacement per pair of shapes, solved once on the

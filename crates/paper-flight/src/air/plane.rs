@@ -1,12 +1,12 @@
 //! The whole load of the air on the plane in one state: the loads of the
 //! strips as the guard left them (D10, D11), and the force of the turning
 //! air (D103) under its own guard. The equations of motion add gravity and
-//! the plane's own turning terms to it (`Equations::motion_rate` in `sim/mod.rs`).
+//! the plane's own turning terms to it (`Equations::motion_rate` in `flight/equations.rs`).
 
 use paper_geom::DVec3;
 
 use super::{Flow, ForceTorque, air_load_and_kept, kept, power};
-use crate::lattice::Lattice;
+use crate::air::lattice::Lattice;
 use crate::linalg::{Mat6, apply};
 
 /// The shares of the air loads that the guard on their power kept in one

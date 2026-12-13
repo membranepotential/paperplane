@@ -8,7 +8,7 @@ use paper_geom::DVec3;
 
 use super::{AirLoad, Flow, ForceTorque, NO_FLOW, Pose, StripLoad};
 use crate::AeroParams;
-use crate::lattice::{Products, Strip};
+use crate::air::lattice::{Products, Strip};
 
 /// Normal force of a plate in separated flow (Lindenburg, as quoted in
 /// research note 06): `C_N = C_90 · sin α / (0.56 + 0.44 sin α)`.

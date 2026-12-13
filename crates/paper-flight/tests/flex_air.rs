@@ -1,7 +1,7 @@
 //! The air on the bent plane (D48) through the public interface. The row
 //! "Turned normals against the reshaped plane" of the table "Checks" in
-//! `docs/flight/flexible-plane.md` needs the lattice itself and is a unit
-//! test in `src/aero.rs`; the coupling of the modes to the air is tested in
+//! `docs/flight/model.md` needs the lattice itself and is a unit
+//! test in `src/air/mod.rs`; the coupling of the modes to the air is tested in
 //! `src/flex/air.rs` and `src/flex/run.rs`.
 
 mod common;

@@ -4,7 +4,7 @@
 //!
 //! Inside a folder, the modules add to the types of their `mod.rs` and use
 //! its items (`impl FlightModel` in `handling/steady.rs`, `Strip` in
-//! `lattice/strips.rs`), so they name it; only the siblings must not form a
+//! `air/lattice/strips.rs`), so they name it; only the siblings must not form a
 //! cycle, as in `core/`, `window/` and `state/` of `paper-app`.
 //!
 //! Between the top-level modules, two cycles stay, [`KNOWN_CYCLES`]: they
@@ -21,13 +21,13 @@ type Graph = BTreeMap<String, BTreeSet<String>>;
 /// module in alphabetical order:
 /// - `structure` judges a flight (`Structure::check_flight(&Simulation)`,
 ///   the air loads of a `FlightCondition`, `StiffnessError::Flight`), and
-///   `sim` reports what the structure says about it.
+///   `flight` reports what the structure says about it.
 /// - `flex` builds on the `Structure`, which flies a `Simulation`, which
 ///   bends with a `FlexModel`.
-const KNOWN_CYCLES: [&[&str]; 2] = [&["flex", "structure", "sim"], &["sim", "structure"]];
+const KNOWN_CYCLES: [&[&str]; 2] = [&["flex", "structure", "flight"], &["flight", "structure"]];
 
 /// The folders of `src` that hold modules.
-const FOLDERS: [&str; 7] = ["aero", "flex", "flex/targets", "handling", "lattice", "sim", "structure"];
+const FOLDERS: [&str; 7] = ["air", "air/lattice", "flex", "flex/targets", "flight", "handling", "structure"];
 
 fn src() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
@@ -127,7 +127,7 @@ fn top_level_imports() -> Graph {
     let lib = code_of(&src().join("lib.rs"));
     let excluded = test_only(&src().join("lib.rs"));
     let modules: BTreeSet<String> = named_after(&lib, "mod ").into_iter().filter(|m| !excluded.contains(m)).collect();
-    // `pub use sim::{Simulation, …};` makes `crate::Simulation` a name of `sim`.
+    // `pub use flight::{Simulation, …};` makes `crate::Simulation` a name of `flight`.
     let owners: BTreeMap<String, String> = lib
         .match_indices("pub use ")
         .filter_map(|(at, _)| {

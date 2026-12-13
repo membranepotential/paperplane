@@ -1,4 +1,4 @@
-//! Experiment E3 (`docs/flight/next-model.md`, open question 4): how far the
+//! Experiment E3 (`docs/archive/next-model-experiments-2026-12-12.md`, "E3"): how far the
 //! owner's dart and the presets bend under the air's load at release, on
 //! the mesh with exact angles, beside the bending shapes of the program and
 //! the coupled shapes of [`coupled`](super::coupled), all under the same
@@ -281,7 +281,7 @@ fn the_owners_dart_under_the_air_at_release() {
 /// threw his dart and with the throw of the presets' tables, from 10 m/s
 /// up to the speed at which the program's flight of it folds up, or 25 m/s
 /// where it does not. The table and what it says are in
-/// `docs/flight/next-model.md`, "On every preset".
+/// `docs/archive/next-model-experiments-2026-12-12.md`, "On every preset".
 #[test]
 #[ignore = "prints an investigation, asserts nothing"]
 fn the_presets_under_the_air_at_release() {

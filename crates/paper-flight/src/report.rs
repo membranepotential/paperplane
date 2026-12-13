@@ -11,8 +11,8 @@ use std::f64::consts::{PI, TAU};
 use paper_geom::{Angle, DVec3};
 use serde::Serialize;
 
+use crate::flight::{Ending, Obstacle, Trajectory};
 use crate::handling::{Balance, BalanceVerdict, Handling, STEEP, YawStability};
-use crate::sim::{Ending, Obstacle, Trajectory};
 use crate::structure::Member;
 use crate::{AeroParams, RigidState};
 

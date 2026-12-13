@@ -1,5 +1,5 @@
-//! The owner's measurement (FX4, `flexible-plane.md`, "The owner's
-//! measurement"): the classic dart upside down, its keel clamped between two
+//! The owner's measurement (FX4, `docs/archive/flexible-plane-contracts-and-coin-test-2026-12-11.md`,
+//! "The owner's measurement"): the classic dart upside down, its keel clamped between two
 //! rulers, a coin on wing 0, the drop of the wing's outer edge read beside
 //! it. Upside down, the weight of the coin pushes the wing along the body's
 //! `+y`, the way lift pushes it in flight.

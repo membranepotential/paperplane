@@ -2,7 +2,7 @@
 // session journal kept it: a dart with wings opened to 84° and the rear
 // corners bent up by 12°. The convergence test of D104 throws it hard
 // (`a_hard_throw_turns_the_parts_alike_on_a_finer_mesh_and_a_shorter_step`
-// in src/sim/mod.rs).
+// in src/flight/mod.rs).
 (
     paper: (
         size: (

@@ -1,5 +1,5 @@
 //! The structure rows of the table "Checks" in
-//! `docs/flight/flexible-plane.md`, and the tests of the energy. They need
+//! `docs/flight/model.md`, and the tests of the energy. They need
 //! the mesh itself, so they live in the crate; the checks that need only
 //! the public interface are in `tests/flex_structure.rs`.
 //!

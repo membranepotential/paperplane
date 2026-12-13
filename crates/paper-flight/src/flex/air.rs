@@ -24,7 +24,7 @@
 //! panel of its strip. Each vortex moving with the paper under it (with the
 //! panel under it, or with the paper at its control point and under each
 //! piece) gives the same driving air stiffness on these modes and makes a
-//! mode grow from 5.5 m/s (FX3, `docs/flight/flexible-plane.md`, D60).
+//! mode grow from 5.5 m/s (FX3, `docs/flight/model.md`, D60).
 
 use paper_geom::{DMat3, DQuat, DVec3};
 
@@ -32,10 +32,10 @@ use super::COORDINATE_ROOM;
 use super::mesh::Mesh;
 use super::modes::Mode;
 use super::motion::{RigidMotion, Weighted, fit};
-use crate::aero::{
+use crate::air::lattice::{KeptVortex, Lattice, PaperMotion, PieceVortices, Strip};
+use crate::air::{
     EnergyGuard, Flow, Pose, StripLoad, StripParts, lattice_changes, lattice_weights, power, strip_parts,
 };
-use crate::lattice::{KeptVortex, Lattice, PaperMotion, PieceVortices, Strip};
 
 /// A triangle of the mesh can lie under a strip only if its
 /// normal is within 37° of theirs: `|n · n'|` at least this. The flat parts
@@ -463,7 +463,7 @@ mod tests {
             omega: flow.omega + DVec3::Z * rates[1] + DVec3::X * rates[2],
             ..flow
         };
-        let (force, torque) = crate::aero::air_load(model.lattices(), &moved);
+        let (force, torque) = crate::air::air_load(model.lattices(), &moved);
         let expected = [force.y, torque.z, torque.x];
         println!("bent {:?}\nexpected {expected:?}\nforce {:?} against {force:?}", &bent.work[..3], bent.force);
         for (got, want) in bent.work.iter().zip(expected) {

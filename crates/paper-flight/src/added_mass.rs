@@ -109,7 +109,7 @@ fn add_outer(matrix: &mut Mat6, a: &[f64; 6], b: &[f64; 6], factor: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lattice::tests::rectangle;
+    use crate::air::lattice::tests::rectangle;
     use crate::linalg::{apply, inverse};
     use crate::surface::build_surfaces;
 

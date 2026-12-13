@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::fold_up::{FoldWatch, load_factor};
 use super::{Ending, FoldUp, Simulation, SimulationError, Strain};
-use crate::aero::SurfaceLoad;
+use crate::air::SurfaceLoad;
 use crate::structure::{Member, MemberState, Structure, Verdict};
 use crate::{AeroParams, Environment, ThrowParams};
 
