@@ -531,6 +531,7 @@ fn space_charges_with_the_last_aim_and_the_arrow_keys_move_it() {
     assert!((aimed.heading.degrees() - before.heading.degrees() - 2.0).abs() < 1e-9, "{aimed:?}");
     assert!((aimed.elevation.degrees() - before.elevation.degrees() - 2.0).abs() < 1e-9, "{aimed:?}");
 
+    let set = player.state().charge;
     player.key_down(Key::Space);
     player.app.advance(0.3);
     let a_quarter = fill(&player);
@@ -545,8 +546,10 @@ fn space_charges_with_the_last_aim_and_the_arrow_keys_move_it() {
 
     let thrown = player.flying().flight.thrown();
     let charge = player.session().gauge().charge(thrown.speed);
-    // 0.65 s of hold, of which the first quarter second is a short press.
-    assert!((charge.fraction() - 0.35).abs() < 0.1, "about 0.4 s of charge: {} m/s", thrown.speed);
+    // 0.65 s of hold, of which the first quarter second is a short press:
+    // the arrow's strength raised by about 0.4 s (D117).
+    let expected = set.raised(0.4).fraction();
+    assert!((charge.fraction() - expected).abs() < 0.1, "about 0.4 s of charge: {} m/s", thrown.speed);
     let bound = release_error::bound(release_error::DIRECTION, charge.fraction());
     assert!((thrown.angles.heading.degrees() - aimed.heading.degrees()).abs() <= bound, "the aim of the keys");
     assert!((thrown.angles.elevation.degrees() - aimed.elevation.degrees() - 1.0).abs() <= bound, "moved while held");
@@ -619,4 +622,34 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     player.press(aim);
     player.app.advance(FRAME);
     assert!(charging(&player), "a press on the plane charges the next throw");
+}
+
+/// A hold on the plane starts at the arrow's strength and rises from there
+/// (D117, review of step A1, finding 1): no press throws weaker than the
+/// arrow says, a slow click included, and a longer hold never throws
+/// weaker than a shorter one. At the hardest throw a hold changes nothing.
+#[test]
+fn a_hold_on_the_plane_never_throws_below_the_arrows_strength() {
+    for (start, hardest) in [(None, false), (Some(Strength::Hard.speed()), true)] {
+        let mut speeds = Vec::new();
+        for held in [0.1, 0.2, 0.3, 0.4, 2.0] {
+            let mut player = Player::desktop();
+            player.app.advance(FRAME);
+            let gauge = player.session().gauge();
+            if let Some(speed) = start {
+                let arrow = player.state().arrow(gauge);
+                player.state().set_arrow(arrow::Arrow { speed, ..arrow }, gauge);
+            }
+            let set = player.state().arrow(gauge).speed;
+            player.app.tap_lasting("throw-plane", held).expect("the plane takes presses");
+            let thrown = player.flying().flight.thrown().speed;
+            assert!(thrown >= set - 1e-9, "a hold of {held} s threw {thrown} m/s below the arrow's {set} m/s");
+            if hardest {
+                assert!((thrown - set).abs() < 1e-9, "at the hardest throw a hold of {held} s changes nothing");
+            }
+            speeds.push(thrown);
+        }
+        assert!(speeds.windows(2).all(|pair| pair[0] <= pair[1] + 1e-9), "it rises with the hold: {speeds:?}");
+        assert!(hardest || speeds[4] > speeds[3], "a long hold throws harder: {speeds:?}");
+    }
 }

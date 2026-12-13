@@ -194,7 +194,7 @@ This is the way to throw at the start.
 
 1. Set the throw with [the arrow](#the-throw-arrow), or leave it as it is.
 2. Click the plane: it flies with the arrow's angle and strength.
-3. Or press the plane and hold: after a quarter of a second a gauge beside the pointer fills from a toss to a hard throw in about a second and shows the speed. Let go to throw. The angle stays the arrow's; nothing about it happens while you hold. Afterwards the arrow keeps the strength you charged, so a click on the plane throws it again.
+3. Or press the plane and hold: after a quarter of a second a gauge beside the pointer fills from the arrow's strength on to a hard throw and shows the speed; the arrow grows with it. A hold never throws weaker than the arrow says. Let go to throw. The angle stays the arrow's; nothing about it happens while you hold. Afterwards the arrow keeps the strength you charged, so a click on the plane throws it again.
 
 Escape, the right mouse button, or letting go over the "Cancel" field calls a charged throw off. With the keys: tap Space to throw with the arrow's strength, hold it to charge, let go to throw; the arrow keys move the aim by a degree. With a finger: drag the arrow, then tap the plane, or hold it to charge and lift to throw.
 

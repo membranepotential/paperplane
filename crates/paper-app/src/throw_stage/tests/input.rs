@@ -7,7 +7,7 @@ use super::{FRAME, Player};
 use crate::state::Step;
 use crate::throw_stage::flight::Pace;
 use crate::throw_stage::phase::{Aiming, Charging, Hand, Phase, Trigger};
-use crate::throw_stage::settings::{CHARGE_TIME, Charge, SHORT_PRESS, ThrowMode, range};
+use crate::throw_stage::settings::{CHARGE_TIME, SHORT_PRESS, ThrowMode, range};
 use crate::ui::widgets::Unit;
 
 /// The charge in progress.
@@ -173,9 +173,9 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
         for _ in 0..5 {
             player.app.pause(frame);
         }
-        let held = charging(&player).expect("the button is down").held;
+        let charge = charging(&player).expect("the button is down").charge(player.state().charge);
         let gauge = player.session().gauge();
-        let shown = Unit::MetresPerSecond.format(gauge.speed(Charge::after(held - SHORT_PRESS)));
+        let shown = Unit::MetresPerSecond.format(gauge.speed(charge));
         let on_screen = player.app.texts().iter().filter(|text| text.text == shown).count();
         assert_eq!(
             on_screen, 3,
@@ -192,7 +192,7 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
         let thrown = player.flying().flight.thrown();
         assert_eq!(
             thrown.speed,
-            gauge.speed(Charge::after(held - SHORT_PRESS)),
+            gauge.speed(charge),
             "a frame of {frame} s: thrown as shown"
         );
     }

@@ -172,7 +172,7 @@ pub const SLOWEST_HAND: f64 = *range::SPEED.start();
 pub const CHARGE_TIME: f64 = 1.2;
 /// A press on the plane, or of the space key, that is up within this many
 /// seconds throws with the arrow's strength; a longer one charges the
-/// gauge from the gentlest toss, from this moment on (D117).
+/// gauge on from the arrow's strength, from this moment on (D117).
 pub const SHORT_PRESS: f64 = 0.25;
 
 /// How full the charge gauge is: 0 is the gentlest toss, 1 a hard throw.
@@ -188,7 +188,13 @@ impl Charge {
 
     /// After holding for `seconds`. It fills in [`CHARGE_TIME`] and stays full.
     pub fn after(seconds: f64) -> Charge {
-        Charge((seconds / CHARGE_TIME).clamp(0.0, 1.0))
+        Charge::EMPTY.raised(seconds)
+    }
+
+    /// This charge held on for `seconds` more: it rises at the pace of
+    /// [`Charge::after`] and stays full.
+    pub fn raised(self, seconds: f64) -> Charge {
+        Charge((self.0 + seconds / CHARGE_TIME).clamp(0.0, 1.0))
     }
 
     /// From 0 to 1.

@@ -175,9 +175,11 @@ pub(super) struct Charging {
 
 impl Charging {
     /// What a release now throws (D117): the arrow's strength `set` within
-    /// a short press, then the charge of the time held since.
+    /// a short press, then `set` raised by the time held since. A hold
+    /// starts where the arrow stands, so no press throws weaker than the
+    /// arrow says and the arrow grows from its set length without a jump.
     pub(super) fn charge(self, set: Charge) -> Charge {
-        if self.charges() { Charge::after(self.held - SHORT_PRESS) } else { set }
+        set.raised((self.held - SHORT_PRESS).max(0.0))
     }
 
     /// Whether the hold is longer than a short press: from then on it

@@ -633,7 +633,7 @@ The page fills the visible part of the window (`100dvh`), keeps controls out of 
 | Two fingers | Pinch zooms, moving both moves the view. | |
 | Left and up arrow keys | In the Fold step: the paper one row of the step list earlier; both folds of a mirrored pair go together. | |
 | Right and down arrow keys | In the Fold step: the paper one row of the step list later; both folds of a mirrored pair come together. | |
-| Click, press and hold | In the Throw step, on the plane: a click throws with the arrow's angle and strength; a longer press charges from the gentlest toss, letting go throws (D117). In flight a click on the plane skips to the landing, after it puts the plane back into the hand. | |
+| Click, press and hold | In the Throw step, on the plane: a click throws with the arrow's angle and strength; a longer press charges on from the arrow's strength toward the hardest throw, letting go throws (D117). In flight a click on the plane skips to the landing, after it puts the plane back into the hand. | |
 | Escape, right mouse button, "Cancel" | In the Throw step: calls a charging throw off. | |
 | Space | In the Throw step: a tap throws with the arrow's strength, a hold charges, let go to throw; the arrow keys aim. | |
 

@@ -7,7 +7,7 @@ use egui::Pos2;
 
 use super::{Player, off_the_aim};
 use crate::throw_stage::phase::{Phase, SetThrow, ThrowOrigin};
-use crate::throw_stage::settings::{CHARGE_TIME, Paper, SHORT_PRESS, ThrowMode, ThrowSettings, scatter};
+use crate::throw_stage::settings::{Paper, SHORT_PRESS, ThrowMode, ThrowSettings, scatter};
 
 /// How a player of these tests presses a control and throws by aim and hold.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -158,14 +158,15 @@ fn throw_again_and_repeat_the_throw_keep_the_first_throw_for_thirty_rounds() {
 fn a_pointer_that_crosses_the_hall_moves_neither_the_aim_nor_the_repeat() {
     let mut player = Player::desktop();
     let at = player.in_view(0.4, 0.6);
+    let arrow_charge = player.state().charge;
     player.aim_and_hold(With::Mouse, at, 0.5);
     let Some(ThrowOrigin::Player(first)) = player.phase().origin() else { panic!("the player threw") };
     let aim = player.state().aim;
     let SetThrow::Aimed { aim: set, charge } = first else { panic!("thrown by aim and hold: {first:?}") };
     assert_eq!(set, aim, "the last throw has the aim of the press");
     assert!(
-        (charge.fraction() - (0.5 - SHORT_PRESS) / CHARGE_TIME).abs() < 1e-9,
-        "and the charge of half a second: {charge:?}"
+        (charge.fraction() - arrow_charge.raised(0.5 - SHORT_PRESS).fraction()).abs() < 1e-9,
+        "and the arrow's charge, raised by half a second: {charge:?}"
     );
     player.land();
     player.settle();

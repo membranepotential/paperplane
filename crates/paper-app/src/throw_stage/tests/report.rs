@@ -198,6 +198,9 @@ fn the_charge_gauge_marks_the_speeds_the_plane_takes() {
         "the test needs a plane with a band on the gauge"
     );
     let gauge_of_the_plane = player.session().gauge();
+    // A hold charges from the arrow's strength (D117): from the gentlest
+    // toss, it passes the whole gauge.
+    player.state().charge = Charge::EMPTY;
     let aim = player.plane_at();
     player.press(aim);
     player.app.advance(SHORT_PRESS);
@@ -205,7 +208,7 @@ fn the_charge_gauge_marks_the_speeds_the_plane_takes() {
     for _ in 0..80 {
         player.app.advance(0.0);
         let Phase::Aiming(Aiming { hand: Hand::Charging(charging), .. }) = player.phase() else { panic!("charging") };
-        let speed = gauge_of_the_plane.speed(charging.charge(Charge::MIDDLE));
+        let speed = gauge_of_the_plane.speed(charging.charge(Charge::EMPTY));
         let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
         let band = player.app.control("charge-range").expect("the band of the plane's speeds shows").rect;
         let loops = player.app.control("charge-loops").expect("the mark of the loop shows").rect;
