@@ -362,3 +362,39 @@ pub(super) fn matches_model(moments: &Moments, mass: f64, inertia: DMat3, reach:
         && moments.centre().length() <= MASS_MATCH * reach
         && size(moments.inertia() - inertia) <= MASS_MATCH * size(inertia)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Gap 14 of `docs/architecture/test-quality.md`: the check that the
+    /// mesh carries the flight model's mass must also say no. A square
+    /// sheet of side `s = 0.2 m` and mass `m = 5 g` in the plane `y = 0`,
+    /// centred at the origin, made of two triangles. Its inertia follows
+    /// from the plate formulas: `m s² / 12` about the two axes in its plane
+    /// and `m s² / 6` about its normal. Its reach is half the diagonal.
+    #[test]
+    fn a_mesh_that_is_off_in_mass_centre_or_inertia_does_not_match_the_model() {
+        let (s, m) = (0.2, 0.005);
+        let corner = |x: f64, z: f64| DVec3::new(x * s / 2.0, 0.0, z * s / 2.0);
+        let square = |shift: DVec3| {
+            let [a, b, c, d] =
+                [corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)].map(|p| p + shift);
+            Moments::ZERO.plus_triangle([a, b, c], m / 2.0).plus_triangle([a, c, d], m / 2.0)
+        };
+        let inertia = DMat3::from_diagonal(DVec3::new(m * s * s / 12.0, m * s * s / 6.0, m * s * s / 12.0));
+        let reach = s / 2.0 * 2f64.sqrt();
+        let centred = square(DVec3::ZERO);
+        assert!(matches_model(&centred, m, inertia, reach), "the plate formulas hold");
+        // Within the tolerance it still matches.
+        let near = 1.0 + 0.1 * MASS_MATCH;
+        assert!(matches_model(&centred, m * near, inertia * near, reach));
+        assert!(matches_model(&square(DVec3::X * 0.1 * MASS_MATCH * reach), m, inertia, reach));
+        // Off by 5 %, and off by ten times the tolerance: each alone fails.
+        for off in [0.05, 10.0 * MASS_MATCH] {
+            assert!(!matches_model(&centred, m * (1.0 + off), inertia, reach), "mass off by {off}");
+            assert!(!matches_model(&square(DVec3::X * off * reach), m, inertia, reach), "centre off by {off}");
+            assert!(!matches_model(&centred, m, inertia * (1.0 + off), reach), "inertia off by {off}");
+        }
+    }
+}

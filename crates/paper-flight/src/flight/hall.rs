@@ -570,6 +570,129 @@ mod tests {
         assert!(!near_hall(&HALL, &state(DVec3::new(20.0, 2.0, 0.0)), reach));
     }
 
+    // Gap 12 of `docs/architecture/test-quality.md`: paths at known
+    // distances from an arch, a purlin and the sides, and where they meet
+    // them. The arch at 3 m is 0.24 m wide, its side faces at 2.88 m and
+    // 3.12 m, and its inner face along the wall 0.55 m from it, at
+    // `z = 14.45`. The purlin at 40° is 0.18 m wide and hangs 0.3 m down.
+
+    #[test]
+    fn a_path_that_grazes_an_arch_meets_it_only_where_it_enters_the_beam() {
+        // Toward the wall, 5 mm inside the arch's side face: it meets the
+        // inner face at `z = 14.45`, 0.45 of 0.6 along. 5 mm and 5 cm
+        // outside the side face it passes the arch and stops short of the
+        // wall.
+        let toward_wall = |x: f64| contact_on(DVec3::new(x, 2.0, 14.0), DVec3::new(x, 2.0, 14.6));
+        let inside = toward_wall(2.885).expect("5 mm into the beam");
+        assert_eq!(inside.obstacle, Obstacle::SideWall);
+        assert!((inside.fraction - 0.75).abs() < 1e-12, "{inside:?}");
+        assert!(toward_wall(2.875).is_none());
+        assert!(toward_wall(2.83).is_none());
+        // Along the hall from the far side: the side face at 3.12 m is
+        // reached 0.18 of 0.2 along.
+        let back = contact_on(DVec3::new(3.3, 2.0, 14.7), DVec3::new(3.1, 2.0, 14.7)).expect("into the arch");
+        assert!((back.fraction - 0.9).abs() < 1e-12 && (back.point.x - 3.12).abs() < 1e-12, "{back:?}");
+        // Slanted: the path leaves the inner outline at `z = 14.45`, a third
+        // of the way, beside the arch, and enters the beam through its side
+        // face at 2.88 m, 0.38 of 0.45 along, at `z = 14.68`. The first
+        // contact is the side face, not the place where it left the outline.
+        let slant = contact_on(DVec3::new(2.5, 2.0, 14.3), DVec3::new(2.95, 2.0, 14.75)).expect("into the arch");
+        assert!((slant.fraction - 0.38 / 0.45).abs() < 1e-12, "{slant:?}");
+        assert!(slant.point.distance(DVec3::new(2.88, 2.0, 14.68)) < 1e-12, "{slant:?}");
+    }
+
+    #[test]
+    fn a_path_that_grazes_a_purlin_meets_it_only_where_it_enters_the_beam() {
+        let angle = Angle::from_degrees(40.0);
+        let (at, inward) = (HALL.roof_point(angle), HALL.roof_inward(angle));
+        let along = inward.perp();
+        // A point of the cross-section `depth` in from the roof and `side`
+        // along it from the purlin's middle, mid-bay.
+        let point = |depth: f64, side: f64| {
+            let q = at + inward * depth + along * side;
+            DVec3::new(6.0, q.y, q.x)
+        };
+        // Up toward the roof from 0.5 m to 0.1 m below it, beside the
+        // purlin's middle: 5 mm inside its side it meets the lower face
+        // 0.3 m down, half way; 5 mm and 5 cm outside it passes.
+        let up = |side: f64| contact_on(point(0.5, side), point(0.1, side));
+        for side in [0.085, -0.085] {
+            let contact = up(side).expect("5 mm into the purlin");
+            assert_eq!(contact.obstacle, Obstacle::RoofBeam);
+            assert!((contact.fraction - 0.5).abs() < 1e-9, "{side}: {contact:?}");
+        }
+        for side in [0.095, -0.095, 0.14, -0.14] {
+            assert!(up(side).is_none(), "{side}: {:?}", up(side));
+        }
+        // Along the roof 0.15 m below it, from either side: the side face
+        // 0.09 m from the middle is reached 0.21 of 0.25 along.
+        for sign in [1.0, -1.0] {
+            let contact = contact_on(point(0.15, 0.3 * sign), point(0.15, 0.05 * sign)).expect("into the purlin");
+            assert!((contact.fraction - 0.84).abs() < 1e-9, "{sign}: {contact:?}");
+            assert!(contact.point.distance(point(0.15, 0.09 * sign)) < 1e-9, "{sign}: {contact:?}");
+        }
+    }
+
+    /// How deep a point lies in what it lies in: beyond a flat side by its
+    /// distance; in a beam by its distance to the nearest face; beyond the
+    /// roof at the ridge by its height above it.
+    #[test]
+    fn a_point_inside_an_obstacle_lies_as_deep_as_its_nearest_face() {
+        let depth = |x: f64, y: f64, z: f64| inside(&HALL, DVec3::new(x, y, z));
+        let near = |got: Option<(Obstacle, f64)>, obstacle: Obstacle, expected: f64| {
+            let (found, depth) = got.unwrap_or_else(|| panic!("inside {obstacle:?}"));
+            assert_eq!(found, obstacle);
+            assert!((depth - expected).abs() < 1e-9, "{obstacle:?}: {depth} against {expected}");
+        };
+        near(depth(6.0, -0.05, 0.0), Obstacle::Floor, 0.05);
+        near(depth(6.0, 2.0, 15.2), Obstacle::SideWall, 0.2);
+        near(depth(6.0, 2.0, -15.2), Obstacle::SideWall, 0.2);
+        near(depth(-9.3, 2.0, 0.0), Obstacle::BackWall, 0.3);
+        near(depth(111.4, 2.0, 0.0), Obstacle::FarWall, 0.4);
+        // In the arch at 3 m: 0.15 beyond its inner face, 0.12 from either
+        // side face; then 0.05 beyond the inner face, 0.07 from a side.
+        near(depth(3.0, 2.0, 14.6), Obstacle::SideWall, 0.12);
+        near(depth(3.05, 2.0, 14.5), Obstacle::SideWall, 0.05);
+        // Under the ridge the arch is a roof beam: 0.1 into it from below.
+        near(depth(2.99, HALL.ridge_height() - 0.45, 0.0), Obstacle::RoofBeam, 0.1);
+        assert_eq!(depth(2.85, 2.0, 14.6), None, "beside the arch");
+        // In the purlin at 40°: 0.03 off its middle, 0.2 in from the roof,
+        // so 0.06 from one side face.
+        let angle = Angle::from_degrees(40.0);
+        let q = HALL.roof_point(angle) + HALL.roof_inward(angle) * 0.2 + HALL.roof_inward(angle).perp() * 0.03;
+        near(depth(6.0, q.y, q.x), Obstacle::RoofBeam, 0.06);
+        // Above the ridge by 0.1 m: the bound of `Outline::excess` is exact
+        // there, the ellipse's half axis upward being the smaller one.
+        near(depth(6.0, HALL.ridge_height() + 0.1, 0.0), Obstacle::Roof, 0.1);
+        assert_eq!(depth(6.0, 2.0, 0.0), None);
+    }
+
+    /// The quick check calls a state far when every side lies further than
+    /// the reach, and near when one lies closer: 1 cm on either side of
+    /// the reach at the floor, the end walls and the ridge, where every beam
+    /// hangs at most the arch's depth, 0.55 m, down.
+    #[test]
+    fn the_quick_check_calls_a_state_near_from_the_reach_on() {
+        let reach = 0.3;
+        let state = |position| RigidState {
+            position,
+            velocity: DVec3::ZERO,
+            orientation: DQuat::IDENTITY,
+            angular_velocity: DVec3::ZERO,
+        };
+        let below_ridge = HALL.ridge_height() - HALL.arch.depth - reach;
+        let places = [
+            (DVec3::new(20.0, reach, 0.0), DVec3::NEG_Y),
+            (DVec3::new(HALL.start + reach, 2.0, 0.0), DVec3::NEG_X),
+            (DVec3::new(HALL.end - reach, 2.0, 0.0), DVec3::X),
+            (DVec3::new(20.0, below_ridge, 0.0), DVec3::Y),
+        ];
+        for (at, outward) in places {
+            assert!(!near_hall(&HALL, &state(at - outward * 0.01), reach), "{at} clear");
+            assert!(near_hall(&HALL, &state(at + outward * 0.01), reach), "{at} near");
+        }
+    }
+
     #[test]
     fn a_throw_straight_back_ends_at_the_drawn_back_wall() {
         let model = FlightModel::new(&dart()).unwrap();

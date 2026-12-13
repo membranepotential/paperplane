@@ -716,6 +716,64 @@ mod tests {
         assert!((by_turn / by_shape - 1.0).abs() < 0.02, "{by_turn} against {by_shape}");
     }
 
+    /// Gap 5 of `docs/architecture/test-quality.md`: the parts of the force
+    /// that the polar reads, each pinned by its own formula, not by their
+    /// sum. A flat 10 cm × 20 cm plate (aspect ratio 2) meets air of 6 m/s at
+    /// 12° from ahead, without turning: only the forward lattice takes part
+    /// (within 30° of the nose, weight 1), each strip has share 1, and the
+    /// guard keeps everything (a plate in steady air takes energy out).
+    /// Then, with `f` the attached share that each strip reports and `S`
+    /// its area, `V` the speed and `α` the angle:
+    /// - edge vortices: `Σ f · ½ ρ K_v S V² sin² α` along the normal, with
+    ///   `K_v = π` at aspect ratio 2 (D11, D29);
+    /// - lattice: `f` times the stored lattice force of the strip, times `ρ`;
+    /// - separated: `Σ (1 − f) · ½ ρ C_90 S V² sin α / (0.56 + 0.44 sin α)`,
+    ///   Lindenburg, with `C_90 = 1.16` at aspect ratio 2;
+    /// - friction: `Σ ½ ρ V² cos α · S · (2 · 1.328 / √Re + extra)` against
+    ///   the chord, Blasius on both sides;
+    /// - rotational lift: zero, the plate does not turn.
+    #[test]
+    fn each_part_of_the_force_of_a_tilted_plate_has_its_own_value() {
+        use std::f64::consts::PI;
+        let lattices = lattices(&rectangle(0.1, 0.2));
+        let params = AeroParams::default();
+        let (speed, alpha, density, viscosity) = (6.0, 12f64.to_radians(), 1.225, 1.46e-5);
+        let flow = Flow { air: air(12.0, 0.0) * speed, omega: DVec3::ZERO, density, viscosity, params: &params };
+        let loads = StripAirLoads::new(&lattices, &flow);
+        assert_eq!((loads.guard.attached, loads.guard.rest), (1.0, 1.0));
+        assert!(loads.loads.iter().all(|load| load.lattice == 0 && load.weight == 1.0));
+        let strips = &lattices[0].strips;
+        let area: f64 = strips.iter().map(|strip| strip.chord * strip.width).sum();
+        assert!((area - 0.02).abs() < 1e-12, "the strips cover the plate: {area}");
+
+        let (sin, cos) = alpha.sin_cos();
+        let q = 0.5 * density * speed * speed;
+        let (mut edge, mut lattice, mut separated, mut friction) = (0.0, DVec3::ZERO, 0.0, 0.0);
+        let products = products(&motion(flow.air, flow.omega));
+        for (load, strip) in loads.loads.iter().zip(strips) {
+            let (f, s) = (load.load.attached_fraction, strip.chord * strip.width);
+            edge += f * q * PI * s * sin * sin;
+            lattice += strip.attached.as_ref().unwrap().at(&products).0 * density * f;
+            separated += (1.0 - f) * q * 1.16 * s * sin / (0.56 + 0.44 * sin);
+            let reynolds = speed * strip.chord / viscosity;
+            friction += q * cos * s * (2.0 * 1.328 / reynolds.sqrt() + params.extra_friction);
+        }
+        let f = loads.loads[0].load.attached_fraction;
+        println!("attached share {f:.4}; edge {edge:.5} N, separated {separated:.5} N, friction {friction:.6} N");
+        // The test means something only while both kinds of flow carry.
+        assert!(f > 0.05 && f < 0.999, "{f}");
+
+        let parts = loads.force_parts(|_| true);
+        println!("{parts:?}");
+        let close = |got: DVec3, want: DVec3| got.distance(want) <= 1e-9 * want.length().max(1e-6);
+        // Air from below pushes the plate up; friction drags it back.
+        assert!(close(parts.edge_vortices, DVec3::Y * edge), "edge vortices {} against {edge}", parts.edge_vortices);
+        assert!(close(parts.lattice, lattice), "lattice {} against {lattice}", parts.lattice);
+        assert!(close(parts.separated, DVec3::Y * separated), "separated {} against {separated}", parts.separated);
+        assert!(close(parts.friction, -DVec3::X * friction), "friction {} against {friction}", parts.friction);
+        assert_eq!(parts.rotational_lift, DVec3::ZERO);
+    }
+
     #[test]
     fn a_spinning_plate_in_still_air_is_braked() {
         let lattices = lattices(&rectangle(0.1, 0.2));
