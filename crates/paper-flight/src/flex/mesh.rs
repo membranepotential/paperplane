@@ -366,18 +366,20 @@ mod tests {
     /// panel's mesh. For a rectangle the points of the equilateral lattice
     /// that lie `CLEARANCE` edges inside it can be counted row by row: row
     /// `j` lies at `y = j · edge · √3 / 2` and holds the points
-    /// `x = (i + shift) · edge`, `shift` ½ on odd rows. The rectangle lies
-    /// off the origin, so a row or a column lost at either end shows.
+    /// `x = (i + shift) · edge`, `shift` ½ on odd rows. The rectangle
+    /// reaches below the origin, and a clear point lies in the first and
+    /// the last row and column that the lattice looks at, so a row or a
+    /// column lost at either end shows.
     #[test]
     fn the_inner_points_of_a_rectangle_are_the_lattice_points_clear_of_its_sides() {
-        let (low, high, edge) = (DVec2::new(0.331, 0.217), DVec2::new(0.837, 0.611), 0.05);
+        let (low, high, edge) = (DVec2::new(-0.299, -0.283), DVec2::new(0.837, 0.641), 0.05);
         let rectangle = [low, DVec2::new(high.x, low.y), high, DVec2::new(low.x, high.y)];
         let points = lattice(&rectangle, edge);
         let (row, margin) = (edge * 3f64.sqrt() / 2.0, CLEARANCE * edge);
         let expected: i64 = (-100i64..100)
             .filter(|&j| (low.y + margin..=high.y - margin).contains(&(j as f64 * row)))
             .map(|j| {
-                let shift = if j.rem_euclid(2) == 1 { 0.5 } else { 0.0 };
+                let shift = if j % 2 != 0 { 0.5 } else { 0.0 };
                 let first = ((low.x + margin) / edge - shift).ceil() as i64;
                 let last = ((high.x - margin) / edge - shift).floor() as i64;
                 last - first + 1
@@ -385,6 +387,9 @@ mod tests {
             .sum();
         assert_eq!(points.len() as i64, expected);
         assert!(expected > 50, "{expected}");
+        // The lattice is laid from the sheet's origin, so that the lattices
+        // of all panels of a sheet are one: the origin is one of its points.
+        assert!(points.contains(&DVec2::ZERO));
         // Every point is clear of the sides, and its nearest neighbour is
         // one edge away: the lattice is equilateral.
         for p in &points {

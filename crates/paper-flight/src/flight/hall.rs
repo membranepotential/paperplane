@@ -650,8 +650,10 @@ mod tests {
         near(depth(-9.3, 2.0, 0.0), Obstacle::BackWall, 0.3);
         near(depth(111.4, 2.0, 0.0), Obstacle::FarWall, 0.4);
         // In the arch at 3 m: 0.15 beyond its inner face, 0.12 from either
-        // side face; then 0.05 beyond the inner face, 0.07 from a side.
+        // side face; 0.03 from a side; then 0.05 beyond the inner face,
+        // 0.07 from a side.
         near(depth(3.0, 2.0, 14.6), Obstacle::SideWall, 0.12);
+        near(depth(3.09, 2.0, 14.6), Obstacle::SideWall, 0.03);
         near(depth(3.05, 2.0, 14.5), Obstacle::SideWall, 0.05);
         // Under the ridge the arch is a roof beam: 0.1 into it from below.
         near(depth(2.99, HALL.ridge_height() - 0.45, 0.0), Obstacle::RoofBeam, 0.1);
