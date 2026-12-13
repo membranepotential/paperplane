@@ -11,7 +11,7 @@
 
 use paper_fold::Step;
 
-use super::event::{Answer, MoveAnswer, MoveName, ShelfAction};
+use super::event::{Answer, ArrowPart, MoveAnswer, MoveName, ShelfAction};
 
 /// Something a screen or the shell's own panels know of a frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +37,13 @@ pub enum Noted {
         reason: String,
     },
     Shelf(ShelfAction),
+    /// A drag of the throw arrow ended: see [`super::Event::ArrowSet`].
+    ArrowSet {
+        part: ArrowPart,
+        speed: f64,
+        elevation: f64,
+        heading: f64,
+    },
     /// A dialog, by its test name, was answered.
     Answered {
         dialog: &'static str,

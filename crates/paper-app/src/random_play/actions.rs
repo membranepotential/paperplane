@@ -131,8 +131,9 @@ pub struct Drag {
     pub by: [f32; 2],
     /// How many frames the move takes.
     pub frames: u8,
-    /// Alt is held from the press to the release.
-    pub alt: bool,
+    /// The key held from the press to the release: Alt for the fold
+    /// screen's free line, Shift to scrub a flight (D119).
+    pub held: Held,
     pub middle: Middle,
     /// The system takes the touch away at the end, or for the mouse the
     /// window loses the focus there: no release follows.
@@ -327,7 +328,8 @@ pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
                     let toward = if dice.chance(0.5) { 1.0 } else { -1.0 };
                     let by = [toward * (rect.width() + dice.between(0.0, 200.0)), dice.between(-10.0, 10.0)];
                     let start = dice.between(0.0, 1.0);
-                    let drag = Drag { device, by, frames: 6, alt: false, middle: Middle::Nothing, cancelled: false };
+                    let drag =
+                        Drag { device, by, frames: 6, held: Held::Nothing, middle: Middle::Nothing, cancelled: false };
                     Action::Point(Place::Control { name: name.clone(), at: [start, 0.5] }, Gesture::Drag(drag))
                 }
                 None => Action::Wait(0.0),
@@ -430,7 +432,13 @@ fn drag(dice: &mut Dice, device: Device, by: Vec2) -> Drag {
         device,
         by: [by.x, by.y],
         frames: *dice.pick(&[2, 6, 12, 30]).expect("some"),
-        alt: dice.chance(0.15),
+        // One draw, as when this was Alt alone, so that older seeds play
+        // as before up to the drags that now hold Shift.
+        held: match dice.unit() {
+            share if share < 0.10 => Held::Alt,
+            share if share < 0.15 => Held::Shift,
+            _ => Held::Nothing,
+        },
         middle,
         cancelled: dice.chance(0.1),
     }
@@ -505,13 +513,13 @@ fn gesture_code(gesture: &Gesture) -> String {
         Gesture::Click(device) => format!("Gesture::Click(Device::{device:?})"),
         Gesture::DoubleClick(device) => format!("Gesture::DoubleClick(Device::{device:?})"),
         Gesture::LongPress(device, seconds) => format!("Gesture::LongPress(Device::{device:?}, {})", number(*seconds)),
-        Gesture::Drag(Drag { device, by, frames, alt, middle, cancelled }) => {
+        Gesture::Drag(Drag { device, by, frames, held, middle, cancelled }) => {
             let middle = match middle {
                 Middle::Time(seconds) => format!("Middle::Time({})", number(*seconds)),
                 other => format!("Middle::{other:?}"),
             };
             format!(
-                "Gesture::Drag(Drag {{ device: Device::{device:?}, by: {}, frames: {frames}, alt: {alt}, middle: {middle}, cancelled: {cancelled} }})",
+                "Gesture::Drag(Drag {{ device: Device::{device:?}, by: {}, frames: {frames}, held: Held::{held:?}, middle: {middle}, cancelled: {cancelled} }})",
                 pair(*by)
             )
         }

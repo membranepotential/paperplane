@@ -7,7 +7,7 @@ use egui::Pos2;
 
 use super::{Player, off_the_aim};
 use crate::throw_stage::phase::{Phase, SetThrow, ThrowOrigin};
-use crate::throw_stage::settings::{CHARGE_TIME, Paper, ThrowMode, ThrowSettings, scatter};
+use crate::throw_stage::settings::{Paper, SHORT_PRESS, ThrowMode, ThrowSettings, scatter};
 
 /// How a player of these tests presses a control and throws by aim and hold.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,16 +32,28 @@ impl Player {
         hit.unwrap_or_else(|error| panic!("{with:?}: {error}"));
     }
 
-    /// Aims at `at`, holds for `seconds` and lets go.
+    /// Turns the throw arrow's shaft toward `at` (D118), then holds the
+    /// plane for `seconds` and lets go (D117).
     fn aim_and_hold(&mut self, with: With, at: Pos2, seconds: f64) {
+        let shaft = self.handle("throw-arrow-shaft");
         match with {
-            With::Mouse => self.press(at),
-            With::Finger => self.finger_down(at),
+            With::Mouse => self.aim_at(at),
+            With::Finger => {
+                self.finger_down(shaft);
+                self.finger_to(shaft.lerp(at, 0.5));
+                self.finger_to(at);
+                self.finger_up(at);
+            }
+        }
+        let plane = self.plane_at();
+        match with {
+            With::Mouse => self.press(plane),
+            With::Finger => self.finger_down(plane),
         }
         self.app.advance(seconds);
         match with {
-            With::Mouse => self.release(at),
-            With::Finger => self.finger_up(at),
+            With::Mouse => self.release(plane),
+            With::Finger => self.finger_up(plane),
         }
     }
 
@@ -98,7 +110,7 @@ fn throw_again_and_repeat_the_throw_keep_the_first_throw_for_thirty_rounds() {
         }
         let Some(ThrowOrigin::Player(first)) = player.phase().origin() else { panic!("{case}: the player threw") };
         assert_eq!(first.mode(), mode, "{case}");
-        let (aim, fields) = (player.state().aim, player.state().settings());
+        let (aim, fields) = (player.state().aim(), player.state().settings());
         let mut speeds = Vec::new();
         for round in 0..30 {
             player.land();
@@ -126,7 +138,7 @@ fn throw_again_and_repeat_the_throw_keep_the_first_throw_for_thirty_rounds() {
             assert_eq!(origin, ThrowOrigin::Repeat(first), "{case}, round {round}: a repeat of the first throw");
             let thrown = player.thrown();
             assert_repeats(&thrown, first, &mut player, &format!("{case}, round {round}"));
-            assert_eq!(player.state().aim, aim, "{case}, round {round}: no throw moves the aim");
+            assert_eq!(player.state().aim(), aim, "{case}, round {round}: no throw moves the aim");
             if mode == ThrowMode::Exact {
                 assert_eq!(player.state().settings(), fields, "{case}, round {round}: the fields stay");
             }
@@ -138,7 +150,7 @@ fn throw_again_and_repeat_the_throw_keep_the_first_throw_for_thirty_rounds() {
 }
 
 /// A pointer that crosses the hall on its way to a button aims nothing: the
-/// aim moves from a press on the hall. So "Repeat the throw" after "Throw
+/// aim moves with a drag of the throw arrow (D118). So "Repeat the throw" after "Throw
 /// again" throws where the last throw went, wherever the pointer went in
 /// between (review R21: the aim went from 15° up to 9.6° down on the way to
 /// the tool row).
@@ -146,12 +158,17 @@ fn throw_again_and_repeat_the_throw_keep_the_first_throw_for_thirty_rounds() {
 fn a_pointer_that_crosses_the_hall_moves_neither_the_aim_nor_the_repeat() {
     let mut player = Player::desktop();
     let at = player.in_view(0.4, 0.6);
+    let gauge = player.session().gauge();
+    let arrow_charge = player.state().charge(gauge);
     player.aim_and_hold(With::Mouse, at, 0.5);
     let Some(ThrowOrigin::Player(first)) = player.phase().origin() else { panic!("the player threw") };
-    let aim = player.state().aim;
+    let aim = player.state().aim();
     let SetThrow::Aimed { aim: set, charge } = first else { panic!("thrown by aim and hold: {first:?}") };
     assert_eq!(set, aim, "the last throw has the aim of the press");
-    assert!((charge.fraction() - 0.5 / CHARGE_TIME).abs() < 1e-9, "and the charge of half a second: {charge:?}");
+    assert!(
+        (charge.fraction() - arrow_charge.raised(0.5 - SHORT_PRESS).fraction()).abs() < 1e-9,
+        "and the arrow's charge, raised by half a second: {charge:?}"
+    );
     player.land();
     player.settle();
     player.app.click("throw-again").expect("the card offers it");
@@ -160,7 +177,7 @@ fn a_pointer_that_crosses_the_hall_moves_neither_the_aim_nor_the_repeat() {
         let over = player.in_view(across, up);
         player.app.mouse_move(over);
         player.app.advance(0.1);
-        assert_eq!(player.state().aim, aim, "the pointer at {over:?} aims nothing");
+        assert_eq!(player.state().aim(), aim, "the pointer at {over:?} aims nothing");
     }
     player.app.click("throw-repeat").expect("the tool row offers it");
     assert_eq!(player.flying().origin, ThrowOrigin::Repeat(first));
@@ -215,7 +232,7 @@ fn repeat_the_throw_is_on_while_there_is_a_throw_to_repeat() {
     let mut player = Player::desktop();
     let on = |player: &Player| player.app.control("throw-repeat").expect("it is there in every phase").enabled;
     assert!(!on(&player) && player.phase().to_repeat().is_none(), "no throw yet");
-    let at = player.in_view(0.5, 0.5);
+    let at = player.plane_at();
     player.press(at);
     player.app.advance(0.3);
     assert!(!on(&player), "while a throw is charged");

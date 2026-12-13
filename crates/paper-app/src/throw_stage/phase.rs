@@ -12,7 +12,7 @@ use super::camera::Shot;
 use super::flight::{Airframe, Flight, Flown, Pace, Path};
 use super::rest::Rest;
 use super::scene::touch_point;
-use super::settings::{Aim, Charge, Gauge, Paper, ThrowMode, ThrowSettings};
+use super::settings::{Aim, Charge, Gauge, Paper, SHORT_PRESS, ThrowMode, ThrowSettings};
 use super::told::ToldFlight;
 use super::{SPOT_IN_PICTURE, along, flight, release_point};
 use crate::view::Bounds;
@@ -121,6 +121,17 @@ impl Phase {
             Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) | Phase::SeriesDone(_) => None,
         }
     }
+
+    /// The finished flight the stage shows with its timeline, and the
+    /// moment of it that shows: its end on the result, or where the replay
+    /// stands.
+    pub(super) fn shown(&self) -> Option<(&Flown, f64)> {
+        match self {
+            Phase::Landed(landed) => Some((&landed.flown, landed.flown.duration())),
+            Phase::Replay(replay) => Some((&replay.landed.flown, replay.time)),
+            Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) | Phase::SeriesDone(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -157,9 +168,25 @@ pub(super) enum Waiting {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Charging {
-    /// Seconds the press has lasted, as the gauge shows them.
+    /// Seconds the press has lasted.
     pub(super) held: f64,
     pub(super) by: Trigger,
+}
+
+impl Charging {
+    /// What a release now throws (D117): the arrow's strength `set` within
+    /// a short press, then `set` raised by the time held since. A hold
+    /// starts where the arrow stands, so no press throws weaker than the
+    /// arrow says and the arrow grows from its set length without a jump.
+    pub(super) fn charge(self, set: Charge) -> Charge {
+        set.raised((self.held - SHORT_PRESS).max(0.0))
+    }
+
+    /// Whether the hold is longer than a short press: from then on it
+    /// charges, and the gauge and the Cancel field show.
+    pub(super) fn charges(self) -> bool {
+        self.held >= SHORT_PRESS
+    }
 }
 
 /// What charges a throw.

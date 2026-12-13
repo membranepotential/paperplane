@@ -32,7 +32,8 @@
 //! | `session` | One visit to the step: the frame in order, the transitions of the phase, the throws they start. |
 //! | `phase` | [`Phase`](phase::Phase), a variant per state of the step, and the data of each state. |
 //! | `controls` | What the player does on the 3D view and with the keys in one frame, read from egui once. |
-//! | `scene` | The 3D view of a session: the plane, the trail, the arc, earlier throws, the camera. |
+//! | `scene` | The 3D view of a session: the plane, its arrow, the trail, earlier throws, the camera. |
+//! | `arrow` | The throw arrow (D118): where it lies, which part a press takes hold of (D117), the values a drag of it sets. |
 //! | `told` | What the stage tells the journal, the browser's test interface and the random player ([`Told`]). |
 //! | `settings` | The throw settings, the aim, the charge gauge's scale, the seeded release error and the scatter of a series. |
 //! | `flight` | A plane as a flight needs it, a flight in progress with its budget of physics steps per frame, and a finished flight with the report of `paper-flight` on it. Stiff or bending paper (D73) is chosen there, in `Stepper::new`. |
@@ -56,6 +57,7 @@ pub mod flight;
 pub mod settings;
 pub mod text;
 
+mod arrow;
 mod balance;
 mod camera;
 mod hud;
@@ -81,10 +83,11 @@ use paper_flight::{Environment, ModelError, ThrowParams};
 use paper_geom::{Angle, DVec3};
 use paper_render::{Camera, Pose};
 
+use self::arrow::Arrow;
 use self::flight::{Airframes, FAST_STEPS_PER_FRAME, Missing};
 use self::panels::Command;
 use self::record::Log;
-use self::settings::{Aim, Paper, ReleaseAngles, ThrowMode, ThrowSettings};
+use self::settings::{Aim, Charge, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, aim, range};
 use crate::plane::FlightReady;
 use crate::screen::{CameraRequest, Placed, Request, SceneContent, ScreenFrame, ScreenOutput};
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
@@ -125,8 +128,6 @@ const FARTHEST_PLACE: f64 = 0.6;
 /// contact, if they are no further apart than this, in metres.
 const SPOT_IN_PICTURE: f64 = 1.0;
 
-/// Seconds between two points of the drawn arc.
-const ARC_STEP: f64 = 0.02;
 /// While a throw is charged, the hand draws the plane back by up to this
 /// many metres, as an arm does.
 const DRAW_BACK: f64 = 0.3;
@@ -194,16 +195,17 @@ impl Tab for ThrowTab {
 pub struct ThrowState {
     pub tab: ThrowTab,
     pub mode: ThrowMode,
-    /// The exact fields (D18): launch speed in metres per second, and the
-    /// angles. After any throw they hold the values of that throw, with the
-    /// error of the arm if it had one.
+    /// The throw as the player set it (D18, D118): launch speed in metres
+    /// per second, and the angles. Both ways of throwing read the same
+    /// values, so the arrow, the panel and the throw agree in either and a
+    /// switch between them changes nothing. By aim and hold the angle and
+    /// the direction are the aim ([`ThrowState::aim`]) and the speed is the
+    /// arrow's strength, which a short press on the plane throws; tilt and
+    /// bank are for the exact values only. No throw changes the aim: every
+    /// throw by aim and hold, the repeats too, throws it with a new error
+    /// of the arm (see [`ThrowOrigin`](phase::ThrowOrigin)).
     pub speed: f64,
     pub angles: ReleaseAngles,
-    /// Where a throw by aim and hold points. It is what the player set with
-    /// the pointer or the arrow keys, and no throw changes it. Every throw
-    /// by aim and hold, the repeats too, throws it with a new error of the
-    /// arm (see [`ThrowOrigin`](phase::ThrowOrigin)).
-    aim: Aim,
     /// The switch "Paper bends" (D73): how the next throw flies. It is kept
     /// in memory only, so every session starts with stiff paper.
     pub paper: Paper,
@@ -217,15 +219,15 @@ pub struct ThrowState {
 }
 
 impl Default for ThrowState {
-    /// A casual throw: 6 m/s (research note 08, "Throw parameter ranges and
-    /// defaults").
+    /// A firm throw: the middle of the charge gauge of a plane that takes
+    /// ordinary throws, about 8.7 m/s (research note 08, "Release speeds":
+    /// a Basic Dart thrown in a gym flew at 8.4 to 9.5 m/s).
     fn default() -> Self {
         ThrowState {
             tab: ThrowTab::default(),
             mode: ThrowMode::default(),
-            speed: 6.0,
+            speed: Gauge::default().speed(Charge::MIDDLE),
             angles: ReleaseAngles::default(),
-            aim: Aim::default(),
             // Off at the start of every session (D73).
             paper: Paper::Stiff,
             throws: 0,
@@ -246,18 +248,81 @@ impl ThrowState {
         ThrowSettings { speed: self.speed, angles: self.angles }
     }
 
+    /// Where a throw by aim and hold points: the angle and the direction
+    /// of the throw as set.
+    pub(super) fn aim(&self) -> Aim {
+        Aim { elevation: self.angles.elevation, heading: self.angles.heading }
+    }
+
+    fn set_aim(&mut self, aim: Aim) {
+        (self.angles.elevation, self.angles.heading) = (aim.elevation, aim.heading);
+    }
+
+    /// How full the charge gauge `gauge` stands for the speed set: what a
+    /// short press on the plane throws by aim and hold. A speed set by
+    /// numbers below the plane's gentlest toss is cut to the gauge.
+    pub(super) fn charge(&self, gauge: Gauge) -> Charge {
+        gauge.charge(self.speed)
+    }
+
     /// The release angles of the mark "can fold up" for the next throw as
     /// the panel stands (D77): the exact fields, or the aim.
     fn mark_angles(&self) -> ReleaseAngles {
         match self.mode {
             ThrowMode::Exact => mark_angles(ThrowMode::Exact, self.angles),
-            ThrowMode::AimAndHold => mark_angles(ThrowMode::AimAndHold, self.aim.with(0.0).angles),
+            ThrowMode::AimAndHold => mark_angles(ThrowMode::AimAndHold, self.aim().with(0.0).angles),
         }
     }
 
-    fn hold(&mut self, thrown: ThrowSettings) {
-        self.speed = thrown.speed;
-        self.angles = thrown.angles;
+    /// What the throw arrow shows (D118), read from the values the panel
+    /// shows too. By aim and hold the strength is the one a short press
+    /// throws, on the plane's gauge.
+    fn arrow(&self, gauge: Gauge) -> Arrow {
+        let speed = match self.mode {
+            ThrowMode::Exact => self.speed,
+            ThrowMode::AimAndHold => gauge.speed(self.charge(gauge)),
+        };
+        Arrow { elevation: self.angles.elevation, heading: self.angles.heading, speed }
+    }
+
+    /// Sets what the throw arrow shows to `arrow` ([`ThrowState::arrow`]).
+    fn set_arrow(&mut self, arrow: Arrow, gauge: Gauge) {
+        // A strength that did not change keeps the speed set exactly: by aim
+        // and hold the arrow shows it cut to the gauge, and the way from a
+        // speed to a charge and back rounds.
+        if arrow.speed != self.arrow(gauge).speed {
+            self.speed = arrow.speed;
+        }
+        self.set_aim(Aim { elevation: arrow.elevation, heading: arrow.heading });
+    }
+
+    /// What the throw arrow may be set to: the ranges of the exact fields,
+    /// or those of the aim's keys and of the charge gauge.
+    fn arrow_limits(&self, gauge: Gauge) -> arrow::Limits {
+        let speed_step = 0.1;
+        match self.mode {
+            ThrowMode::Exact => {
+                arrow::Limits { elevation: range::ELEVATION, heading: range::HEADING, speed: range::SPEED, speed_step }
+            }
+            ThrowMode::AimAndHold => arrow::Limits {
+                elevation: aim::LOWEST..=aim::HIGHEST,
+                heading: -aim::WIDEST..=aim::WIDEST,
+                speed: gauge.speed(Charge::EMPTY)..=gauge.speed(Charge::FULL),
+                speed_step,
+            },
+        }
+    }
+
+    /// The throw the arrow `arrow` sets up: with the tilt and bank of the
+    /// exact fields, or as the aim throws.
+    fn arrow_throw(&self, arrow: Arrow) -> ThrowSettings {
+        match self.mode {
+            ThrowMode::Exact => ThrowSettings {
+                speed: arrow.speed,
+                angles: ReleaseAngles { elevation: arrow.elevation, heading: arrow.heading, ..self.angles },
+            },
+            ThrowMode::AimAndHold => Aim { elevation: arrow.elevation, heading: arrow.heading }.with(arrow.speed),
+        }
     }
 
     /// What is still to work out before `plane` can be thrown without a

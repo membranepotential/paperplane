@@ -11,7 +11,7 @@ use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::{App, Step};
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
-use crate::throw_stage::settings::{Paper, ThrowMode};
+use crate::throw_stage::settings::{Paper, SHORT_PRESS, ThrowMode};
 use crate::throw_stage::{release_point, text};
 use crate::ui::layout::Form;
 use crate::ui::room::{FOR_A_FINGER, FOR_A_MOUSE};
@@ -176,7 +176,7 @@ fn the_hints_fit_the_narrowest_phone() {
             assert!(player.app.shows_text(hint), "{width} pt: \"{hint}\" shows whole, not {:?}", cut(player));
         };
         shows(&player, text::HINT_AIM_TOUCH);
-        let aim = player.in_view(0.6, 0.6);
+        let aim = player.plane_at();
         player.finger_down(aim);
         player.app.advance(0.3);
         shows(&player, text::HINT_CHARGING_TOUCH);
@@ -184,7 +184,11 @@ fn the_hints_fit_the_narrowest_phone() {
         player.app.advance(FRAME);
         shows(&player, text::HINT_FLYING_TOUCH);
         player.land();
-        shows(&player, text::HINT_LANDED_TOUCH);
+        // Where the plane lies covered, the hint names "Throw again".
+        let landed = [text::HINT_LANDED_TOUCH, text::HINT_LANDED_HIDDEN_TOUCH];
+        let hint = landed.into_iter().find(|hint| player.app.shows_text(hint)).unwrap_or(landed[0]);
+        shows(&player, hint);
+        assert!(!player.app.is_visible("throw-scrub-hint"), "{width} pt: no Shift on a touch screen (D119)");
         player.settle();
         player.app.click("replay").expect("the card offers it");
         shows(&player, text::HINT_REPLAY_TOUCH);
@@ -223,7 +227,7 @@ fn the_hints_fit_beside_the_side_panels() {
             assert!(player.app.shows_text(hint), "{width} pt: \"{hint}\" shows whole, not {:?}", cut(player));
         };
         shows(&player, text::HINT_AIM);
-        let aim = player.in_view(0.6, 0.6);
+        let aim = player.plane_at();
         player.press(aim);
         player.app.advance(0.3);
         shows(&player, text::HINT_CHARGING);
@@ -267,7 +271,7 @@ fn the_charge_gauge_covers_neither_the_plane_nor_the_finger() {
         let hand = player.on_screen(release_point()).expect("the hand is in the picture");
         // With the key, and with a press right at the plane.
         player.key_down(Key::Space);
-        player.app.advance(0.2);
+        player.app.advance(SHORT_PRESS + 0.2);
         let view = player.view();
         let gauge = player.app.control("charge-gauge").unwrap_or_else(|| panic!("{name}: the gauge shows")).rect;
         assert!(view.contains_rect(gauge), "{name}: the gauge is on the hall: {gauge:?} in {view:?}");
@@ -276,13 +280,14 @@ fn the_charge_gauge_covers_neither_the_plane_nor_the_finger() {
         player.key_up(Key::Escape);
         player.key_up(Key::Space);
 
-        let near = hand + egui::vec2(-30.0, 10.0);
+        // On the plane, where a press takes it (D117).
+        let near = player.plane_at();
         if touch {
             player.finger_down(near)
         } else {
             player.press(near)
         };
-        player.app.advance(0.2);
+        player.app.advance(SHORT_PRESS + 0.2);
         let gauge = player.app.control("charge-gauge").unwrap_or_else(|| panic!("{name}: the gauge shows")).rect;
         assert!(view.contains_rect(gauge), "{name}: {gauge:?} in {view:?}");
         assert!(!gauge.contains(hand), "{name}: pressed near the plane, the gauge at {gauge:?} covers it");
@@ -464,7 +469,8 @@ fn turn_the_view(player: &mut Player, finger: bool) {
         ["software-warning", "card-show", "camera-follow", "throw-result", "throw-timeline", "throw-hint"];
     let covered: Vec<Rect> = over_the_view
         .into_iter()
-        .chain(["throw", "throw-series", "throw-repeat"])
+        // A press on the plane or its arrow is theirs (D117, D118).
+        .chain(["throw", "throw-series", "throw-repeat", "throw-plane", "throw-arrow-head", "throw-arrow-shaft"])
         .filter_map(|name| player.app.control(name).map(|control| control.whole.expand(4.0)))
         .collect();
     let grid = (1..20).flat_map(|down| (1..20).map(move |across| (across as f32 / 20.0, down as f32 / 20.0)));

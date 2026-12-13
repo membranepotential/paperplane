@@ -5,13 +5,16 @@
 use egui::{Event, Key, PointerButton, Pos2, Rect, TouchPhase, Ui, Vec2};
 
 use super::ThrowTab;
-use crate::screen::ScreenFrame;
+use crate::screen::{Projection, ScreenFrame};
 
 /// What the player does on the 3D view and with the keys in one frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Controls {
     /// The free part of the view.
     pub(super) view: Rect,
+    /// How the world appears in the window: where the plane and its arrow
+    /// are on screen (D117, D118).
+    pub(super) projection: Projection,
     /// The main button or a finger went down on the view in this frame,
     /// here. Also when it came up again within the frame, as a tap does on
     /// a device that draws slowly.
@@ -39,6 +42,8 @@ pub(super) struct Controls {
     pub(super) space: KeyHold,
     /// Presses of the arrow keys: to the right, and up.
     pub(super) nudge: (i32, i32),
+    /// Shift is held: a drag sideways scrubs the flight (D119).
+    pub(super) shift: bool,
 }
 
 /// How the player turns, zooms and moves the view in one frame (D91,
@@ -46,9 +51,10 @@ pub(super) struct Controls {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Steer {
     /// A drag on the view with the main button or one finger, in points.
-    /// It counts once egui calls it a drag: a click with a shaky hand skips
-    /// the flight and leaves the camera with the plane. Whether it turns the
-    /// view depends on the phase ([`Steer::turn`]).
+    /// It counts once egui calls it a drag: a click with a shaky hand on the
+    /// plane skips the flight and leaves the camera with it. It turns the
+    /// view unless it holds the plane or the arrow (D117), or scrubs the
+    /// flight (D119): [`Steer::turn`].
     pub(super) primary: Vec2,
     /// A drag on the view with the right button, in points. It turns the
     /// view in every phase, also while the plane is aimed.
@@ -70,7 +76,8 @@ impl Default for Steer {
 
 impl Steer {
     /// The drag that turns the view: the right button's, and the main
-    /// button's if `primary_turns`, which it does not while it aims.
+    /// button's if `primary_turns`, which it does not while it holds the
+    /// plane or the arrow, or scrubs.
     pub(super) fn turn(&self, primary_turns: bool) -> Vec2 {
         self.secondary + if primary_turns { self.primary } else { Vec2::ZERO }
     }
@@ -136,6 +143,7 @@ impl Controls {
             };
             Controls {
                 view: frame.view.rect,
+                projection: frame.view.projection,
                 pressed: pointer.interact_pos().filter(|_| pointer.primary_pressed() && (on_view || clicked)),
                 pointer: pointer.interact_pos(),
                 held: on_view && pointer.primary_down(),
@@ -158,6 +166,7 @@ impl Controls {
                     presses(Key::ArrowRight) - presses(Key::ArrowLeft),
                     presses(Key::ArrowUp) - presses(Key::ArrowDown),
                 ),
+                shift: input.modifiers.shift,
             }
         })
     }

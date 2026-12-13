@@ -59,6 +59,14 @@ Changed on 2026-12-12 with the system's file dialog ([D127](../interface/saving.
 
 A session of format 7 replays as it was played: its `written` and `listed` answers show the sentences they showed then, and the notice after a save fades as it did (`tests/journal_replay.rs`, test `a_session_of_format_7_with_a_save_to_a_file_replays_to_its_end`). A build of format 7 cannot read a log of format 8 that has a dialog's answers in it: it marks those lines as damaged.
 
+Changed on 2026-12-13 with the throw arrow ([D117](../interface/README.md#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view), [D118](../interface/README.md#d118-an-arrow-at-the-plane-sets-the-throw), [D119](../interface/README.md#d119-shift-and-a-drag-sideways-scrub-the-flight)); `FORMAT` is 9:
+
+- New event `arrow_set`: the end of a drag of the throw arrow, with the part dragged (`head` or `shaft`) and the throw the arrow then shows, `speed` in metres per second, `elevation` and `heading` in degrees. A drag that changes nothing writes none. The summary says "throw arrow set by its head: 7.2 m/s, 10° up, 0° across".
+- New controls: `throw-plane`, `throw-arrow-head` and `throw-arrow-shaft`, and `throw-scrub-hint`, the line under the timeline.
+- A press with the main button or one finger on the throw screen's hall means something else. In format 8, by aim and hold, it aimed at its place in the view and charged a throw; now it throws only on the plane, takes the arrow on its head or shaft, and turns the view anywhere else. Shift with a drag sideways moves the replay's moment instead of turning the view.
+
+A replay of a session of format 8 or older that throws by aim and hold with a press on the hall leaves the session at that press: the press now turns the view, no `thrown` event follows, and the check says so at that frame. Sessions that throw with the exact values and "Throw", or that do not throw, replay to their end, as the stored format 7 session does (`tests/journal_replay.rs`). A build of format 8 reads a log of format 9 but does not know `arrow_set`: it marks those lines as damaged.
+
 A downloaded browser log is one file with the three parts in sections: the events, the input record and the kept planes. The commands below read it as they read a folder. After a reload it holds the events of each page load, each from its own `session` line, but the input record and the kept planes of the last page load only. When the tab's log ran full, the oldest lines went; the file then says how many, and keeps the first line of the last page load.
 
 ## The three commands

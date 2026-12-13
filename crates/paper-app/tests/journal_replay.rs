@@ -177,7 +177,7 @@ impl Player {
     }
 }
 
-/// Folds a blank sheet once, sets a hinge, throws, puts the plane back
+/// Folds a blank sheet once, sets a hinge, drags the throw arrow, throws, puts the plane back
 /// with "Throw again", throws once more with "Repeat the throw", saves;
 /// keeps of the states what `watch` asks for.
 fn play(watch: Watch) -> Player {
@@ -218,6 +218,11 @@ fn play(watch: Watch) -> Player {
     if player.core.controls().get("throw-exact").is_some_and(|control| !control.rect.is_negative()) {
         player.click("throw-exact");
     }
+    // A drag of the throw arrow's head (D118): a stronger throw, logged
+    // as `arrow_set`.
+    let head = player.core.controls().get("throw-arrow-head").expect("the arrow shows").rect.center();
+    let shaft = player.core.controls().get("throw-arrow-shaft").expect("the arrow shows").rect.center();
+    player.drag(head, head + (head - shaft) * 0.5);
     player.click("throw");
     player.advance(1.0);
     // The window too small for a while, in flight (D111): the message
@@ -280,6 +285,7 @@ fn a_recorded_session_replays_to_the_same_state_after_every_frame() {
     assert!(kinds.iter().any(|event| matches!(event, Logged::FoldMade { .. })), "{kinds:#?}");
     assert!(kinds.iter().any(|event| matches!(event, Logged::ShapeSettled { .. })), "{kinds:#?}");
     assert!(kinds.iter().any(|event| matches!(event, Logged::Screen { screen: Screen::Throw })));
+    assert!(kinds.iter().any(|event| matches!(event, Logged::ArrowSet { .. })), "{kinds:#?}");
     assert!(kinds.iter().any(|event| matches!(event, Logged::Thrown { .. })), "{kinds:#?}");
     assert!(kinds.iter().any(|event| matches!(event, Logged::Landed { .. })), "{kinds:#?}");
     assert!(kinds.iter().any(|event| matches!(event, Logged::Pressed { control, .. } if control == "menu-save")));
@@ -391,6 +397,7 @@ fn the_summary_numbers_throws_and_rows_and_names_the_frames_of_throw_ends() {
     assert!(text.contains("row 1 made: Valley folds, both sides"), "{text}");
     assert!(!text.contains("row 2 made"), "{text}");
     assert!(text.contains("saved as "), "{text}");
+    assert!(text.contains("throw arrow set by its head: "), "{text}");
     assert!(text.contains("throw 1: "), "{text}");
     assert!(text.contains("throw 1 ended: "), "{text}");
     assert!(text.contains("Totals: 1 fold made"), "{text}");

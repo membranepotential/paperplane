@@ -1,7 +1,9 @@
 /**
- * Throwing in the browser: a preset opens in the Throw step, a throw by aim
- * and hold flies and lands, the exact values throw a typed speed, and
- * "Throw it 20 times" runs to its end.
+ * Throwing in the browser: a preset opens in the Throw step, a press on the
+ * plane throws and a drag beside it throws nothing (D117), a drag of the
+ * throw arrow's head and a tap on the plane throw (D118), a throw by aim and
+ * hold flies and lands, the exact values throw a typed speed, and "Throw it
+ * 20 times" runs to its end.
  *
  * Every test waits for the program's own state, `window.paperplane.throw`
  * (`ThrowStage::told` in `crates/paper-app/src/throw_stage/mod.rs`), never
@@ -74,6 +76,36 @@ async function pressAndGo(page: Page, name: string, testInfo: TestInfo) {
   else await page.mouse.click(x, y);
 }
 
+type Point = { x: number; y: number };
+
+/** The middle of the control `name`, which must be on screen. */
+async function middleOf(page: Page, name: string): Promise<Point> {
+  const rect = (await state(page)).controls[name];
+  expect(rect, `control ${name} is on screen`).toBeTruthy();
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+}
+
+/**
+ * A press at `from` that moves to `to` in a few steps and lets go: with the
+ * mouse, or with a finger through the browser's debugging protocol, as
+ * Playwright has no touch that moves.
+ */
+async function dragFrom(page: Page, from: Point, to: Point, testInfo: TestInfo) {
+  const steps = [0.25, 0.5, 0.75, 1].map((share) => ({ x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share }));
+  if (testInfo.project.use.hasTouch) {
+    const browser = await page.context().newCDPSession(page);
+    await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+    for (const at of steps) await browser.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [at] });
+    await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (const at of steps) await page.mouse.move(at.x, at.y);
+    await page.mouse.up();
+  }
+  await settle(page);
+}
+
 /** What the result card must say of a flight that landed. */
 async function expectACard(page: Page) {
   const { flight } = await thrown(page);
@@ -88,12 +120,33 @@ async function expectACard(page: Page) {
   expect((await state(page)).controls["throw-again"], "the card offers the next throw").toBeTruthy();
 }
 
-test("a throw by aim and hold flies, lands, and the card says what happened", async ({ page }, testInfo) => {
+test("a drag beside the plane throws nothing, and a drag of the arrow's head and a tap on the plane throw", async ({ page }, testInfo) => {
   const problems = await openThrow(page, testInfo);
   const view = (await state(page)).controls["view"];
   expect(view, "the hall is on screen").toBeTruthy();
-  // A little right of the middle, in the lower half: a flat throw down the hall.
-  const aim = { x: view.x + view.width * 0.55, y: view.y + view.height * 0.6 };
+  // High in the view, at its right: the hall beside the plane (D117).
+  const beside = { x: view.x + view.width * 0.85, y: view.y + view.height * 0.3 };
+  await dragFrom(page, beside, { x: beside.x - 60, y: beside.y + 20 }, testInfo);
+  expect((await thrown(page)).phase, "a drag beside the plane turns the view and throws nothing").toBe("aiming");
+
+  // The head of the arrow, dragged away from the plane: a stronger throw (D118).
+  const plane = await middleOf(page, "throw-plane");
+  const head = await middleOf(page, "throw-arrow-head");
+  const away = (at: Point) => Math.hypot(at.x - plane.x, at.y - plane.y);
+  await dragFrom(page, head, { x: head.x + (head.x - plane.x) * 0.5, y: head.y + (head.y - plane.y) * 0.5 }, testInfo);
+  expect(away(await middleOf(page, "throw-arrow-head")), "the head follows the drag").toBeGreaterThan(away(head) + 5);
+  expect((await thrown(page)).phase, "a drag of the arrow throws nothing").toBe("aiming");
+
+  await pressAndGo(page, "throw-plane", testInfo);
+  await reaches(page, "landed");
+  await expectACard(page);
+  expect(problems).toEqual([]);
+});
+
+test("a throw by aim and hold flies, lands, and the card says what happened", async ({ page }, testInfo) => {
+  const problems = await openThrow(page, testInfo);
+  // A press on the plane, held: it charges (D117).
+  const aim = await middleOf(page, "throw-plane");
 
   // Press, hold a set time, let go: with the mouse, and with a finger on
   // the phone. Playwright has no touch that is held, so the finger goes
@@ -102,14 +155,14 @@ test("a throw by aim and hold flies, lands, and the card says what happened", as
     const browser = await page.context().newCDPSession(page);
     await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [aim] });
     await reaches(page, "charging");
-    expect((await state(page)).controls["charge-gauge"], "the gauge shows while the finger holds").toBeTruthy();
+    await expect.poll(async () => (await state(page)).controls["charge-gauge"], { message: "the gauge shows while the finger holds" }).toBeTruthy();
     await page.waitForTimeout(HOLD);
     await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   } else {
     await page.mouse.move(aim.x, aim.y);
     await page.mouse.down();
     await reaches(page, "charging");
-    expect((await state(page)).controls["charge-gauge"], "the gauge shows while the button is down").toBeTruthy();
+    await expect.poll(async () => (await state(page)).controls["charge-gauge"], { message: "the gauge shows while the button is down" }).toBeTruthy();
     await page.waitForTimeout(HOLD);
     await page.mouse.up();
   }

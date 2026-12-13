@@ -142,6 +142,9 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D114](interface/README.md#d114-a-bend-line-is-marked-on-the-shaped-plane) | A bend line is marked on the shaped plane | [interface/](interface/README.md) |
 | [D115](interface/README.md#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does) | Not built: arrows for weight, lift and drag show why the plane flies as it does | [interface/](interface/README.md) |
 | [D116](interface/README.md#d116-no-bar-at-the-bottom-the-hint-stands-under-the-tools-and-the-timeline-floats) | No bar at the bottom; the hint stands under the tools and the timeline floats | [interface/](interface/README.md) |
+| [D117](interface/README.md#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view) | A press on the plane throws and a press beside it turns the view | [interface/](interface/README.md) |
+| [D118](interface/README.md#d118-an-arrow-at-the-plane-sets-the-throw) | An arrow at the plane sets the throw | [interface/](interface/README.md) |
+| [D119](interface/README.md#d119-shift-and-a-drag-sideways-scrub-the-flight) | Shift and a drag sideways scrub the flight | [interface/](interface/README.md) |
 | [D120](interface/README.md#d120-other-folds-opens-without-a-line-and-says-what-each-fold-needs) | "Other folds" opens without a line and says what each fold needs | [interface/](interface/README.md) |
 | [D121](interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it) | A point dragged onto an edge or a crease lands on it | [interface/](interface/README.md) |
 | [D127](interface/saving.md#d127-natively-a-plane-file-goes-through-the-systems-file-dialog) | Natively a plane file goes through the system's file dialog | [interface/](interface/saving.md) |

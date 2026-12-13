@@ -123,7 +123,7 @@ fn a_click_the_space_key_and_the_button_skip_to_the_end() {
         long_throw(&mut player);
         player.app.advance(0.5);
         match skip {
-            "click" => player.app.click("view").expect("the view is there"),
+            "click" => player.app.click("throw-plane").expect("the flying plane takes presses"),
             "key" => player.app.key(Key::Space),
             _ => player.app.click("throw-skip").expect("the tool row offers it"),
         }
@@ -141,15 +141,17 @@ fn a_click_the_space_key_and_the_button_skip_to_the_end() {
     }
 }
 
-/// The second click of a double click that threw does not skip the flight.
+/// The second click of a double click on the plane that threw does not
+/// skip the flight.
 #[test]
 fn a_click_right_after_the_release_does_not_skip() {
     let mut player = Player::desktop();
-    player.app.tap_lasting("view", 0.0).expect("the view is there");
-    player.app.click("view").expect("the view is there");
+    player.app.advance(FRAME);
+    player.app.tap_lasting("throw-plane", 0.0).expect("the plane takes presses");
+    player.app.click("throw-plane").expect("the flying plane takes presses");
     assert_eq!(player.flying().pace, Pace::RealTime, "the flight is shown");
     player.app.advance(0.4);
-    player.app.click("view").expect("the view is there");
+    player.app.click("throw-plane").expect("the flying plane takes presses");
     assert!(!matches!(player.phase(), Phase::Flying(flying) if flying.pace == Pace::RealTime), "a later click skips");
 }
 
@@ -204,11 +206,11 @@ fn change_the_plane_opens_the_step_in_which_the_tip_is_followed() {
 #[test]
 fn repeat_the_throw_by_aim_and_hold_repeats_the_aim_with_the_scatter_of_a_series() {
     let mut player = Player::desktop();
-    let at = player.in_view(0.4, 0.55);
+    let at = player.plane_at();
     player.press(at);
     player.app.advance(1.0);
     player.release(at);
-    let aim = player.state().aim;
+    let aim = player.state().aim();
     let strength = player.flying().flight.thrown().speed;
     let mut throws = Vec::new();
     for _ in 0..6 {
@@ -224,7 +226,7 @@ fn repeat_the_throw_by_aim_and_hold_repeats_the_aim_with_the_scatter_of_a_series
         assert!(thrown.angles.bank.degrees().abs() <= scatter::BANK, "{thrown:?}");
     }
     assert!(throws.windows(2).all(|pair| pair[0].angles != pair[1].angles), "another release each time");
-    assert_eq!(player.state().aim, aim, "no throw moves the aim");
+    assert_eq!(player.state().aim(), aim, "no throw moves the aim");
     assert_eq!(player.state().mode, ThrowMode::AimAndHold);
 }
 
@@ -233,11 +235,11 @@ fn repeat_the_throw_by_aim_and_hold_repeats_the_aim_with_the_scatter_of_a_series
 #[test]
 fn twenty_throws_by_aim_and_hold_repeat_the_aim() {
     let mut player = Player::desktop();
-    let at = player.in_view(0.4, 0.55);
+    let at = player.plane_at();
     player.press(at);
     player.app.advance(1.0);
     player.release(at);
-    let aim = player.state().aim;
+    let aim = player.state().aim();
     let speed = player.flying().flight.thrown().speed;
     player.land();
     player.app.click("throw-series").expect("the tool row offers it");

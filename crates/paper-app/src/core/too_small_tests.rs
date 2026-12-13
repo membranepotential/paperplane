@@ -25,11 +25,16 @@ fn state(app: &Headless) -> String {
 }
 
 /// What the player sees besides the 3D: the controls with their places,
-/// the keyboard's focus, the sheet and the notice.
+/// the keyboard's focus, the sheet and the notice. `throw-plane` is left
+/// out: it follows the plane, which flies on when the window grows back.
 fn shown(app: &Headless) -> String {
     let core = app.core();
-    let controls: Vec<_> =
-        core.controls().iter().map(|(id, control)| (id.as_str().to_owned(), control.rect, control.enabled)).collect();
+    let controls: Vec<_> = core
+        .controls()
+        .iter()
+        .filter(|(id, _)| id.as_str() != "throw-plane")
+        .map(|(id, control)| (id.as_str().to_owned(), control.rect, control.enabled))
+        .collect();
     let focus = core.egui_ctx().memory(|memory| memory.focused());
     format!("{controls:#?}\n{focus:?}\n{}\n{:?}", core.sheet_open(), core.notice_shown())
 }

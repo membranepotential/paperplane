@@ -204,7 +204,7 @@ pub struct SceneContent {
     /// A flap shown where a fold would put it.
     pub ghost: Option<Ghost>,
     /// Lines in the world: fold previews, the outline of a facet that is in
-    /// the way, the throw arc, the trail of a flight, force arrows.
+    /// the way, the trail of a flight, force arrows.
     pub lines: Vec<SceneLine>,
     /// Dots on world points: landmarks and the snap target.
     pub marks: Vec<Mark>,

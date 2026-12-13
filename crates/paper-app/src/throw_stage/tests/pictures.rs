@@ -67,34 +67,60 @@ fn fly_until(player: &mut Player, done: impl Fn(&crate::throw_stage::flight::Fli
     }
 }
 
-/// One throw by aim and hold, its replay, and a series.
+/// Drags the throw arrow's head of `player` a little longer (D118), by
+/// mouse or finger; `halfway` is called with the pointer held in the middle
+/// of the drag.
+fn drag_the_head(player: &mut Player, finger: bool, halfway: impl FnOnce(&mut Player)) {
+    let (head, plane) = (player.handle("throw-arrow-head"), player.plane_at());
+    let to = head + (head - plane) * 0.5;
+    let path = [head.lerp(to, 0.25), head.lerp(to, 0.5), head.lerp(to, 0.75), to];
+    let move_to = |player: &mut Player, at: egui::Pos2| {
+        if finger { player.finger_to(at) } else { player.send([egui::Event::PointerMoved(at)]) }
+    };
+    if finger {
+        player.finger_down(head)
+    } else {
+        player.press(head)
+    }
+    for at in &path[..2] {
+        move_to(player, *at);
+    }
+    halfway(player);
+    for at in &path[2..] {
+        move_to(player, *at);
+    }
+    if finger { player.finger_up(to) } else { player.release(to) }
+}
+
+/// One throw by aim and hold, set with the arrow and charged on the plane
+/// (D117, D118), its replay, and a series.
 fn one_session(device: Device) {
     let mut player = device.player();
     let name = |picture: &str| format!("{}-{picture}", device.name());
-    let aim = player.in_view(0.62, 0.5);
-    if device.finger() {
-        player.app.advance(0.2);
-    } else {
-        player.aim_at(aim);
-    }
+    player.app.advance(0.2);
     save(&mut player, &name("1-aiming"));
+    drag_the_head(&mut player, device.finger(), |player| save(player, &name("2-dragging-the-arrow")));
+    player.app.advance(0.2);
 
+    let aim = player.plane_at();
     let down = |player: &mut Player| if device.finger() { player.finger_down(aim) } else { player.press(aim) };
     let up = |player: &mut Player| if device.finger() { player.finger_up(aim) } else { player.release(aim) };
     down(&mut player);
     player.app.advance(0.65);
-    save(&mut player, &name("2-charging"));
+    save(&mut player, &name("3-charging"));
 
     // How long this throw flies, from the same throw of another player.
     let duration = {
         let mut scout = device.player();
+        scout.app.advance(0.2);
+        drag_the_head(&mut scout, device.finger(), |_| ());
+        scout.app.advance(0.2);
+        let aim = scout.plane_at();
         if device.finger() {
-            scout.app.advance(0.2);
             scout.finger_down(aim);
             scout.app.advance(0.65);
             scout.finger_up(aim);
         } else {
-            scout.app.mouse_move(aim);
             scout.press(aim);
             scout.app.advance(0.65);
             scout.release(aim);
@@ -105,25 +131,26 @@ fn one_session(device: Device) {
 
     up(&mut player);
     fly_until(&mut player, |flight| flight.time() >= 0.2);
-    save(&mut player, &name("3-flight-at-0.2-s"));
+    save(&mut player, &name("4-flight-at-0.2-s"));
     fly_until(&mut player, |flight| flight.time() > 0.3 && flight.state().velocity.y < 0.0);
-    save(&mut player, &name("4-flight-at-the-top"));
+    save(&mut player, &name("5-flight-at-the-top"));
     fly_until(&mut player, |flight| flight.time() >= duration - 0.15);
-    save(&mut player, &name("5-flight-before-landing"));
+    save(&mut player, &name("6-flight-before-landing"));
     player.until_done(60.0);
-    save(&mut player, &name("6-landed-at-once"));
+    save(&mut player, &name("7-landed-at-once"));
     player.app.advance(2.5);
-    save(&mut player, &name("7-landed"));
+    save(&mut player, &name("8-landed"));
 
     player.app.click("replay").expect("the result card offers the replay");
     player.app.advance(1.2);
-    save(&mut player, &name("8-replay"));
+    save(&mut player, &name("9-replay"));
     player.app.click("replay-close").expect("the replay can be closed");
+    player.settle();
 
     player.app.click("throw-series").expect("the tool row offers the series");
     player.until_done(600.0);
     player.app.advance(2.0);
-    save(&mut player, &name("9-twenty-throws"));
+    save(&mut player, &name("10-twenty-throws"));
 }
 
 #[test]
