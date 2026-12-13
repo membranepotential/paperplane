@@ -27,9 +27,10 @@ use paper_geom::DVec3;
 
 use crate::AeroParams;
 use crate::lattice::{DIRECTIONS, KeptVortex, Lattice, PaperMotion, PieceVortices, Strip, motion, products};
+use crate::surface::Surface;
 
 pub(crate) use guard::{EnergyGuard, kept, power};
-use guard::{energy_guard, group_sums};
+use guard::{GroupSums, energy_guard, group_sums};
 pub(crate) use plane::{Kept, PlaneAirLoad, plane_air_load};
 use strip::strip_load;
 
@@ -265,10 +266,29 @@ pub(crate) fn strip_parts<'a>(
     flow: &'a Flow,
     pose: impl Fn(usize, usize) -> Option<Pose> + Copy + 'a,
 ) -> impl Iterator<Item = StripParts> + 'a {
-    strip_air_loads(lattices, flow, pose).map(|WeightedAirLoad { lattice, strip, weight, load }| {
-        let [attached, rest] = load.groups();
-        StripParts { lattice, strip, attached: attached.scaled(weight), rest: rest.scaled(weight) }
-    })
+    strip_air_loads(lattices, flow, pose).map(|load| load.parts())
+}
+
+impl WeightedAirLoad {
+    /// The load in its two groups of [`AirLoad::groups`], times the weight.
+    // Inlined: the flight's hot path calls it for every strip (see `AirLoad::groups`).
+    #[inline(always)]
+    pub(crate) fn parts(&self) -> StripParts {
+        let [attached, rest] = self.load.groups();
+        StripParts {
+            lattice: self.lattice,
+            strip: self.strip,
+            attached: attached.scaled(self.weight),
+            rest: rest.scaled(self.weight),
+        }
+    }
+}
+
+impl StripParts {
+    /// The load on the strip as the guard `guard` leaves it.
+    pub(crate) fn guarded(&self, guard: EnergyGuard) -> StripLoad {
+        self.rest.scaled(guard.rest).plus(self.attached.scaled(guard.attached))
+    }
 }
 
 /// The pose of every strip of the stiff plane: none.
@@ -336,27 +356,70 @@ pub(crate) struct ForceParts {
     pub rotational_lift: DVec3,
 }
 
-/// The air force on the strips of the stiff plane whose normal `chosen`
-/// accepts, in parts. Summed over all strips the parts add up to the force
-/// of [`air_load`].
+/// The air load on every strip of the stiff plane in one flow, term by
+/// term, and the guard on their power: each strip's [`AirLoad`] computed
+/// once and read in several ways. The read-outs take their loads from here:
+/// the loads per surface for drawing and for the stiffness check
+/// ([`SurfaceLoad::per_surface`]), the parts of the force for the polar.
+/// The flight itself sums the strips without keeping them
+/// ([`air_load_and_kept`]), to the same bits.
 ///
-/// The lattice's part is the attached group less the edge vortices, and
-/// the separated part is the other group less friction and rotational
-/// lift: the sums the polar has always made, kept to the last bit.
-pub(crate) fn force_parts(lattices: &[Lattice; 6], flow: &Flow, chosen: impl Fn(DVec3) -> bool) -> ForceParts {
-    let guard = energy_guard(group_sums(lattices, flow), flow);
-    let chosen = strip_air_loads(lattices, flow, stiff).filter(|strip| chosen(strip.load.normal));
-    chosen.fold(ForceParts::default(), |mut sum, WeightedAirLoad { weight, load: terms, .. }| {
-        let [attached_group, rest_group] = terms.groups();
-        let (attached, rest) = (weight * guard.attached, weight * guard.rest);
-        let edge_vortices = terms.edge_vortices.force * terms.attached_fraction;
-        sum.lattice += (attached_group.force - edge_vortices) * attached;
-        sum.edge_vortices += edge_vortices * attached;
-        sum.separated += (rest_group.force - terms.friction - terms.rotational_lift) * rest;
-        sum.friction += terms.friction * rest;
-        sum.rotational_lift += terms.rotational_lift * rest;
-        sum
-    })
+/// The guard acts whatever the flow's [`Terms`] say, as the read-outs have
+/// always had it: a probe that leaves the guard out of the flight still
+/// reads guarded loads per surface.
+pub(crate) struct StripAirLoads {
+    loads: Vec<WeightedAirLoad>,
+    /// The sums of the attached loads and of the other loads over all
+    /// strips.
+    sums: GroupSums,
+    guard: EnergyGuard,
+}
+
+impl StripAirLoads {
+    pub(crate) fn new(lattices: &[Lattice; 6], flow: &Flow) -> StripAirLoads {
+        let loads: Vec<WeightedAirLoad> = strip_air_loads(lattices, flow, stiff).collect();
+        let sums = group_sums(loads.iter().map(WeightedAirLoad::parts));
+        StripAirLoads { loads, sums, guard: energy_guard(sums, flow) }
+    }
+
+    /// The load on every strip, as the guard left it. The sum of the loads
+    /// is [`StripAirLoads::total`].
+    pub(crate) fn strips(&self) -> impl Iterator<Item = StripLoad> + '_ {
+        self.loads.iter().map(|load| load.parts().guarded(self.guard))
+    }
+
+    /// The air load on the plane, force and torque about the centre of
+    /// mass, body frame: the one of [`air_load`] for a flow with every term.
+    pub(crate) fn total(&self) -> ForceTorque {
+        let [attached, rest] = self.sums;
+        let guard = self.guard;
+        ForceTorque {
+            force: attached.0 * guard.attached + rest.0 * guard.rest,
+            torque: attached.1 * guard.attached + rest.1 * guard.rest,
+        }
+    }
+
+    /// The air force on the strips whose normal `chosen` accepts, in parts.
+    /// Summed over all strips the parts add up to the force of
+    /// [`StripAirLoads::total`].
+    ///
+    /// The lattice's part is the attached group less the edge vortices, and
+    /// the separated part is the other group less friction and rotational
+    /// lift: the sums the polar has always made, kept to the last bit.
+    pub(crate) fn force_parts(&self, chosen: impl Fn(DVec3) -> bool) -> ForceParts {
+        let chosen = self.loads.iter().filter(|strip| chosen(strip.load.normal));
+        chosen.fold(ForceParts::default(), |mut sum, &WeightedAirLoad { weight, load: terms, .. }| {
+            let [attached_group, rest_group] = terms.groups();
+            let (attached, rest) = (weight * self.guard.attached, weight * self.guard.rest);
+            let edge_vortices = terms.edge_vortices.force * terms.attached_fraction;
+            sum.lattice += (attached_group.force - edge_vortices) * attached;
+            sum.edge_vortices += edge_vortices * attached;
+            sum.separated += (rest_group.force - terms.friction - terms.rotational_lift) * rest;
+            sum.friction += terms.friction * rest;
+            sum.rotational_lift += terms.rotational_lift * rest;
+            sum
+        })
+    }
 }
 
 /// The air load on the plane: force and torque about the centre of mass, in
@@ -369,19 +432,37 @@ pub(crate) fn air_load(lattices: &[Lattice; 6], flow: &Flow) -> (DVec3, DVec3) {
 /// the air loads kept: 1 where it did not act, less where it scaled a group
 /// of loads down (the smaller factor of the two groups).
 pub(crate) fn air_load_and_kept(lattices: &[Lattice; 6], flow: &Flow) -> ((DVec3, DVec3), f64) {
-    let sums = group_sums(lattices, flow);
+    let sums = group_sums(strip_parts(lattices, flow, stiff));
     let guard = if flow.terms.guard { energy_guard(sums, flow) } else { EnergyGuard::OFF };
     let [attached, rest] = sums;
     let load = (attached.0 * guard.attached + rest.0 * guard.rest, attached.1 * guard.attached + rest.1 * guard.rest);
     (load, guard.attached.min(guard.rest))
 }
 
-/// Calls `each` with the load on every strip of every lattice that takes
-/// part. The sum of the loads is [`air_load`].
-pub(crate) fn air_loads(lattices: &[Lattice; 6], flow: &Flow, mut each: impl FnMut(StripLoad)) {
-    let guard = energy_guard(group_sums(lattices, flow), flow);
-    for StripParts { attached, rest, .. } in strip_parts(lattices, flow, stiff) {
-        each(rest.scaled(guard.rest).plus(attached.scaled(guard.attached)));
+impl SurfaceLoad {
+    /// The loads of the strips `strips` summed per surface of `surfaces`,
+    /// in their order, with the centre of pressure of each.
+    pub(crate) fn per_surface(surfaces: &[Surface], strips: impl IntoIterator<Item = StripLoad>) -> Vec<SurfaceLoad> {
+        // Per surface: force, torque, sum of the sizes of the normal forces,
+        // and sum of the points where they act, weighted by size.
+        let mut sums = vec![(DVec3::ZERO, DVec3::ZERO, 0.0, DVec3::ZERO); surfaces.len()];
+        for load in strips {
+            let sum = &mut sums[load.surface];
+            *sum = (
+                sum.0 + load.force,
+                sum.1 + load.torque,
+                sum.2 + load.normal_force.abs(),
+                sum.3 + load.lever * load.normal_force.signum(),
+            );
+        }
+        let loads = sums.into_iter().zip(surfaces);
+        loads
+            .map(|((force, torque, size, lever), surface)| SurfaceLoad {
+                force,
+                torque,
+                centre_of_pressure: if size > 0.0 { lever / size } else { surface.centre() },
+            })
+            .collect()
     }
 }
 
@@ -420,9 +501,9 @@ mod tests {
 
     fn loads(lattices: &[Lattice; 6], air: DVec3, omega: DVec3, params: &AeroParams) -> (DVec3, DVec3) {
         let flow = Flow { air, omega, density: 1.225, viscosity: 1.46e-5, params, terms: Terms::ALL };
-        let mut sum = (DVec3::ZERO, DVec3::ZERO);
-        air_loads(lattices, &flow, |load| sum = (sum.0 + load.force, sum.1 + load.torque));
-        sum
+        StripAirLoads::new(lattices, &flow)
+            .strips()
+            .fold((DVec3::ZERO, DVec3::ZERO), |sum, load| (sum.0 + load.force, sum.1 + load.torque))
     }
 
     fn lattices(panels: &[paper_fold::Panel]) -> [Lattice; 6] {
@@ -505,7 +586,7 @@ mod tests {
             params: &params,
             terms: Terms::ALL,
         };
-        let guard = |share: f64| energy_guard(group_sums(&lattices, &flow(share)), &flow(share));
+        let guard = |share: f64| StripAirLoads::new(&lattices, &flow(share)).guard;
         let steps = 3000;
         let shares: Vec<f64> = (0..=steps).map(|i| 1.5 * i as f64 / steps as f64).collect();
         // The way passes the rate at which the guard sets in and the rate
@@ -516,7 +597,7 @@ mod tests {
         println!(
             "the guard acts from {first:.3} to {last:.3} of the rate and keeps {least:.3} of the attached loads at least"
         );
-        let [attached, rest] = group_sums(&lattices, &flow(0.8));
+        let [attached, rest] = StripAirLoads::new(&lattices, &flow(0.8)).sums;
         println!(
             "at 0.8 of the rate the attached loads put in {:.1} mW, the others {:.1} mW",
             power(attached, &flow(0.8)) * 1e3,

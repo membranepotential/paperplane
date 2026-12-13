@@ -35,7 +35,7 @@ use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
 use crate::aero::{
-    Flow, ForceTorque, Kept, PlaneAirLoad, StripLoad, SurfaceLoad, Terms, air_load_and_kept, air_loads, plane_air_load,
+    Flow, ForceTorque, Kept, PlaneAirLoad, StripAirLoads, SurfaceLoad, Terms, air_load_and_kept, plane_air_load,
 };
 use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};
 use crate::linalg::{Mat6, apply, inverse};
@@ -459,31 +459,13 @@ impl Simulation {
     /// loads as last renewed.
     pub fn surface_loads(&self) -> Vec<SurfaceLoad> {
         let model = &self.equations.model;
-        // Per surface: force, torque, sum of the sizes of the normal forces,
-        // and sum of the points where they act, weighted by size.
-        let mut sums = vec![(DVec3::ZERO, DVec3::ZERO, 0.0, DVec3::ZERO); model.surfaces().len()];
-        let add = |load: StripLoad| {
-            let sum = &mut sums[load.surface];
-            *sum = (
-                sum.0 + load.force,
-                sum.1 + load.torque,
-                sum.2 + load.normal_force.abs(),
-                sum.3 + load.lever * load.normal_force.signum(),
-            );
-        };
         let flow = self.equations.flow(&self.state);
         match &self.flex {
-            Some(bending) if bending.air == Coupling::Flown => bending.flexing.strip_loads(&flow, add),
-            _ => air_loads(model.lattices(), &flow, add),
+            Some(bending) if bending.air == Coupling::Flown => {
+                SurfaceLoad::per_surface(model.surfaces(), bending.flexing.strip_loads(&flow))
+            }
+            _ => SurfaceLoad::per_surface(model.surfaces(), StripAirLoads::new(model.lattices(), &flow).strips()),
         }
-        let loads = sums.into_iter().zip(model.surfaces());
-        loads
-            .map(|((force, torque, size, lever), surface)| SurfaceLoad {
-                force,
-                torque,
-                centre_of_pressure: if size > 0.0 { lever / size } else { surface.centre() },
-            })
-            .collect()
     }
 }
 

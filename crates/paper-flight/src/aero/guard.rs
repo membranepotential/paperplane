@@ -3,8 +3,7 @@
 
 use paper_geom::DVec3;
 
-use super::{Flow, stiff, strip_parts};
-use crate::lattice::Lattice;
+use super::{Flow, StripParts};
 
 /// The factors that keep the air from adding energy to the motion: one for
 /// the attached loads of all strips, one for all other loads of the strips.
@@ -86,10 +85,12 @@ const GUARD_MARGIN: f64 = 0.02;
 
 /// The sums of the attached loads and of the other loads over all strips:
 /// force and torque about the centre of mass, in the body frame.
-type GroupSums = [(DVec3, DVec3); 2];
+pub(super) type GroupSums = [(DVec3, DVec3); 2];
 
-pub(super) fn group_sums(lattices: &[Lattice; 6], flow: &Flow) -> GroupSums {
-    strip_parts(lattices, flow, stiff).fold([(DVec3::ZERO, DVec3::ZERO); 2], |[attached, rest], parts| {
+/// The sums of the two groups of the strip loads `parts`, in their order.
+#[inline(always)]
+pub(super) fn group_sums(parts: impl Iterator<Item = StripParts>) -> GroupSums {
+    parts.fold([(DVec3::ZERO, DVec3::ZERO); 2], |[attached, rest], parts| {
         [
             (attached.0 + parts.attached.force, attached.1 + parts.attached.torque),
             (rest.0 + parts.rest.force, rest.1 + parts.rest.torque),

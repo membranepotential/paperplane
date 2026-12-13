@@ -9,7 +9,9 @@
 use paper_geom::{Angle, DVec3};
 use serde::Serialize;
 
-use crate::aero::{Flow, ForceParts, Terms, air_load, force_parts};
+#[cfg(test)]
+use crate::aero::air_load;
+use crate::aero::{Flow, ForceParts, StripAirLoads, Terms};
 use crate::lattice::Strip;
 use crate::{AeroParams, Environment, FlightModel};
 
@@ -127,9 +129,10 @@ impl FlightModel {
                 terms: Terms::ALL,
             };
             let upright = |normal: DVec3| normal.z.abs() > normal.y.abs();
-            let level = force_parts(self.lattices(), &flow, |normal| !upright(normal));
-            let upright = force_parts(self.lattices(), &flow, upright);
-            let (_, torque) = air_load(self.lattices(), &flow);
+            let loads = StripAirLoads::new(self.lattices(), &flow);
+            let level = loads.force_parts(|normal| !upright(normal));
+            let upright = loads.force_parts(upright);
+            let torque = loads.total().torque;
             PolarPoint {
                 angle_of_attack,
                 lift: Causes::along(DVec3::new(sin, cos, 0.0), &level, &upright),

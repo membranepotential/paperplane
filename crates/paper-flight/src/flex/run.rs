@@ -116,11 +116,10 @@ impl Flexing {
         bent_load(self.model.air(), flow, Bend { sizes, rates }, &self.lattice_changes)
     }
 
-    /// Calls `each` with the air load on every strip of the plane bent as it
-    /// is now.
-    pub fn strip_loads(&self, flow: &Flow, each: impl FnMut(StripLoad)) {
+    /// The air load on every strip of the plane bent as it is now.
+    pub fn strip_loads(&self, flow: &Flow) -> Vec<StripLoad> {
         let bend = Bend { sizes: self.shape.sizes(), rates: self.shape.rates() };
-        bent_strip_loads(self.model.air(), flow, bend, &self.lattice_changes, each);
+        bent_strip_loads(self.model.air(), flow, bend, &self.lattice_changes)
     }
 
     /// The accelerations of the shape coordinates, m/s², under the work of
