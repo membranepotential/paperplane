@@ -10,6 +10,8 @@ Decisions on this page:
 - [D4: Pure core and thin shell](#d4-pure-core-and-thin-shell)
 - [D131: Experiments live in paper-lab or on a branch](#d131-experiments-live-in-paper-lab-or-on-a-branch)
 
+Threads have their own page, a design that is not built: [threads.md](threads.md), [D133](threads.md#d133-the-flight-runs-beside-the-screen-and-talks-to-it-by-messages).
+
 Related: [folding](../folding/README.md), [flight](../flight/README.md), [rendering](../rendering/README.md), [roadmap](../ROADMAP.md).
 Research: [technology](../research/05-technology.md).
 Back to the [docs index](../README.md).
