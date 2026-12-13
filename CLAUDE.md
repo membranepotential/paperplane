@@ -8,7 +8,7 @@ Each crate and the `docs/` folder have their own `CLAUDE.md` with the rules that
 
 - [docs/README.md](docs/README.md) is the hub of the documentation. It lists every design decision (D1 and up) with a link to where it is explained.
 - [docs/ROADMAP.md](docs/ROADMAP.md) holds the milestones and the rules for parallel work (D16).
-- [docs/REQUESTS.md](docs/REQUESTS.md) lists every request and idea of the owner with its state. When the owner asks for something or has an idea, add a row there in the same turn, before you start work on it, and keep the row's state true. This is the main session's job; an agent that receives an owner request reports it instead.
+- [docs/REQUESTS.md](docs/REQUESTS.md) lists every request and idea of the owner with its state. When the owner wants something built or changed, has an idea, decides something or sets a rule for how to work, add a row there in the same turn, before you start work on it, and keep the row's state true. A follow-up on a topic that has a row goes into that row; a question the chat answers, a word about one session and a correction of what Claude just did get no row (the rules are at the top of that file). This is the main session's job; an agent that receives an owner request reports it instead.
 - [STATUS.md](STATUS.md) is the live dashboard: what runs now, what is done, what is next, open questions.
 
 The decisions are binding. A change that departs from a decision updates the decision in the same commit, with reasons.
@@ -47,6 +47,7 @@ Several builds at the same time share the machine through three small tools:
 | `tools/build-slots` | Holds one pool of build slots (a GNU make jobserver) for all cargo builds, so that five builds together run about as many compilers as one |
 | `. tools/agent-env <1 to 8 \| main>` | Sets a checkout's build folder (`target/slot-N`), its ports for the browser tests, the pool, sccache, and private folders for saved planes and session logs. Source it at the start of every shell command that builds, or run the command through `tools/in-slot <slot> COMMAND` |
 | `tools/check` | The checks above |
+| `tools/link-ids` | Links every reference to a decision (`D23`), a request (`request 173`), a weakness or a step of the order under `docs/` to its row, and gives new rows their anchors. Run it after a change to `docs/`; `--check` changes nothing |
 | `mise.toml` | The tools beside the compiler (trunk, cargo-deny, node, pnpm, wgsl-analyzer), each at one version. `mise install` gets them; `tools/agent-env` puts them on the `PATH` |
 
 ## Architecture (enforced boundaries)

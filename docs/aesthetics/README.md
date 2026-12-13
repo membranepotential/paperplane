@@ -2,7 +2,7 @@
 
 A proposal of 2026-12-12, not built. It answers the owner's remark that the flight hall is "fairly sterile, maybe even liminal" ([requests 182 and 183](../REQUESTS.md)). The work is row 12a of [the plan's order](../ROADMAP.md#the-order-from-here).
 
-Back to the [documentation hub](../README.md). Related: [rendering](../rendering/README.md) holds the look that is built (D14) and how the renderer draws it; [interface](../interface/README.md) holds the screens.
+Back to the [documentation hub](../README.md). Related: [rendering](../rendering/README.md) holds the look that is built ([D14](../rendering/README.md#d14-stylized-papercraft)) and how the renderer draws it; [interface](../interface/README.md) holds the screens.
 
 This page has no decisions yet. A decision gets its number when the owner has chosen a target picture.
 
@@ -76,7 +76,7 @@ The owner judged each part on 2026-12-12; his words are in the second column.
 ### What holds for all of it
 
 - **The style stays** ([D14](../rendering/README.md#d14-stylized-papercraft)): cozy but technical, few things, each drawn with care. The home end is a handful of objects, not a furnished room. The white plane on warm wood stays the brightest and clearest thing in every picture.
-- **The flight does not change.** The hall's shape belongs to the flight too (D93). Windows are openings drawn in a wall that stays where it is. Objects of the home end stand behind the throw line, where no flight starts. Hanging planes and planes left on the floor are drawn only; a plane in flight passes through them. Whether that looks wrong is a question for the first build.
+- **The flight does not change.** The hall's shape belongs to the flight too ([D93](../flight/README.md#d93-one-hall-for-the-flight-and-the-picture)). Windows are openings drawn in a wall that stays where it is. Objects of the home end stand behind the throw line, where no flight starts. Hanging planes and planes left on the floor are drawn only; a plane in flight passes through them. Whether that looks wrong is a question for the first build.
 - **It must run in a phone's browser.** The renderer has one sun, one shadow texture, no texture files and no compute shaders ([D15](../rendering/README.md#d15-forward-renderer-within-webgl2-limits)). Each part below names a way to build it inside these limits.
 
 ### How each part could be built

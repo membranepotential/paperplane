@@ -64,14 +64,14 @@ A plane whose bending model cannot be built flies `Simulation::new` with either 
 | The stiffness check ends the flight (`CheckedFlight`) | tests only | one fold-up rule from the bending model replaced it | [D21](README.md#d21-folded-up-in-the-air), [D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending) |
 | Strips that pitch with the bending | dropped, no code | their air stiffness made a dart's trailing edges flutter from 17 m/s | [D60](flexible-plane.md#d60-strips-do-not-pitch-with-the-bending) |
 | Bent lattice loads renewed every 4th step | dropped | the largest turn of a hard throw depended on the step | [D104](next-model.md#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm) |
-| A mesh of 8 mm in flight | dropped | two checks of D46 fail on it | [D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated) |
+| A mesh of 8 mm in flight | dropped | two checks of [D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates) fail on it | [D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated) |
 | Glued layers | tests only (`flex::Layers::Glued`) | the program picks loose layers; glued bends only a little less | [open decisions](flexible-plane.md#open-decisions) |
 | Munk's moment and the braking torque of Andersen and others (E4) | tests only (`aero/probe.rs`) | no plate tumbled any more, five presets of eight changed | [E4](next-model.md#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm) |
 | A lattice with 8 to 16 panels along the chord | dropped, no code on `main` | the speed from which a mode grows fell with every refinement: an artefact | [D107](next-model.md#d107-the-air-still-does-not-see-bending-inside-a-chord) |
 | The mesh solved with exact angles | tests only (`flex/energy/exact.rs`) | the reference for bending in the tests; far too slow for a flight | [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) |
-| Coupled bending shapes, with two exact shapes (candidate 1 of D106) | tests only (`flex/probe/coupled.rs`, `candidate.rs`) | missed one row of 17 of its test: 16 % too soft against 15 % | [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet), [E2](next-model.md#e2-the-coupled-modes-with-two-exact-shapes) |
+| Coupled bending shapes, with two exact shapes (candidate 1 of [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) | tests only (`flex/probe/coupled.rs`, `candidate.rs`) | missed one row of 17 of its test: 16 % too soft against 15 % | [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet), [E2](next-model.md#e2-the-coupled-modes-with-two-exact-shapes) |
 | Terms left out one at a time for the blank sheet | tests only (`aero/probe.rs` reads them; `aero::Terms` in `Flow`) | an investigation; nothing tuned | [one term at a time](blank-sheet.md#one-term-at-a-time) |
-| The mesh stepped in time (candidate 2 of D106) | planned, not chosen | 3 to 500 times over the budget, and the air has no load per triangle | [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) |
+| The mesh stepped in time (candidate 2 of [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) | planned, not chosen | 3 to 500 times over the budget, and the air has no load per triangle | [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) |
 | The force as named terms, summed in one function for every caller | built in part (round RF-B) | the terms of a strip are `AirLoad`, the whole load of the air for stiff and bending flight is `plane_air_load`, switches for terms are a `Terms` value in `Flow`; the loads per surface, the polar and the handling still sum the strips on their own, until rounds C and D | [ROADMAP, row 6a](../ROADMAP.md#the-order-from-here), [research 19](../research/19-flight-code-structure.md#3-a-proposed-target-structure) |
 
 Effects that the model leaves out with no plan to add them, such as wind, ground effect and camber, are in [§14](#14-what-the-model-leaves-out).
@@ -635,9 +635,9 @@ $$\mathbf{M}_a = \sum_{\text{strips}} \mu \left[ m_e \begin{pmatrix} \hat{\mathb
 
 *In words: every strip adds mass for motion along its normal, seen from the centre of mass, and inertia for spin about its span axis. $\mu$ is the scale of the strip's family: $\mu_k = m_p\, m_k^{-1.27} / \left( (m_1^{-1.27} + m_2^{-1.27})\, m_k \right)$.*
 
-The added mass enters the equations of motion twice: as inertia, on the left of formula (31), and through the force of the turning air (D103), below.
+The added mass enters the equations of motion twice: as inertia, on the left of formula (31), and through the force of the turning air ([D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)), below.
 
-**The force of the turning air (D103).** The air that moves with the plane has the momentum
+**The force of the turning air ([D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)).** The air that moves with the plane has the momentum
 
 $$\mathbf{p} = \rho \left[ \mathbf{M}_a \begin{pmatrix} \mathbf{v}_b \\ \boldsymbol{\omega} \end{pmatrix} \right]_{1..3} \tag{30a}$$
 
@@ -651,7 +651,7 @@ $$\mathbf{F}_{\text{turn}} = -\boldsymbol{\omega} \times \mathbf{p} \tag{30b}$$
 
 The sign and frame follow Li et al. (2022), equations (4.1) and (4.2): their plate in plane flow has the terms $+m_{22}\,\omega\,v_y^{CV}$ along the chord and $-m_{11}\,\omega\,v_x^{CV}$ across it. With $\boldsymbol{\omega} = \omega\,\hat{\mathbf{z}}$ and $\mathbf{p} = (m_{11} v_x, m_{22} v_y, 0)$, (30b) gives $(m_{22}\,\omega\,v_y, -m_{11}\,\omega\,v_x, 0)$, the same terms. Their velocity is that of the centre of volume, $\mathbf{v}^{CV} = \mathbf{v}_b + \boldsymbol{\omega} \times \mathbf{r}_{CV}$; (30a) holds the same through its rows $\mathbf{r} \times \hat{\mathbf{n}}$. Their equations (4.7) and (4.8) are the same equations written with the velocity of the centre of mass.
 
-Munk's moment stays out because the lattice carries it in attached flow: the lift of a plate at a small angle acts at its quarter chord, which is the place where Munk's moment of the ideal fluid puts it. In separated flow the moment comes from the measured centre of pressure (D11). Adding Munk's moment would count it twice. The reasons of [Added mass](README.md#added-mass) hold for Munk's moment and are kept there. No share of it is added. Where (30b) would put in more energy than the strip loads take out at the same moment, (30c) below cuts the force back instead (since 2026-12-12).
+Munk's moment stays out because the lattice carries it in attached flow: the lift of a plate at a small angle acts at its quarter chord, which is the place where Munk's moment of the ideal fluid puts it. In separated flow the moment comes from the measured centre of pressure ([D11](README.md#d11-normal-force-with-a-moving-centre-of-pressure)). Adding Munk's moment would count it twice. The reasons of [Added mass](README.md#added-mass) hold for Munk's moment and are kept there. No share of it is added. Where (30b) would put in more energy than the strip loads take out at the same moment, (30c) below cuts the force back instead (since 2026-12-12).
 
 **The torque $-\boldsymbol{\omega} \times \mathbf{L}$ stays out, by an experiment.** Kirchhoff's torque row is $\boldsymbol{\tau} - \boldsymbol{\omega} \times (\mathbf{I}\boldsymbol{\omega} + \mathbf{L}) - \mathbf{v}_b \times \mathbf{p}$, with $\mathbf{L} = \rho\,[\mathbf{M}_a (\mathbf{v}_b, \boldsymbol{\omega})]_{4..6}$ the angular momentum of the air that moves with the plane. The reasons above speak against Munk's moment only. $-\boldsymbol{\omega} \times \mathbf{L}$ does no work, since $(\boldsymbol{\omega} \times \mathbf{L}) \cdot \boldsymbol{\omega} = 0$. It is zero in plane flow, where $\boldsymbol{\omega}$ and $\mathbf{L}$ both stand normal to the plane, which is why Li et al. have no such term. It acts when the plane turns about two axes at once: a wing that rolls and pitches gets a yaw torque. No measurement we know speaks against it. Review R20 (2026-12-11) asked for it to be decided by a run. The rule was set before the run: the term goes in if no class changes, no validation target is lost and the energy does not rise; it stays out if something measured gets worse. Nothing was tuned. The program was flown with the term and without it:
 
@@ -693,7 +693,7 @@ What the energy does in the tests:
 - No step raises the energy by more than rounding (10⁻⁹ of the kinetic energy at release), and the energy never rises above its value at release by more: the 11 test planes with 5 wild throws each (`every_test_plane_flies_with_finite_numbers_and_without_gaining_energy` in `tests/robustness.rs`, which prints the largest rises), the random planes and the random throws of the folded planes of the corpus (proptest), the throw above (`a_sheet_that_tumbles_fast_gains_no_energy_from_the_force_of_the_turning_air`), the folded sheet that spins (it ends 2.3·10⁻³ of its kinetic energy below) and the flaps that open together (7.5·10⁻⁴ below). Without (30c) a single step of the 11 test planes raised the energy by up to 1.7·10⁻³ of the kinetic energy at release (the weighted plate thrown tail first).
 - `without_wind_the_mechanical_energy_never_increases` in `tests/validation.rs` still subtracts the work of (30b) from each step; it was not tightened.
 
-Before D103 the flight page gave a fourth reason to leave the force out: with the force but without Munk's moment, random planes in a pure spin had gained energy without bound in a test. That run is not recorded; the throw above is such a case, and (30c) is what holds it.
+Before [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) the flight page gave a fourth reason to leave the force out: with the force but without Munk's moment, random planes in a pure spin had gained energy without bound in a test. That run is not recorded; the throw above is such a case, and (30c) is what holds it.
 
 **Assumptions and limits.** The two table values 0.58 and 0.76 behind the exponent 1.27 are quoted from memory in the code and are **unverified** ([note 06](../research/06-aerodynamic-data.md#added-mass)). The sum runs surface by surface, so it steps when a bend cuts a wing in two: by 0.5 % (classic dart) to 12 % (The Stable) in the largest force entry (`added_mass.rs`, module comment; ignored test `added_mass_at_a_bend` in `tests/trim.rs`). Stacked sheets that are not one surface each get their own added mass.
 
@@ -892,7 +892,7 @@ The older rule of this section, `CheckedFlight` in `sim/checked.rs`, ends a stif
 
 **Code and tests.** `structure/mod.rs` (`Structure`, `report`), `structure/input.rs` (`StiffnessParams`), `structure/condition.rs` (`FlightCondition`), `structure/members.rs` (`MemberState`, `Verdict`), `structure/parts.rs`, `structure/section.rs`, `structure/response.rs`; `PaperFlight` in `sim/paper.rs`, `FOLD_TIME` and `FoldUp` in `sim/fold_up.rs`, `CheckedFlight` in `sim/checked.rs`. Tests in `tests/structure.rs`: `gravity_alone_bends_nothing`, `a_flat_sheet_keeps_its_shape_under_a_linear_pressure`, `cutting_panels_into_smaller_ones_changes_nothing`, `every_preset_holds_in_its_own_glide_with_a_margin`; in `tests/fold_up.rs`: `a_plane_that_holds_flies_exactly_as_a_stiff_one`, `a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight`, `a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there` (these three fly `CheckedFlight`); in `tests/flex_flight.rs`: `the_basic_thrown_at_fifteen_metres_per_second_folds_up`, `a_watched_stiff_flight_flies_as_the_stiff_flight_bit_for_bit`; in `sim/paper.rs`: `each_paper_flies_the_way_of_d68`.
 
-**The classic dart.** In its glide the wing parts sag by 2.1 mm at the tip and turn by 2.4° with loose layers and by 1.5° with glued ones; 1.4° of either is the turn of the crease. The wings are the member that limits the plane: by this check they hold below 24.3 m/s (12 times the weight) and fold up above 31.3 m/s (20 times the weight). The flights fold by the rule of D68, with its limit of 45°: thrown at 30 m/s with bending, the dart turns its wings by 29° and lands; since D60 and D61 no throw of it folds up (`tests/flex_flight.rs`). `the_basic` folds up when thrown at 15 m/s.
+**The classic dart.** In its glide the wing parts sag by 2.1 mm at the tip and turn by 2.4° with loose layers and by 1.5° with glued ones; 1.4° of either is the turn of the crease. The wings are the member that limits the plane: by this check they hold below 24.3 m/s (12 times the weight) and fold up above 31.3 m/s (20 times the weight). The flights fold by the rule of [D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending), with its limit of 45°: thrown at 30 m/s with bending, the dart turns its wings by 29° and lands; since [D60](flexible-plane.md#d60-strips-do-not-pitch-with-the-bending) and [D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load) no throw of it folds up (`tests/flex_flight.rs`). `the_basic` folds up when thrown at 15 m/s.
 
 ## 11. The flight report
 
@@ -1196,10 +1196,10 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `KINK_FOLLOWED` | 16 | ° | how far the air follows a kink, formula (27) | airfoil flap data ([D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface)) |
 | `COVER` | 2 | mm | a strip this close under a larger surface is left out | choice |
 | `STEEPEST_EDGE` | 80 to 82 | ° | sweep of an edge between two lines of the edge walk: up to 80° the strip end follows it, from 82° it is a step, a smooth step between | choice: 80° as before; the presets have none between 79.2° and 82.0° ([D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)) |
-| `EDGE_STEPS`, `EDGE_INSET` | 4, 0.01 | –, half strip widths | lines of the edge walk; the last lies this far inside the strip edge | choice; 0.01 keeps the last line off the seam between members of a sheet (D55; 0.001 before) |
+| `EDGE_STEPS`, `EDGE_INSET` | 4, 0.01 | –, half strip widths | lines of the edge walk; the last lies this far inside the strip edge | choice; 0.01 keeps the last line off the seam between members of a sheet ([D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way); 0.001 before) |
 | `SEAM_BISECTIONS` | 24 | – | halvings that find the side of a seam narrower than a joint's reach | choice |
 | `ATTACHED_UP_TO` | 35° to 13°, table in [section 7](#the-stall-angle-depends-on-the-aspect-ratio) | ° | stall angle against aspect ratio | Torres and Mueller; Mizoguchi et al.; Ananda et al. ([D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)) |
-| in `FiniteSpan::new` | $K_v = \pi \min(2/\mathit{AR}, 1)$ | – | side-edge vortex lift | Polhamus; Lamar; fitted to plates in D29 |
+| in `FiniteSpan::new` | $K_v = \pi \min(2/\mathit{AR}, 1)$ | – | side-edge vortex lift | Polhamus; Lamar; fitted to plates in [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) |
 
 **The strip loads** (`aero/strip.rs`, `GUARD_MARGIN` in `aero/guard.rs`)
 
@@ -1248,16 +1248,16 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | Name in code | Value | Unit | File | What it sets |
 |---|---|---|---|---|
 | `MAX_SHAPE_COORDINATES` | 8 | | `flex/mod.rs` | the most bending patterns a flight carries ([D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)) |
-| `MODE_CAP` | 250 | Hz | `flex/mod.rs` | patterns above this frequency are left out (D46) |
+| `MODE_CAP` | 250 | Hz | `flex/mod.rs` | patterns above this frequency are left out ([D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)) |
 | `FOLD_LIMIT` | 45 | ° | `flex/mod.rs` | the turn of a part beyond which it folds up ([D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches)) |
 | `MESH_EDGE` | 0.012 | m | `flex/mesh.rs` | the edge of the triangles of the mesh ([D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)) |
 | `CLEARANCE` | 0.45 | mesh edges | `flex/mesh.rs` | numerical: the least distance of an inner point from the outline |
 | `STRETCH_MODULUS` | 4·10⁹ | Pa | `flex/energy.rs` | Young's modulus in the plane of the paper ([D47](flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)) |
-| `POISSON_RATIO` | 0.3 | | `flex/energy.rs` | Poisson's ratio of the paper (D47) |
+| `POISSON_RATIO` | 0.3 | | `flex/energy.rs` | Poisson's ratio of the paper ([D47](flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)) |
 | `HINGE_MESH_POISSON_RATIO` | 1/3 | | `flex/energy.rs` | the Poisson's ratio with which a mesh of hinge springs bends; not a property of the paper |
-| `TIE_STIFFNESS` | 1000 | N/m | `flex/energy.rs` | one tie between layers (D47) |
-| `TIE_REACH` | 0.001 | m | `flex/energy.rs` | how far from a layer a point is tied to it (D47) |
-| `PAPER_DAMPING` | 0.03 | | `flex/run.rs` | the damping ratio `ζ` of the paper (D46) |
+| `TIE_STIFFNESS` | 1000 | N/m | `flex/energy.rs` | one tie between layers ([D47](flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)) |
+| `TIE_REACH` | 0.001 | m | `flex/energy.rs` | how far from a layer a point is tied to it ([D47](flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)) |
+| `PAPER_DAMPING` | 0.03 | | `flex/run.rs` | the damping ratio `ζ` of the paper ([D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)) |
 | `BALANCED`, `BALANCE_ROUNDS`, `BALANCE_STEP` | 10⁻⁶ m, 200, 0.3 | | `flex/run.rs` | the search for the shape at release ([D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load)) |
 | `CONVERGED`, `MOST_ROUNDS`, `DEPENDENT` | 10⁻⁶, 60, 10⁻⁸ | | `flex/modes.rs` | numerical, of the search for the modes |
 | `PARALLEL`, `SEARCH_SLACK` | 0.8, 0.024 m | | `flex/air.rs` | numerical: which paper a strip of the lattice sits on |
@@ -1319,7 +1319,7 @@ All are choices. The speeds lean on [note 08](../research/08-planes-and-throws.m
 | Flat sheet falling face-down | terminal speed $\sqrt{2W/(\rho\,C_{90}\,S)}$ | 1.054255 m/s, equal to the formula | `a_flat_sheet_falling_face_down_reaches_the_terminal_speed` |
 | Symmetric plane, symmetric throw | stays in the vertical plane | within 5.6·10⁻¹⁶ m | `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane` |
 | Energy in still air | never rises (with the energy of the added mass) | holds | `without_wind_the_mechanical_energy_never_increases`, `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `a_sheet_that_tumbles_fast_gains_no_energy_from_the_force_of_the_turning_air` |
-| Half the time step | same flight | the dart moves by 2.5·10⁻⁶ m after 1.5 s | recorded in D13 |
+| Half the time step | same flight | the dart moves by 2.5·10⁻⁶ m after 1.5 s | recorded in [D13](README.md#d13-validation-before-tuning) |
 | A plane written in a turned frame | same flight | holds | `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset` |
 | Inertia of a flat sheet | $m(a^2 + b^2)/12$ | holds | `flat_sheet_has_the_textbook_inertia` |
 | Strip under uniform pressure | beam formulas | holds | `a_strip_under_uniform_pressure_bends_as_the_beam_formulas_say` |
@@ -1348,7 +1348,7 @@ A **derivative** here is the change of a force or moment coefficient per radian 
 | Derivative | Reference | Model | Result |
 |---|---|---|---|
 | Roll per sideslip per radian of dihedral, rectangles $\mathit{AR}$ 1 to 4 | −0.16, −0.31, −0.45, −0.58 (Weissinger's method, Bird 1950) | −0.161, −0.314, −0.444, −0.552 | within 5 % |
-| Roll per sideslip of a flat wing per lift coefficient, $\mathit{AR}$ 1 and 2 | −0.375, −0.188 (Linehan and Mohseni: $-3/(8\,\mathit{AR})$; measured −0.37 at $\mathit{AR}$ 1) | −0.38, −0.19 at 2°; −0.35, −0.18 at 5° (D28, D13; measured 2026-12-10, command in [D13](README.md#d13-validation-before-tuning)) | 2 % large at 2°, 6 % to 7 % low at 5° |
+| Roll per sideslip of a flat wing per lift coefficient, $\mathit{AR}$ 1 and 2 | −0.375, −0.188 (Linehan and Mohseni: $-3/(8\,\mathit{AR})$; measured −0.37 at $\mathit{AR}$ 1) | −0.38, −0.19 at 2°; −0.35, −0.18 at 5° ([D28](README.md#d28-the-sideways-derivatives-checked-on-plain-wings), [D13](README.md#d13-validation-before-tuning); measured 2026-12-10, command in [D13](README.md#d13-validation-before-tuning)) | 2 % large at 2°, 6 % to 7 % low at 5° |
 | the same with sweep, three wings | −0.310, −0.400, −0.306 | −0.288, −0.369, −0.309 | within 8 % |
 | Roll damping, rectangles $\mathit{AR}$ 1 to 4 | −0.097, −0.185, −0.262, −0.325 (Polhamus 1949) | −0.103, −0.193, −0.269, −0.333 | within 6 % |
 | Side force of a keel below a wing, three depths | −0.62, −1.21, −1.74 (Helmbold for twice the keel's aspect ratio) | −0.58, −1.14, −1.60 | 6 % to 8 % low |
@@ -1387,7 +1387,7 @@ The model's centre of pressure lies 0.02 to 0.03 chords behind the measured one 
 | Greatest lift of that dart | Ng et al.: 1.36 near 37°, wing area 0.023 m²; Schlüter, same lab: 1.55 (LES) to 1.66 (tunnel, uncorrected), area 0.020 m²; the two agree when scaled to the same area | 1.07 near 29° | a fifth low; known limit 5 |
 | Classic dart thrown straight | lands on the line | within 0.4 mm (`the_dart_thrown_symmetrically_at_5_and_15_metres_per_second_lands_on_the_centre_line`) | right |
 | Classic dart with 3° of yaw offset | the nose turns into the wind | 0.09° left after 1.5 s (`the_dart_released_with_a_yaw_offset_turns_into_the_wind`) | right in kind; no measurement |
-| Classic dart at 9 m/s, 10° up | 12.5 m in 1.4 s for a ten-year-old's throw (Fold'N Fly) | 11.2 m in D13; 10.6 m in 2.0 s from 1.3 m with the CLI | right order (`the_classic_dart_flies_as_far_and_as_straight_as_the_published_one`) |
+| Classic dart at 9 m/s, 10° up | 12.5 m in 1.4 s for a ten-year-old's throw (Fold'N Fly) | 11.2 m in [D13](README.md#d13-validation-before-tuning); 10.6 m in 2.0 s from 1.3 m with the CLI | right order (`the_classic_dart_flies_as_far_and_as_straight_as_the_published_one`) |
 | A plane released in its `Handling` glide | stays in it | speed within 1 %, angle within 0.2°, path within 0.6° over 3 s (`a_plane_released_in_its_glide_stays_in_it`) | the handling values and the simulation agree |
 | The speeds a plane takes | the full simulation swings by 30° at both ends | within 0° to 2° (`the_path_of_a_preset_swings_by_30_degrees_at_the_ends_of_its_speed_range`) | right |
 | Speed of the computation | faster than real time | 37 times on one core, measured 2026-12-10 on a busy machine; the numbers and the command are in [D12](README.md#d12-fixed-step-integration) (`the_dart_flies_much_faster_than_real_time`) | depends on the machine |
@@ -1515,7 +1515,7 @@ All estimates use these numbers. They come from the program (`paper-cli`, sectio
 
 **Size.**
 
-- *Friction.* At Re 8.4·10⁴ the laminar value for both faces is 0.0092 and the model uses 0.0172. A fully turbulent layer would have $2 \cdot 0.074 / \mathit{Re}^{0.2}$ = 0.015 (the usual flat-plate formula; **unverified** here). Measured thin plates have 1.5 to 2 times the laminar value (note 06). So the model sits at the upper end of the plausible range. With purely laminar friction on the wing the classic dart's drag coefficient in the glide would fall from 0.032 to 0.024 and its glide ratio would rise from 2.5 to 3.3; with the keel's faces counted too, to 0.021 and 3.9 **[estimated]**. D29 counts 0.7 to 1.2 of glide ratio for this constant across the presets.
+- *Friction.* At Re 8.4·10⁴ the laminar value for both faces is 0.0092 and the model uses 0.0172. A fully turbulent layer would have $2 \cdot 0.074 / \mathit{Re}^{0.2}$ = 0.015 (the usual flat-plate formula; **unverified** here). Measured thin plates have 1.5 to 2 times the laminar value (note 06). So the model sits at the upper end of the plausible range. With purely laminar friction on the wing the classic dart's drag coefficient in the glide would fall from 0.032 to 0.024 and its glide ratio would rise from 2.5 to 3.3; with the keel's faces counted too, to 0.021 and 3.9 **[estimated]**. [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) counts 0.7 to 1.2 of glide ratio for this constant across the presets.
 - *Suction at a round edge.* A round leading edge can carry part of the forward suction that formula (13) leaves out. With full suction the drag due to lift falls from $C_L \tan\alpha$ to about $C_L^2 / (\pi\,\mathit{AR})$. For the classic dart that is 0.0033 in place of 0.0071: 13 % more glide ratio. For a glider at a lift coefficient of 0.3 and $\mathit{AR}$ 1.3 it is 0.022 in place of 0.043: over 40 % more **[estimated; upper bounds]**. Measured thin plates do not show this gain: their best $L/D$ lies at or below the model's ([section 13](#lift-and-stall-of-plain-wings)) **[measured]**. Whether a folded edge of 1 % of the chord behaves differently from the 2 % elliptical edges of those plates is unknown.
 - *Blunt edges and steps.* The Nihon plane has a least drag coefficient of 0.0685 at Re 1.2·10⁴, four times that of a clean plate ([note 06](../research/06-aerodynamic-data.md#measurements-of-real-paper-planes)) **[measured]**; note 06 attributes it to thick folded edges, the fuselage and the low Reynolds number. The model's dart has 0.025 at zero lift.
 
@@ -1589,7 +1589,7 @@ The README lists five more simplifications of the flow model itself ([What the m
 
 **What it is.** A light flat sheet that falls either swings from side to side like a leaf (fluttering) or turns over and over (tumbling). Which one it does depends on how heavy it is against the air it moves, the dimensionless moment of inertia `I*`.
 
-**Real planes.** An unfolded sheet, or a plane that loses its trim. The owner sees a real sheet swing back and forth "like a feather" and never turn over (request 74). Li et al. find plates in water at `I*` about 0.2 flutter, and paper planes in air at `I*` about 2 tumble; an A4 sheet has `I*` 0.19 to 0.26 by their definition.
+**Real planes.** An unfolded sheet, or a plane that loses its trim. The owner sees a real sheet swing back and forth "like a feather" and never turn over ([request 74](../REQUESTS.md#r74)). Li et al. find plates in water at `I*` about 0.2 flutter, and paper planes in air at `I*` about 2 tumble; an A4 sheet has `I*` 0.19 to 0.26 by their definition.
 
 **In the model.** It has every term of Li et al.'s model but the added-mass force. An A4 sheet released level (`paper-cli --plane flat-sheet`) swoops up, stalls, slides back and then tumbles: 5.3 turns in 16.2 s from 14 m. Three terms are smaller than theirs: the turning drag (0.62 of theirs), the added mass (0.48 of the plane-flow value) and the rotational lift (0.17) ([research 16](../research/16-flight-modes.md#a-flat-a4-sheet-released-level)). Which of them moves the sheet from tumbling to fluttering is open. Known limit 7 of the README has the model's plates without ends, which rock at `I*` 0.48 and tumble from 0.69.
 
@@ -1682,7 +1682,7 @@ The two gliders stay up 20 % to 25 % shorter than their sources say. The Basic s
 | Ground effect, unsteady release | no | below 1 %, or centimetres |
 | Keel body, open layers, uneven folds | no | they shorten flights |
 
-**Conclusion.** The times of the gliders are short by an amount that camber or the method of the source could each explain alone; the notes cannot decide between them **[guess]**. The 4.0 s of The Basic are out of reach for any flat-plate model, as D29's hand estimate also found.
+**Conclusion.** The times of the gliders are short by an amount that camber or the method of the source could each explain alone; the notes cannot decide between them **[guess]**. The 4.0 s of The Basic are out of reach for any flat-plate model, as [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)'s hand estimate also found.
 
 ### The roll-off of three presets
 

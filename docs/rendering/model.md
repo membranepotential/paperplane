@@ -291,7 +291,7 @@ One vertex is 25 floats, 100 bytes, in two vertex buffers ([D76](README.md#d76-w
 - A fan triangle has the crease values of one edge only. So the crease line follows the fan triangle's edge, while the shade inside a fold has values of its own that follow the crease over the whole face (equation (30)).
 - Panels are flat. Curved paper is drawn as the panels `paper-fold` hands over.
 - A stack is found among parallel panels only. Two panels that are almost parallel are two stacks, each with its own anchor.
-- A piece can step deeper than every piece beside it, a pit (D94, open).
+- A piece can step deeper than every piece beside it, a pit ([D94](README.md#d94-a-panel-rests-on-the-paper-under-it), open).
 - Within $\beta$ of a crease with a partner, a panel does not step. Below a wing, a keel's wall stands there where the paper folded in elsewhere along the crease puts it, and a riser leads to where it touches the other wall.
 - The exaggeration moves layers apart, so a drawn plane is up to $k$ times thicker than the simulated one. The flight model uses the real thickness.
 
@@ -581,7 +581,7 @@ The paper is drawn into the five levels with the same matrix and five viewports 
 
 ### The hall's map
 
-The hall's map is fixed (`HallShadow::new`, D67). It projects each point along the light onto the floor, so the map's axes are the floor's and its texels are square on the floor:
+The hall's map is fixed (`HallShadow::new`, [D67](README.md#d67-the-halls-shadow-map-lies-on-the-floor)). It projects each point along the light onto the floor, so the map's axes are the floor's and its texels are square on the floor:
 
 $$\begin{pmatrix} u \\ v \\ h \end{pmatrix} = \begin{pmatrix} x - \frac{l_x}{l_y}\,y \\[2pt] z - \frac{l_z}{l_y}\,y \\[2pt] \mathbf{x} \cdot \mathbf{l} \end{pmatrix} \tag{19a}$$
 
@@ -641,7 +641,7 @@ A surface compared against its own depth in the map shadows itself in a pattern 
 
 ![Where a surface tests its shadow, and the bias of the map, in section](figures/shadow-offsets.svg)
 
-*Figure 15. (a) A surface of the hall tests a point a few texels off itself along its normal. (b) The paper tests a point on the light's side of its own stack, then off it by texels of the level it reads (D82). (c) The map stores each depth a little farther from the light, the more the steeper the caster stands to the light.*
+*Figure 15. (a) A surface of the hall tests a point a few texels off itself along its normal. (b) The paper tests a point on the light's side of its own stack, then off it by texels of the level it reads ([D82](README.md#d82-the-paper-tests-its-shadow-across-its-stack-and-off-it-by-the-levels-texels)). (c) The map stores each depth a little farther from the light, the more the steeper the caster stands to the light.*
 
 **In the map.** Both shadow pipelines use a depth bias of 0 constant and 1.5 slope-scaled (`paper_shadow`, `hall_shadow` in `create_pipelines`). The GPU adds 1.5 times the depth slope of the triangle per texel to each stored depth. Both pipelines draw front and back faces.
 
@@ -655,7 +655,7 @@ A surface compared against its own depth in the map shadows itself in a pattern 
 
 $$\mathbf{n}' = \operatorname{sign}(\mathbf{n}\cdot\mathbf{l})\,\mathbf{n}, \qquad d = \begin{cases} d_a & \mathbf{n}\cdot\mathbf{l} \ge 0 \\ d_b & \text{otherwise} \end{cases} \tag{25}$$
 
-*$\mathbf{n}'$ is the face's normal turned toward the light. $d_b$ and $d_a$ are how far the paper stacked with the surface reaches behind it, its own layer included, and in front of it, as drawn at the place of the face's piece: the layers that lie there count where they are drawn, with the steps of their pieces over this piece, the far one where those differ (`stack_reach`, from `Sag::reach`); $d_a$ is 0 on the outside of a stack. Walls (rims, joints, risers), whose normal runs along their stack or out of it, take the thickness $d$ of their layers; one that faces away from the light moves along $\mathbf{n}' = \mathbf{n} - 2\,(\mathbf{n}\cdot\mathbf{l})\,\mathbf{l}$, its normal mirrored about the light, by $d$, off its own paper and toward the light's side of its stack. $\tau_k$ is a texel of the level $k$ that is read; the two levels that a soft shadow mixes are each read at their own point.* Only what is drawn into the hall's map can shadow itself in it, so the floor, the walls and the roof test their own point: an offset there only moved the shadows away from what casts them. With $1.5\,\tau_h = 17$ cm before D67, the shadow of an arch's post on the wall began well beside the post. The paper needs the step across its stack because light shines through it: a face that looks away from the light must not count its own stack as a blocker. Its step off the paper grows with the level, because the filter of level $k$ compares depths up to two of its texels away, and on a coarse level the paper's own surface lies at depths that differ by more than $2\,\tau_0$ within that reach (D82). Surfaces of the hall that face away from the light skip both lookups.
+*$\mathbf{n}'$ is the face's normal turned toward the light. $d_b$ and $d_a$ are how far the paper stacked with the surface reaches behind it, its own layer included, and in front of it, as drawn at the place of the face's piece: the layers that lie there count where they are drawn, with the steps of their pieces over this piece, the far one where those differ (`stack_reach`, from `Sag::reach`); $d_a$ is 0 on the outside of a stack. Walls (rims, joints, risers), whose normal runs along their stack or out of it, take the thickness $d$ of their layers; one that faces away from the light moves along $\mathbf{n}' = \mathbf{n} - 2\,(\mathbf{n}\cdot\mathbf{l})\,\mathbf{l}$, its normal mirrored about the light, by $d$, off its own paper and toward the light's side of its stack. $\tau_k$ is a texel of the level $k$ that is read; the two levels that a soft shadow mixes are each read at their own point.* Only what is drawn into the hall's map can shadow itself in it, so the floor, the walls and the roof test their own point: an offset there only moved the shadows away from what casts them. With $1.5\,\tau_h = 17$ cm before [D67](README.md#d67-the-halls-shadow-map-lies-on-the-floor), the shadow of an arch's post on the wall began well beside the post. The paper needs the step across its stack because light shines through it: a face that looks away from the light must not count its own stack as a blocker. Its step off the paper grows with the level, because the filter of level $k$ compares depths up to two of its texels away, and on a coarse level the paper's own surface lies at depths that differ by more than $2\,\tau_0$ within that reach ([D82](README.md#d82-the-paper-tests-its-shadow-across-its-stack-and-off-it-by-the-levels-texels)). Surfaces of the hall that face away from the light skip both lookups.
 
 ### The blob under the plane
 
@@ -740,17 +740,17 @@ $$\sigma_{\text{crevice}} = \max_k\ q_k\,\big(1 - \operatorname{ss}(0,\ 1,\ \del
 
 *The step shade darkens a face beside the edge of a layer lying on it, over the band $\beta$. The crevice shade darkens a face inside a fold that closes over it, the more the nearer the crease and the further the fold is closed, see equation (30). The seam shade draws a fine line on a rim where the faces of stacked layers meet.* $\varepsilon$ is the change of `covered` over one pixel, which keeps the band from flickering when it is thinner than a pixel. $\sigma_{\text{seam}}$ is $1 - \operatorname{ss}(0,\ 0.2 + \varepsilon',\ \min(a, 1-a))$ on rims, with $a$ the fraction across the rim, and 0 on faces. The key light takes only 60 % of the occlusion, since direct light reaches into corners that fill light does not.
 
-**The shade inside a fold** (`ClosingFold` and `CreviceSlots` in `src/mesh/crevice.rs`, D66). For each crease $k$ of a panel where the paper turns back over this face, with the fold closed by $q_k = \theta_k / \pi$, let $P_k$ be the panel on the other side, mirrored across the crease on the paper: where it would lie on this face if the fold were pressed flat. With $\mathbf{p}$ the point on the paper:
+**The shade inside a fold** (`ClosingFold` and `CreviceSlots` in `src/mesh/crevice.rs`, [D66](README.md#d66-the-shade-inside-a-fold-lies-where-its-flap-hangs-over-the-face)). For each crease $k$ of a panel where the paper turns back over this face, with the fold closed by $q_k = \theta_k / \pi$, let $P_k$ be the panel on the other side, mirrored across the crease on the paper: where it would lie on this face if the fold were pressed flat. With $\mathbf{p}$ the point on the paper:
 
 $$\delta_k = \max\!\left(\frac{\operatorname{dist}(\mathbf{p},\ \text{crease}_k)}{R_k},\ \frac{\operatorname{out}(\mathbf{p},\ P_k)}{0.002\ \text{m}}\right), \qquad R_k = \min\!\big(0.045\ \text{m},\ \max_{\mathbf{q} \in P_k} \operatorname{dist}(\mathbf{q},\ \text{crease}_k)\big) \tag{30}$$
 
-*The shade reaches from the crease as far as the panel over the face does, at most 45 mm, and fades within 2 mm beyond that panel's sides.* $\operatorname{dist}$ is the distance to the crease's line and $\operatorname{out}$ how far a point lies outside a convex polygon, measured as the largest distance beyond one of its sides' lines (0 inside); off a corner this is less than the straight distance to the corner. Both are measured on the paper, where folding changes no length, so the mesh works $\delta_k$ out once, when it is built, and while the fold turns only $q_k$ changes (`PaperMesh::follow` writes it into `FoldShading`, D76). The mesh cuts the faces along $P_k$ and along $P_k$ grown by 2 mm, so that the two terms are linear across each piece; within the 2 mm fade off a corner of $P_k$, $\operatorname{out}$ bends along the corner's bisector where the mesh has no cut, so there the interpolated shade departs a little from equation (30). A face has room for four such folds (`CREVICE_ROOM`); with more, it keeps first those whose shade shows, the folds not pressed flat, the most closed first, then those pressed flat, then those that open away from it (`CreviceSlots::choose`). Each fold keeps its slot on every vertex of the face. Pressed flat, the shaded part of a face lies under the flap, where no one sees it; the flap's edge then darkens the face beside it by the step shade, as any layer's edge does.
+*The shade reaches from the crease as far as the panel over the face does, at most 45 mm, and fades within 2 mm beyond that panel's sides.* $\operatorname{dist}$ is the distance to the crease's line and $\operatorname{out}$ how far a point lies outside a convex polygon, measured as the largest distance beyond one of its sides' lines (0 inside); off a corner this is less than the straight distance to the corner. Both are measured on the paper, where folding changes no length, so the mesh works $\delta_k$ out once, when it is built, and while the fold turns only $q_k$ changes (`PaperMesh::follow` writes it into `FoldShading`, [D76](README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own)). The mesh cuts the faces along $P_k$ and along $P_k$ grown by 2 mm, so that the two terms are linear across each piece; within the 2 mm fade off a corner of $P_k$, $\operatorname{out}$ bends along the corner's bisector where the mesh has no cut, so there the interpolated shade departs a little from equation (30). A face has room for four such folds (`CREVICE_ROOM`); with more, it keeps first those whose shade shows, the folds not pressed flat, the most closed first, then those pressed flat, then those that open away from it (`CreviceSlots::choose`). Each fold keeps its slot on every vertex of the face. Pressed flat, the shaded part of a face lies under the flap, where no one sees it; the flap's edge then darkens the face beside it by the step shade, as any layer's edge does.
 
 Before 2026-12-10 the shade was $\texttt{crease}\,(-\texttt{bend})^+\,(1 - \operatorname{ss}(0, 0.045, \texttt{edge\_distance}))$, with the values of the one edge each fan triangle touches. On a panel beside a crease pressed flat, the fan triangle at the crease was shaded out to the panel's centre: a dark wedge beside the flap (Figure 16b).
 
 ![Before and after: The Basic pressed flat, seen from above](figures/crevice-wedge.png)
 
-*Figure 16b. The Basic and Front Four pressed flat on the mat, before (left of each pair) and after D66. Before, a dark wedge stood beside the flap; after, the faces beside a flap are as light as the rest, apart from the narrow step shade at the flap's edge.*
+*Figure 16b. The Basic and Front Four pressed flat on the mat, before (left of each pair) and after [D66](README.md#d66-the-shade-inside-a-fold-lies-where-its-flap-hangs-over-the-face). Before, a dark wedge stood beside the flap; after, the faces beside a flap are as light as the rest, apart from the narrow step shade at the flap's edge.*
 
 **The surface colour:**
 
@@ -958,7 +958,7 @@ flowchart TD
   R -- Rejected --> REP["Report once on the console and go on"]
 ```
 
-*Figure 20. The app's reactions. Every path is bounded: no fault makes the app draw without end, rest while its surface is gone, or reconnect without end. Where the window stands with the GPU is one value, `Link` in the same file (D53).*
+*Figure 20. The app's reactions. Every path is bounded: no fault makes the app draw without end, rest while its surface is gone, or reconnect without end. Where the window stands with the GPU is one value, `Link` in the same file ([D53](README.md#d53-the-window-holds-the-gpu-in-one-state)).*
 
 ### Device limits and sizes
 
@@ -1020,17 +1020,17 @@ Frame times of the renderer alone, in release builds, measured on 2026-12-10 by 
 | hall | 1.08 / 0.54 | 1.27 / 0.68 | 11.3 / 5.6 | 13.2 / 6.9 |
 | fold | 2.38 / 1.03 | 4.15 / 1.82 | 25.9 / 11.6 | 46.2 / 20.4 |
 
-1170 × 2532 is a phone at 3 pixels per point, capped at 2. On OpenGL the GeForce is within 0.1 ms of these, and the Intel 10 to 20 % faster at High. The five levels of the plane's map and the hall's map on the floor (D33, D66, D67) changed none of these by more than the 7 % by which two runs differ on this machine; before them the same test gave, for example, hall 1.08 / 0.54 and fold 2.33 / 1.00 on the GeForce and hall 10.9 / 5.3 and fold 26.0 / 11.4 on the Intel.
+1170 × 2532 is a phone at 3 pixels per point, capped at 2. On OpenGL the GeForce is within 0.1 ms of these, and the Intel 10 to 20 % faster at High. The five levels of the plane's map and the hall's map on the floor ([D33](README.md#d33-soft-shadows-from-levels-of-the-shadow-map-without-noise), [D66](README.md#d66-the-shade-inside-a-fold-lies-where-its-flap-hangs-over-the-face), [D67](README.md#d67-the-halls-shadow-map-lies-on-the-floor)) changed none of these by more than the 7 % by which two runs differ on this machine; before them the same test gave, for example, hall 1.08 / 0.54 and fold 2.33 / 1.00 on the GeForce and hall 10.9 / 5.3 and fold 26.0 / 11.4 on the Intel.
 
 | Change of the paper, The Champ, 64 panels, GeForce GTX 1650 | Time per frame |
 |---|---|
 | A fold turning, mesh built anew each frame (before [D32](README.md#d32-panels-move-on-the-gpu)) | 21 ms mean, 33 ms worst |
-| A fold turning, panels moved on the GPU | 0.8 to 1.2 ms, 1.8 ms worst (D66 had made it 7 to 9 ms until D76) |
+| A fold turning, panels moved on the GPU | 0.8 to 1.2 ms, 1.8 ms worst ([D66](README.md#d66-the-shade-inside-a-fold-lies-where-its-flap-hangs-over-the-face) had made it 7 to 9 ms until [D76](README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own)) |
 | Of that, `PaperMesh::follow` alone | 0.4 to 0.6 ms; it writes 2016 joint vertices whole and the shading of 26 400, 0.77 MB |
-| The hinge slider of the Shape step | 0.9 to 1.5 ms (10 ms before D32; 6 to 8 ms with D66 until D76) |
+| The hinge slider of the Shape step | 0.9 to 1.5 ms (10 ms before [D32](README.md#d32-panels-move-on-the-gpu); 6 to 8 ms with [D66](README.md#d66-the-shade-inside-a-fold-lies-where-its-flap-hangs-over-the-face) until [D76](README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own)) |
 | A new fold step: full analysis on its first frame | about 45 ms (analysis 21 ms, mesh 20 ms) |
 
-The times of the second table were measured on 2026-12-10 on a machine loaded by other work (load average 30 to 60), each build run three times in turn with a build from before D66, which gave 1.0 to 1.3 ms for the turning fold and 0.9 to 1.7 ms for the slider in the same runs. On OpenGL the same runs vary too much under such load to rank the builds by a few milliseconds.
+The times of the second table were measured on 2026-12-10 on a machine loaded by other work (load average 30 to 60), each build run three times in turn with a build from before [D66](README.md#d66-the-shade-inside-a-fold-lies-where-its-flap-hangs-over-the-face), which gave 1.0 to 1.3 ms for the turning fold and 0.9 to 1.7 ms for the slider in the same runs. On OpenGL the same runs vary too much under such load to rank the builds by a few milliseconds.
 
 Commands: `cargo test --release -p paper-render frame_time -- --ignored --nocapture` and `cargo test --release -p paper-render --lib paper_change_time -- --ignored --nocapture`.
 
@@ -1072,9 +1072,9 @@ The gallery's pictures are scene textures, so the gallery's reference picture (F
 
 **Weak:**
 
-- **The shade inside a fold sees one panel.** Equation (30) takes the panel across the crease as the flap. A flap of several panels shades the face only as far as the first reaches, and a fold whose partner panel is a narrow sliver gets a narrow shade. Fixed on 2026-12-10: the dark wedge beside a crease pressed flat (D66).
-- **The hall's shadows are 6.45 cm texels.** The beams' shadows are soft enough to hide them, but a thin purlin's shadow far from the camera is blurred more than its penumbra asks. Fixed on 2026-12-10: texels of 1.6 cm by 11.2 cm (D67).
-- **The widest penumbra is limited** by the coarsest level: 33 cm for the dart at High, under a plane 13 m up; 22 cm at Low, under a plane 8.6 m up. Fixed on 2026-12-10: it stopped at 1.9 cm, under a plane 0.75 m up (D33).
+- **The shade inside a fold sees one panel.** Equation (30) takes the panel across the crease as the flap. A flap of several panels shades the face only as far as the first reaches, and a fold whose partner panel is a narrow sliver gets a narrow shade. Fixed on 2026-12-10: the dark wedge beside a crease pressed flat ([D66](README.md#d66-the-shade-inside-a-fold-lies-where-its-flap-hangs-over-the-face)).
+- **The hall's shadows are 6.45 cm texels.** The beams' shadows are soft enough to hide them, but a thin purlin's shadow far from the camera is blurred more than its penumbra asks. Fixed on 2026-12-10: texels of 1.6 cm by 11.2 cm ([D67](README.md#d67-the-halls-shadow-map-lies-on-the-floor)).
+- **The widest penumbra is limited** by the coarsest level: 33 cm for the dart at High, under a plane 13 m up; 22 cm at Low, under a plane 8.6 m up. Fixed on 2026-12-10: it stopped at 1.9 cm, under a plane 0.75 m up ([D33](README.md#d33-soft-shadows-from-levels-of-the-shadow-map-without-noise)).
 - **The coarsest levels are tiny.** The level of 4 × 4 texels holds the whole plane in a few texels, so a high plane's shadow is a soft blot whose shape is only roughly the plane's. That is what a penumbra of 30 cm does to a plane of 30 cm anyway.
 - **Edges against very bright surfaces** are smoothed less, since the samples are averaged before the tone mapping.
 - **The blob is a stand-in.** It fades with the gap by a fixed rule, slower than the sky the plane really hides would.

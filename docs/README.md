@@ -8,14 +8,14 @@ This folder describes the program as it is on `main`: why it is built the way it
 
 | Document | Read it for |
 |---|---|
-| [Design decisions](#design-decisions) | Every decision record, from D1 to the last row of the table, each kept with the topic it shapes; some numbers were never used. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [Design decisions](#design-decisions) | Every decision record, from [D1](architecture/README.md#d1-rust) to the last row of the table, each kept with the topic it shapes; some numbers were never used. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. The session log: [design](architecture/logging.md), [where it is and how to read it](architecture/session-log.md). What the tests do not notice: [test quality](architecture/test-quality.md), a mutation testing run. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. How the engine computes it, with the mathematics: [folding/model.md](folding/model.md). Toda's Zero Fighter step by step: [folding/zero-fighter.md](folding/zero-fighter.md). |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. How the model computes a flight, with the mathematics, and what it leaves out: [flight/model.md](flight/model.md). Measurements on real paper, with the steps for the owner: [flight/measurements.md](flight/measurements.md). The planes for the generalisation test, what their sources expect of them, and their flights of 2026-12-12 (22 hits, 8 misses, 2 not decided of 32): [flight/corpus.md](flight/corpus.md). Why a blank sheet dives when the stiff model throws it, rears up when it bends, and why its bend is not seen: [flight/blank-sheet.md](flight/blank-sheet.md). |
 | [rendering/](rendering/README.md) | The look and the renderer. How a frame is made, with the equations: [rendering/model.md](rendering/model.md). |
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. Saving, the plane files and the system's file dialog: [interface/saving.md](interface/saving.md). |
 | [aesthetics/](aesthetics/README.md) | A proposal, not built: the hall as a cozy place and the program's sound, with renders of the hall as it is, as the base for the owner's target pictures. |
-| [ROADMAP.md](ROADMAP.md) | The plan from 2026-12-11 in seven steps, and the rules of parallel work (D16). |
+| [ROADMAP.md](ROADMAP.md) | The plan from 2026-12-11 in seven steps, and the rules of parallel work ([D16](ROADMAP.md#d16-contracts-first-and-one-owner-per-file)). |
 | [REQUESTS.md](REQUESTS.md) | Every request and idea of the owner, with its state and where it is written down or built. |
 | [WEAKNESSES.md](WEAKNESSES.md) | Every known weakness of the program, ranked by importance and by how feasible a fix is; the weaknesses that more work on the same approach will not remove; the next fix rounds. |
 | [TRY-IT.md](TRY-IT.md) | How to start the program natively, in the browser and on a phone; what to try first; what is known to be weak. |
@@ -39,7 +39,7 @@ architecture/ defines the crates that hold each of them
 
 ## Design decisions
 
-Each decision lives with the topic it shapes. The numbers are stable, so code comments and commit messages can cite them, for example "D8".
+Each decision lives with the topic it shapes. The numbers are stable, so code comments and commit messages can cite them, for example "[D8](folding/README.md#d8-the-fold-operation-enforces-the-rules)".
 
 | # | Decision | Home |
 |---|---|---|
@@ -63,7 +63,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D18](interface/README.md#d18-one-notebook-style-interface-for-all-screens) | One notebook-style interface for all screens | [interface/](interface/README.md) |
 | [D19](folding/README.md#d19-mirrored-folds-are-defined-on-the-sheet) | Mirrored folds are defined on the sheet | [folding/](folding/README.md) |
 | [D20](flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model) | A flight report from the trajectory and the model | [flight/](flight/README.md) |
-| [D21](flight/README.md#d21-folded-up-in-the-air) | Folded up in the air (replaced by D68 on 2026-12-10) | [flight/](flight/README.md) |
+| [D21](flight/README.md#d21-folded-up-in-the-air) | Folded up in the air (replaced by [D68](flight/flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending) on 2026-12-10) | [flight/](flight/README.md) |
 | [D22](flight/README.md#d22-paper-that-goes-on-across-a-line-is-one-surface) | Paper that goes on across a line is one surface | [flight/](flight/README.md) |
 | [D23](flight/README.md#d23-on-a-narrow-surface-the-centre-of-pressure-moves-back-later) | On a narrow surface the centre of pressure moves back later | [flight/](flight/README.md) |
 | [D24](flight/README.md#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag) | The speeds a plane takes, from the phugoid with drag | [flight/](flight/README.md) |
@@ -97,7 +97,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D57](interface/README.md#d57-paper-that-goes-under-paper-is-previewed-as-a-dashed-outline-without-ghost) | Paper that goes under paper is previewed as a dashed outline, without ghost | [interface/](interface/README.md) |
 | [D60](flight/flexible-plane.md#d60-strips-do-not-pitch-with-the-bending) | Strips do not pitch with the bending | [flight/](flight/flexible-plane.md) |
 | [D61](flight/flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load) | The flight starts in the shape that balances the release load | [flight/](flight/flexible-plane.md) |
-| [D62](flight/flexible-plane.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement) | The crease stiffness stays at 0.015 N (the owner's measurement did not change it, D85) | [flight/](flight/flexible-plane.md) |
+| [D62](flight/flexible-plane.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement) | The crease stiffness stays at 0.015 N (the owner's measurement did not change it, [D85](flight/measurements.md#d85-the-readings-of-2026-12-11-change-neither-the-crease-stiffness-nor-the-paper)) | [flight/](flight/flexible-plane.md) |
 | [D63](architecture/logging.md#d63-one-journal-per-session-in-three-layers) | One journal per session in three layers | [architecture/](architecture/logging.md) |
 | [D64](architecture/logging.md#d64-the-input-record-holds-every-call-into-the-core) | The input record holds every call into the core | [architecture/](architecture/logging.md) |
 | [D65](architecture/logging.md#d65-the-journal-stays-on-the-machine-and-cleans-up-after-itself) | The journal stays on the machine and cleans up after itself | [architecture/](architecture/logging.md) |
@@ -133,8 +133,8 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D105](flight/flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) | The mesh solved with exact angles is the reference for bending (built as code for tests; no flight uses it) | [flight/](flight/flexible-plane.md) |
 | [D106](flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) | How paper bends inside a part is not chosen yet | [flight/](flight/next-model.md) |
 | [D107](flight/next-model.md#d107-the-air-still-does-not-see-bending-inside-a-chord) | The air still does not see bending inside a chord | [flight/](flight/next-model.md) |
-| [D108](folding/aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each) | A fold line is fixed by two alignments of one equation each (the fold screen offers it as "Align", D112) | [folding/](folding/aligned-lines.md) |
-| [D109](folding/fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has) | The squash fold is two steps that the engine has (the fold screen offers it in "Other folds", D113) | [folding/](folding/fold-moves.md) |
+| [D108](folding/aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each) | A fold line is fixed by two alignments of one equation each (the fold screen offers it as "Align", [D112](interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments)) | [folding/](folding/aligned-lines.md) |
+| [D109](folding/fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has) | The squash fold is two steps that the engine has (the fold screen offers it in "Other folds", [D113](interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which)) | [folding/](folding/fold-moves.md) |
 | [D110](folding/tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers) | The tip of a reverse fold opens at one place between its layers | [folding/](folding/tucks-and-reverse-folds.md) |
 | [D111](interface/README.md#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing) | Below the smallest size one message replaces the screens, and changes nothing | [interface/](interface/README.md) |
 | [D112](interface/README.md#d112-one-tool-align-makes-every-other-fold-line-from-two-alignments) | One tool "Align" makes every other fold line from two alignments | [interface/](interface/README.md) |
@@ -146,15 +146,36 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D121](interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it) | A point dragged onto an edge or a crease lands on it | [interface/](interface/README.md) |
 | [D127](interface/saving.md#d127-natively-a-plane-file-goes-through-the-systems-file-dialog) | Natively a plane file goes through the system's file dialog | [interface/](interface/saving.md) |
 
+Numbers without a row: D95 to D101 belong to a first design of the next flight model that was given up; they are in [the archive](archive/next-model-first-design-2026-12-11.md) as history. D117 to D119 are taken by the throw arrow, which is on a branch. Never used: D38, D39, D41, D42, D54, D58, D59, D72, D74, D79 and D122 to D126. The next free number is D128.
+
+## How to find things
+
+Four lists hold what is known and wanted. Each row has a number that never changes and an anchor, and every page names a row by that number with a link to it.
+
+| What | Written as | Where the row is | Anchor |
+|---|---|---|---|
+| A design decision | `D23` | Under its heading on the page of its topic; the table under [Design decisions](#design-decisions) lists all | The heading's |
+| A request, an idea or a rule of the owner | `request 173` | [REQUESTS.md](REQUESTS.md), in the order they came | `#r173` |
+| A known weakness | `weakness 13` | [WEAKNESSES.md](WEAKNESSES.md), ranked | `#w13` |
+| A step of the plan | `step B3` | [ROADMAP.md, the order](ROADMAP.md#the-order-from-here) | `#step-b3` |
+
+- **From a step to what it serves:** the step's row in the order names its requests and weaknesses.
+- **From a request to its plan:** the state of a row that is not finished names its step.
+- **Everything about one row:** search `docs/` for its anchor, for example `grep -rn "#r173" docs`, or for a decision `grep -rn "\bD23\b" docs crates`.
+- **All rows of one kind:** `grep -n "| Planned" docs/REQUESTS.md`; `grep -n "step-b3" docs/REQUESTS.md`.
+- **Adding a row or a reference costs one command:** write the row with its bare number, write references in the forms above, then run `tools/link-ids`. It gives new rows their anchors and turns every reference into a link; `tools/link-ids --check` says whether a page is out of step. `jumanji check docs` then proves that every link resolves.
+
+Requests are written "[request 173](REQUESTS.md#r173)" and not "R173", because many pages name reviews R13 to R38. The archive is history and keeps its text as it was written.
+
 ## Topics
 
 | Folder | Topic | Decisions | Crates |
 |---|---|---|---|
-| [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65, D78, D81 | all |
-| [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71, D108 to D110 | `paper-geom`, `paper-fold` |
-| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93, D103, D104 (in part), D105 (test code), D106 and D107 (design) | `paper-flight`, `paper-cli` |
-| [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76, D82, D83, D94, D102 | `paper-render`, `paper-app` |
-| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86 to D92, D111 to D116, D120, D121, D127 | `paper-app` |
+| [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | [D1](architecture/README.md#d1-rust) to [D4](architecture/README.md#d4-pure-core-and-thin-shell), [D63](architecture/logging.md#d63-one-journal-per-session-in-three-layers) to [D65](architecture/logging.md#d65-the-journal-stays-on-the-machine-and-cleans-up-after-itself), [D78](architecture/logging.md#d78-no-file-of-a-session-holds-the-home-folder), [D81](architecture/logging.md#d81-the-browser-keeps-its-event-log-in-pieces) | all |
+| [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | [D5](folding/README.md#d5-step-by-step-folds-with-physical-behaviour-on-top) to [D9](folding/README.md#d9-shaping-opens-folds-to-hinge-angles), [D19](folding/README.md#d19-mirrored-folds-are-defined-on-the-sheet), [D27](folding/README.md#d27-what-the-fold-screen-decides-for-the-player), [D40](folding/README.md#d40-a-plane-that-does-not-fold-says-so-first), [D43](folding/tucks-and-reverse-folds.md#d43-a-tuck-lands-against-the-paper-it-hangs-on) to [D45](folding/tucks-and-reverse-folds.md#d45-tucks-and-reverse-folds-pair-and-open-like-folds-where-paper-allows), [D71](folding/README.md#d71-a-fold-line-keeps-a-hundredth-of-a-millimetre-from-guide-lines), [D108](folding/aligned-lines.md#d108-a-fold-line-is-fixed-by-two-alignments-of-one-equation-each) to [D110](folding/tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers) | `paper-geom`, `paper-fold` |
+| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | [D10](flight/README.md#d10-one-rigid-body-with-forces-per-strip) to [D13](flight/README.md#d13-validation-before-tuning), [D17](flight/README.md#d17-structural-stiffness-in-two-steps), [D20](flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model) to [D26](flight/README.md#d26-the-report-names-the-cause), [D28](flight/README.md#d28-the-sideways-derivatives-checked-on-plain-wings) to [D30](flight/README.md#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart), [D36](flight/README.md#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise), [D46](flight/flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates) to [D49](flight/flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches), [D55](flight/README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way), [D60](flight/flexible-plane.md#d60-strips-do-not-pitch-with-the-bending) to [D62](flight/flexible-plane.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement), [D68](flight/flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending) to [D70](flight/flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated), [D84](flight/measurements.md#d84-the-coin-test-holds-the-keel-between-two-books-and-loads-two-places), [D85](flight/measurements.md#d85-the-readings-of-2026-12-11-change-neither-the-crease-stiffness-nor-the-paper), [D93](flight/README.md#d93-one-hall-for-the-flight-and-the-picture), [D103](flight/README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others), [D104](flight/next-model.md#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm) (in part), [D105](flight/flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) (test code), [D106](flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) and [D107](flight/next-model.md#d107-the-air-still-does-not-see-bending-inside-a-chord) (design) | `paper-flight`, `paper-cli` |
+| [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | [D14](rendering/README.md#d14-stylized-papercraft), [D15](rendering/README.md#d15-forward-renderer-within-webgl2-limits), [D31](rendering/README.md#d31-a-flat-stack-stands-on-its-lowest-face) to [D35](rendering/README.md#d35-low-quality-is-the-same-look), [D53](rendering/README.md#d53-the-window-holds-the-gpu-in-one-state), [D66](rendering/README.md#d66-the-shade-inside-a-fold-lies-where-its-flap-hangs-over-the-face), [D67](rendering/README.md#d67-the-halls-shadow-map-lies-on-the-floor), [D75](rendering/README.md#d75-the-planes-shadow-map-moves-with-the-plane), [D76](rendering/README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own), [D82](rendering/README.md#d82-the-paper-tests-its-shadow-across-its-stack-and-off-it-by-the-levels-texels), [D83](rendering/README.md#d83-the-planes-shadow-is-checked-against-rays-cast-on-the-cpu), [D94](rendering/README.md#d94-a-panel-rests-on-the-paper-under-it), [D102](rendering/README.md#d102-stacks-hang-on-each-other-at-their-creases) | `paper-render`, `paper-app` |
+| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | [D18](interface/README.md#d18-one-notebook-style-interface-for-all-screens), [D37](interface/README.md#d37-a-floating-card-is-never-cut-the-sheet-makes-room), [D50](interface/saving.md#d50-a-plane-file-is-a-versioned-envelope-around-the-fold-program) to [D52](interface/saving.md#d52-the-plane-in-work-is-kept-by-itself), [D56](interface/README.md#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills), [D57](interface/README.md#d57-paper-that-goes-under-paper-is-previewed-as-a-dashed-outline-without-ghost), [D73](interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending), [D77](interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at), [D80](interface/README.md#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps), [D86](interface/README.md#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown) to [D92](interface/README.md#d92-nothing-moves-under-the-pointer), [D111](interface/README.md#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing) to [D116](interface/README.md#d116-no-bar-at-the-bottom-the-hint-stands-under-the-tools-and-the-timeline-floats), [D120](interface/README.md#d120-other-folds-opens-without-a-line-and-says-what-each-fold-needs), [D121](interface/README.md#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it), [D127](interface/saving.md#d127-natively-a-plane-file-goes-through-the-systems-file-dialog) | `paper-app` |
 
 ## Research
 
@@ -168,7 +189,7 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 | [04: paper](research/04-paper.md) | Sizes, thickness, mass. |
 | [05: technology](research/05-technology.md) | wgpu and egui versions, the local toolchain, WebGPU browser support. |
 | [06: aerodynamic data](research/06-aerodynamic-data.md) | Measured lift, drag and stall data for thin plates at paper plane Reynolds numbers, checks of three formulas, vortex lift, elevator, unsteady effects. Ends with proposed changes to the force model. |
-| [07: paper structure](research/07-paper-structure.md) | Stiffness of copy paper along and across the grain, stacked layers, creases, buckling, simulation methods for a flexible plane. Ends with proposed changes to D17. |
+| [07: paper structure](research/07-paper-structure.md) | Stiffness of copy paper along and across the grain, stacked layers, creases, buckling, simulation methods for a flexible plane. Ends with proposed changes to [D17](flight/README.md#d17-structural-stiffness-in-two-steps). |
 | [08: planes and throws](research/08-planes-and-throws.md) | Fold sequences of classic and record planes, which fold operations they need, throw speeds and angles, the Guinness rules, trimming advice. |
 | [09: prior art](research/09-prior-art.md) | Existing paper plane simulators and build-then-fly games, glider design research, folding software, paper rendering. Ends with a table of ideas. |
 | [10: Steam release](research/10-steam-release.md) | What a release on Steam takes: steps, cost and waiting times, technical requirements per operating system, Rust bindings for Steamworks, Steam Deck, sound and gamepad libraries, a web build next to a Steam build, questions for a lawyer. Ends with a table of proposed changes. |
@@ -186,7 +207,8 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 
 - One folder per topic, with a `README.md` as its entry page. A topic that grows gets more files in its folder, listed in its `README.md`.
 - Each topic page starts with a summary, the list of its decisions, and links to related pages and research.
-- A new decision gets the next free number and a row in the table above.
+- A new decision gets the next free number and a row in the table above; the line under the table names the next free number and is raised with it.
+- A reference to a decision, a request, a weakness or a step is a link to its row ([How to find things](#how-to-find-things)); `tools/link-ids` writes the links.
 - Links point to the heading they mean, not only to the page.
 - **Every page describes the program as it is on `main`.** A change to the program changes its pages in the same commit. What runs now or comes next is in [STATUS.md](../STATUS.md) and [ROADMAP.md](ROADMAP.md), not in a topic page.
 - **A design that is not built says so in its first lines:** the date, that it is not built, and which step of the roadmap builds it. When a part of it is built, that part's text moves into the page that describes the program, in the same commit, and the design keeps one line with a link. When all of it is built or given up, the design page moves to [archive/](archive/README.md).

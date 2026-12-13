@@ -1,6 +1,6 @@
 # Flight: the corpus for the generalisation test
 
-**State on 2026-12-12: the corpus is flown.** The planes, the expectations and the trim rule were written on 2026-12-11, before any plane of the corpus was flown in the flight model. The flights of 2026-12-12 decided the 32 expectations: 22 hits, 8 misses, 2 not decided ([the flights](#the-flights-of-2026-12-12)). A test holds every verdict. This round of [request 128](../REQUESTS.md) changed no constant, trim, band, entry or fold program.
+**State on 2026-12-12: the corpus is flown.** The planes, the expectations and the trim rule were written on 2026-12-11, before any plane of the corpus was flown in the flight model. The flights of 2026-12-12 decided the 32 expectations: 22 hits, 8 misses, 2 not decided ([the flights](#the-flights-of-2026-12-12)). A test holds every verdict. This round of [request 128](../REQUESTS.md#r128) changed no constant, trim, band, entry or fold program.
 
 The corpus asks one question: does the flight model hold for planes that played no part in the choice of its constants? It holds 14 fold programs: 4 planes from books and 10 constructions of our own from the classic dart. For each plane it holds what its source says about its flight, as 32 expectations that a test can decide and 5 notes that no test can decide.
 
@@ -44,7 +44,7 @@ The list comes from the survey of 2026-12-11 (report `c1-corpus-survey.md`, sect
 
 The 14 planes of this corpus are **held out**. Some expectations compare a held-out plane with a preset. The preset then is the yardstick only; the entry is about the held-out plane.
 
-**Since 2026-12-12 their numbers are in view.** The flights of 2026-12-12 put every number of all 14 planes on this page, the book planes at every rise of the trim rule, and in the raw output of that round (`.claude/reports/corpus-flights/`, not in git). They are still held out, because nothing was chosen with them in view. A constant of the model, a trim rule or a band chosen from that date on with these numbers in view makes the planes it was chosen on seen ([rule 5](#the-rule-for-the-test)). That holds in particular for a fix of weaknesses 125 to 127 ([WEAKNESSES.md](../WEAKNESSES.md)).
+**Since 2026-12-12 their numbers are in view.** The flights of 2026-12-12 put every number of all 14 planes on this page, the book planes at every rise of the trim rule, and in the raw output of that round (`.claude/reports/corpus-flights/`, not in git). They are still held out, because nothing was chosen with them in view. A constant of the model, a trim rule or a band chosen from that date on with these numbers in view makes the planes it was chosen on seen ([rule 5](#the-rule-for-the-test)). That holds in particular for a fix of weaknesses [125](../WEAKNESSES.md#w125) to [127](../WEAKNESSES.md#w127) ([WEAKNESSES.md](../WEAKNESSES.md)).
 
 ## The planes
 
@@ -68,7 +68,7 @@ Each is the preset `classic_dart` with one change. The bends of the preset (6° 
 | `dart_nose_folded_20`, `dart_nose_folded_40` | The nose folded back over the wings by 20 mm and by 40 mm, before the fold in half | The plane is shorter by the fold. The centre of mass moves 0.14 mm and 1.11 mm toward the tail, the centre of the plan area 0.90 mm and 3.36 mm: the centre of mass leads the centre of the plan area by 39.41 mm and 40.90 mm instead of 38.65 mm. |
 | `dart_anhedral_10`, `dart_dihedral_10`, `dart_dihedral_20` | The wings opened to 10° below level, 10° above and 20° above | The same folds and bends; the span shrinks with the cosine of the angle. |
 | `dart_wing_wide`, `dart_wing_narrow` | The wing fold moved: it meets the trailing edge 65 mm and 30 mm from the tip instead of 45.9 mm | Plan area 238.7 cm² and 134.8 cm² instead of 182.0 cm²; the keel is shallower and deeper. |
-| `dart_keel_corner_10`, `dart_keel_corner_20`, `dart_keel_corner_30` | The rear bottom corner of the keel pushed in between the keel walls with an inside reverse fold, 10, 20 and 30 mm ([request 132](../REQUESTS.md)) | The wings of the dart, unchanged (see below). |
+| `dart_keel_corner_10`, `dart_keel_corner_20`, `dart_keel_corner_30` | The rear bottom corner of the keel pushed in between the keel walls with an inside reverse fold, 10, 20 and 30 mm ([request 132](../REQUESTS.md#r132)) | The wings of the dart, unchanged (see below). |
 
 The nose fold does not move weight forward on the plane: the centre of mass stays within about 1 mm. It shortens the wing in front. What changes is the distance between the centre of mass and the wing's area, and that is what the expectations use.
 
@@ -86,7 +86,7 @@ The fold test proves the result on the folded geometry (`the_pushed_in_keel_corn
 - each half is the mirror image of the other within 0.05 mm, and the program is symmetric step by step;
 - the keel holds the same area of paper, with its middle further forward.
 
-The centre of mass moves forward by 0.01, 0.04 and 0.12 mm. For the 30 mm corner that is 0.04 % of the length, not the "about 0.2 %" that request 132 quotes: that number came from a plane whose wing fold had turned.
+The centre of mass moves forward by 0.01, 0.04 and 0.12 mm. For the 30 mm corner that is 0.04 % of the length, not the "about 0.2 %" that [request 132](../REQUESTS.md#r132) quotes: that number came from a plane whose wing fold had turned.
 
 ### Planes that are not in the corpus
 

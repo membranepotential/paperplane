@@ -1,6 +1,6 @@
 # Flight: the next model
 
-**This page is a design. D103 is built, D104 in part, and D105 as code for tests (the reference solver; no flight uses it); all three have moved to the program's pages. Nothing else on it is built.** The program on `main` flies as [model.md](model.md) and [flexible-plane.md](flexible-plane.md) say. As a slice of this page is built, its text moves to those pages, and when all of it is built or dropped this page goes to the [archive](../archive/README.md).
+**This page is a design. [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) is built, [D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm) in part, and [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) as code for tests (the reference solver; no flight uses it); all three have moved to the program's pages. Nothing else on it is built.** The program on `main` flies as [model.md](model.md) and [flexible-plane.md](flexible-plane.md) say. As a slice of this page is built, its text moves to those pages, and when all of it is built or dropped this page goes to the [archive](../archive/README.md).
 
 Written on 2026-12-11 for step 3 of [the plan](../ROADMAP.md#step-3-the-flight-model-designed-before-it-is-built). Back to the [flight page](README.md) or the [documentation hub](../README.md).
 
@@ -23,9 +23,9 @@ The page follows the plan's rule for choosing a model ([How the plan chooses its
 | The thrown sheet | Still turns over once with every air law that keeps the measured plates. Whether bending prevents that in a real sheet is not known ([open questions](#open-questions-and-the-experiments-that-answer-them)) | open |
 | Hard throws that give different results at different step sizes | Two numeric causes: the renewal every 4th step is removed; the 12 mm mesh stays, with its offset ([D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm)) | built in part, slice N2 |
 | The owner's coin and hanging sheet | Solved on the mesh with exact angles, the coin gives 24 to 30 mm with his sheet where he read 22 to 27 mm. The two overlap; which hold and which stretch stiffness his test had is not decided. That solver is the reference of the tests ([D105](#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)) | built as test code, slice N3 |
-| Paper that bends inside a part | No method tried is both accurate for large bends and fast enough. The program keeps its bending shapes with the renewal every step of D104. Both experiments are run (2026-12-11): at release the dart bends less than `main` says ([E3](#e3-the-dart-under-the-airs-load-at-release)), and the first candidate for a better method misses its test in one row of 17, the sheet held at a corner at 30° of slope, by 16 % against 15 % ([E2](#e2-the-coupled-modes-with-two-exact-shapes)). What follows from that is the owner's to decide ([D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) | not chosen |
+| Paper that bends inside a part | No method tried is both accurate for large bends and fast enough. The program keeps its bending shapes with the renewal every step of [D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm). Both experiments are run (2026-12-11): at release the dart bends less than `main` says ([E3](#e3-the-dart-under-the-airs-load-at-release)), and the first candidate for a better method misses its test in one row of 17, the sheet held at a corner at 30° of slope, by 16 % against 15 % ([E2](#e2-the-coupled-modes-with-two-exact-shapes)). What follows from that is the owner's to decide ([D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) | not chosen |
 | Air that sees bending inside a wing | Not built. The finer lattice that was to make it stable does not ([D107](#d107-the-air-still-does-not-see-bending-inside-a-chord)) | rejected for now |
-| The paper's values in the file | As the plan says (request 116), with the default derived from the thickness | slice 4a, unchanged |
+| The paper's values in the file | As the plan says ([request 116](../REQUESTS.md#r116)), with the default derived from the thickness | slice 4a, unchanged |
 
 ## D103: The air pushes a turning plate sideways: the added-mass force of Li and others
 
@@ -33,7 +33,7 @@ Built in slice N1 on 2026-12-11. The decision, its cases and its numbers now liv
 
 ## D104: The air's loads on the bending shapes are renewed every step, and the mesh is 8 mm
 
-Built in part in slice N2 on 2026-12-11. The renewal every step is in the program; its reason, its convergence table and its test are in [flexible-plane.md, D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice). The 8 mm mesh is withdrawn ([D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)): this design missed the two checks of D46 for which D70 had kept 12 mm, and on 8 mm they fail again. The limit of 25 m/s on the throw screen stays: at 27 m/s the 12 mm mesh turns the owner's dart by 50.5°, 10 % above the finer meshes, and past 45° the bending shapes are not shapes paper can take.
+Built in part in slice N2 on 2026-12-11. The renewal every step is in the program; its reason, its convergence table and its test are in [flexible-plane.md, D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice). The 8 mm mesh is withdrawn ([D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)): this design missed the two checks of [D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates) for which [D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated) had kept 12 mm, and on 8 mm they fail again. The limit of 25 m/s on the throw screen stays: at 27 m/s the 12 mm mesh turns the owner's dart by 50.5°, 10 % above the finer meshes, and past 45° the bending shapes are not shapes paper can take.
 
 ## D105: The mesh solved with exact angles is the reference for bending
 
@@ -49,9 +49,9 @@ The coin at place B ([measurements, experiment 2](measurements.md#experiment-2-t
 
 ## D106: How paper bends inside a part is not chosen yet
 
-**Decision.** The program keeps its bending shapes (linear modes about the stiff shape) with the renewal every step of D104 and the 12 mm mesh. The mesh is chosen again with the method. No better method is built until one passes the test below. The plan's slice 4c waits for that.
+**Decision.** The program keeps its bending shapes (linear modes about the stiff shape) with the renewal every step of [D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm) and the 12 mm mesh. The mesh is chosen again with the method. No better method is built until one passes the test below. The plan's slice 4c waits for that.
 
-**What was tried**, each against the reference of D105:
+**What was tried**, each against the reference of [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending):
 
 | Method | Error against the reference | Cost per second of flight, native | Shape of a bent sheet |
 |---|---|---|---|
@@ -61,7 +61,7 @@ The coin at place B ([measurements, experiment 2](measurements.md#experiment-2-t
 
 The coupled modes add no constant and are nearer than the linear ones everywhere, but they failed the test that was set for them before the runs (within 15 % of the reference on a held sheet and on the coin). The stepped mesh is right and 3 to 500 times over the budget, and the air has no load for it.
 
-**The test a method must pass.** Within 15 % of the reference of D105 on: a blank sheet held at a corner and at an edge up to 30° of slope, the coin on the wing, and the dart under the air's load at release. And a flight that costs at most 0.25 s per second natively.
+**The test a method must pass.** Within 15 % of the reference of [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) on: a blank sheet held at a corner and at an edge up to 30° of slope, the coin on the wing, and the dart under the air's load at release. And a flight that costs at most 0.25 s per second natively.
 
 **The two candidates**, in the order they are tried:
 
@@ -70,7 +70,7 @@ The coupled modes add no constant and are nearer than the linear ones everywhere
 
 ## D107: The air still does not see bending inside a chord
 
-**Decision.** As on `main` ([flexible-plane.md](flexible-plane.md), D60 and D69): the air's load follows how a strip as a whole moves and turns, not how the paper curves between its leading and trailing edge.
+**Decision.** As on `main` ([flexible-plane.md](flexible-plane.md), [D60](flexible-plane.md#d60-strips-do-not-pitch-with-the-bending) and [D69](flexible-plane.md#d69-the-air-does-not-see-bending-inside-a-chord)): the air's load follows how a strip as a whole moves and turns, not how the paper curves between its leading and trailing edge.
 
 **Why.** The review proposed a lattice with 8 to 12 panels along the chord and panel edges on the creases, so that a mode of the dart would no longer grow. The run: the hinge moment of a small rear tab gets the right sign, but its size falls with every refinement (30 to 74 % of thin-aerofoil theory), and the speed from which a mode grows falls too: 14.5, 7, 4 and 2 m/s with 4, 8, 12 and 16 panels. A real flutter speed stays put when the lattice is refined. This one is an artefact.
 
@@ -80,15 +80,15 @@ The coupled modes add no constant and are nearer than the linear ones everywhere
 
 ## Targets
 
-A target comes from a measurement or a source. "Tuned on" means a constant was chosen with the case in view; with D103 to D105 nothing is tuned, so every target below is met without tuning or is still open.
+A target comes from a measurement or a source. "Tuned on" means a constant was chosen with the case in view; with [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) to [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) nothing is tuned, so every target below is met without tuning or is still open.
 
-| Target | Source | State with D103 to D105 |
+| Target | Source | State with [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) to [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) |
 |---|---|---|
-| A dropped blank A4 sheet swings and does not turn over | the owner ([request 74](../REQUESTS.md)); counts will come from [experiment 6](measurements.md#experiment-6-ten-drops-of-a-blank-sheet) | met in the runs (0 of 120) |
+| A dropped blank A4 sheet swings and does not turn over | the owner ([request 74](../REQUESTS.md#r74)); counts will come from [experiment 6](measurements.md#experiment-6-ten-drops-of-a-blank-sheet) | met in the runs (0 of 120) |
 | A thrown blank A4 sheet does not turn over | the same | **not met**: one turn-over, 6.3 m |
 | Li's plates: tumble, unsteady, glide, dive by the place of the centre of mass | Li and others 2022 | met, as on `main`; the second plate turns over without net progress |
 | Plates without ends flutter below and tumble above an inertia of about 0.2 to 0.27 | Li; Andersen and others 2005 | met |
-| A tumbling plate descends at about 36° | Andersen and others 2005 | **not met** (13° for the paper plate of D103's test; 26.7° for the plate as measured, [E4](#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm)); see D103 |
+| A tumbling plate descends at about 36° | Andersen and others 2005 | **not met** (13° for the paper plate of [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)'s test; 26.7° for the plate as measured, [E4](#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm)); see [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) |
 | The presets keep their class, and their distance within 15 % | the program on `main` | met for seven; `front_four` gets a new test |
 | The hanging sheet at 74 mm drops about 15 mm (13 to 17 mm) | the owner, 2026-12-11 | a check of consistency, not a target: the `D` of the reference comes from this reading. The reference drops 13.7 to 13.9 mm on meshes of 2 and 3 mm (the 14.3 mm of the design was a 6 mm mesh) |
 | The coin at the wing's corner: he read 22 to 27 mm | the owner, 2026-12-11 | not decided: the reference gives 24 to 30 mm over the holds, `D` and the stretch stiffness. With the firmest hold it overlaps his reading; with the pinch of his photo it gives 28.0 and 26.6 mm at 8 mm, one of two inside |
@@ -97,12 +97,12 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
 
 ## Open questions and the experiments that answer them
 
-1. **Does bending keep a thrown sheet from turning over?** A small real sheet that stays flat does tumble (Li's 5 cm sheet), and the stiff A4 lies near the border between fluttering and tumbling, so the likely reason a real A4 sheet stays upright is that it bends. No model here can show it (D107).
+1. **Does bending keep a thrown sheet from turning over?** A small real sheet that stays flat does tumble (Li's 5 cm sheet), and the stiff A4 lies near the border between fluttering and tumbling, so the likely reason a real A4 sheet stays upright is that it bends. No model here can show it ([D107](#d107-the-air-still-does-not-see-bending-inside-a-chord)).
    - The measurement: the owner's [experiment 6](measurements.md#experiment-6-ten-drops-of-a-blank-sheet), the sheet beside a stiff board of the same size, dropped and thrown, filmed from the side. If the board turns over and the sheet does not, bending is what is missing.
-   - The computation: a section of the sheet in the vertical plane. The chord as about 12 segments with exact angles, the air on the bent chord from thin-aerofoil theory below the stall and the plate law with the force of D103 above it. It needs one assumption with a source: where the load sits on a stalled bent chord.
-   - The flow simulation, [experiment E1](../research/18-flow-simulation.md) (2026-12-11), took the place of that computation ([request 126](../REQUESTS.md)). It does not answer the question. Its bending section turns over in 4 of 5 runs where the owner remembers that a real sheet does not, its trust is low (review R27), and it shows that a flat sheet thrown at 10 m/s folds within tens of milliseconds. Its gap in the moment against the fast model is real; its cause is not known. No number of it is used in the flight model.
-2. **Does a tumbling plate descend as measured?** A filmed drop of a small stiff card (D103). [Experiment E4](#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm) of 2026-12-12 tried the moment of the paper that measured the plates in place of the model's. It fails: no plate tumbles, and five presets of eight change. The question stays open. The plate as measured descends at 26.7° in the program; the 13° belong to another plate.
-3. **Can the coupled modes pass with exact shapes in their set?** Nearly. Answered by [experiment E2](#e2-the-coupled-modes-with-two-exact-shapes) on 2026-12-11: candidate 1 of D106 is within 15 % on the coin, on the dart at release, in cost, and on the held sheet up to 21° of slope. At 30° it is 13 % (edge) and 16 % (corner) too soft, so one row fails.
+   - The computation: a section of the sheet in the vertical plane. The chord as about 12 segments with exact angles, the air on the bent chord from thin-aerofoil theory below the stall and the plate law with the force of [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) above it. It needs one assumption with a source: where the load sits on a stalled bent chord.
+   - The flow simulation, [experiment E1](../research/18-flow-simulation.md) (2026-12-11), took the place of that computation ([request 126](../REQUESTS.md#r126)). It does not answer the question. Its bending section turns over in 4 of 5 runs where the owner remembers that a real sheet does not, its trust is low (review R27), and it shows that a flat sheet thrown at 10 m/s folds within tens of milliseconds. Its gap in the moment against the fast model is real; its cause is not known. No number of it is used in the flight model.
+2. **Does a tumbling plate descend as measured?** A filmed drop of a small stiff card ([D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)). [Experiment E4](#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm) of 2026-12-12 tried the moment of the paper that measured the plates in place of the model's. It fails: no plate tumbles, and five presets of eight change. The question stays open. The plate as measured descends at 26.7° in the program; the 13° belong to another plate.
+3. **Can the coupled modes pass with exact shapes in their set?** Nearly. Answered by [experiment E2](#e2-the-coupled-modes-with-two-exact-shapes) on 2026-12-11: candidate 1 of [D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) is within 15 % on the coin, on the dart at release, in cost, and on the held sheet up to 21° of slope. At 30° it is 13 % (edge) and 16 % (corner) too soft, so one row fails.
 4. **How does the dart bend at release?** Answered for the method by [experiment E3](#e3-the-dart-under-the-airs-load-at-release) on 2026-12-11: under the same load the coupled modes are within 7 % of the exact mesh on the owner's dart, and the program's linear shapes are 5 % to 67 % too soft. On the presets (2026-12-12) the coupled shapes are within 15 % in 83 of 107 rows and in 14 of the 25 rows beyond 25° of turn; they miss on `front_four` and `the_basic`. How far the dart really turns stays open: the two loads differ by 1.5 to 1.7 times, so its turn at 25 m/s is 14.8° or 22.5°, and nothing here says which load is nearer to the air.
 5. **Which bending stiffness does `PaperStiffness` mean, the strip's or the plate's?** For the owner to decide.
    - A whole sheet over a table's edge bends as a plate, which is stiffer than a narrow strip of the same paper: by about 5 % for paper ([research 13](../research/13-paper-stiffness.md)) and by 12.5 % for the program's mesh, whose hinges have a Poisson's ratio of 1/3.
@@ -216,11 +216,11 @@ So the answer to the review's question is: on five presets yes, on two no, on on
 
 Run on 2026-12-11, and run again the same day after review R23 found two faults in the first run. It is an experiment: the code is test code (`crates/paper-flight/src/flex/probe/candidate.rs` and `coupled.rs`), it is not wired into the throw screen, and no default changed. The test is `candidate_1_of_d106_passes_the_test_set_for_a_method`; it is ignored with its result.
 
-**The candidate.** The program's 8 bending shapes with the stretching they cause (the fourth-order coupling of D106's table), and two more shapes in the set: balanced shapes of the mesh with exact angles. For the dart in the air these are its shapes under the air's load at release at 25 m/s and in the glide. A held sheet and a held dart have no release and no glide. There the two shapes are the exact shapes of the same case under the largest load of the test and under a light one: for the sheet the load at which it slopes by 30° and a tenth of it, for the coin the dart with the coin at place A and under its own weight.
+**The candidate.** The program's 8 bending shapes with the stretching they cause (the fourth-order coupling of [D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)'s table), and two more shapes in the set: balanced shapes of the mesh with exact angles. For the dart in the air these are its shapes under the air's load at release at 25 m/s and in the glide. A held sheet and a held dart have no release and no glide. There the two shapes are the exact shapes of the same case under the largest load of the test and under a light one: for the sheet the load at which it slopes by 30° and a tenth of it, for the coin the dart with the coin at place A and under its own weight.
 
 **How the set takes an exact shape.** A large bend also slides the paper in its own plane. With the small angles of the program's shapes that sliding would stretch the paper, so the set cannot take an exact displacement as it is. It takes the *bending part* of the displacement, a term of this experiment: the shape of the mesh with small angles that has the same turn at every hinge, the same strain in every triangle and the same gap between loose layers as the exact shape has. The coupling works the sliding out again. For a flat sheet the bending part is the exact displacement across the sheet; the two give results within 1 % of each other.
 
-**The test** (D106): within 15 % of the reference of D105 on a blank sheet held at a corner and at an edge up to 30° of slope, on the coin on the wing, and on the dart under the air's load at release; and a flight that costs at most 0.25 s per second natively. The reference is solved on the same 12 mm mesh as the shapes, so the test measures the method and not the mesh. The sheet is loaded with rising shares of its weight up to the share at which the reference slopes by 30°. The next share beyond it is printed and not counted.
+**The test** ([D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)): within 15 % of the reference of [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) on a blank sheet held at a corner and at an edge up to 30° of slope, on the coin on the wing, and on the dart under the air's load at release; and a flight that costs at most 0.25 s per second natively. The reference is solved on the same 12 mm mesh as the shapes, so the test measures the method and not the mesh. The sheet is loaded with rising shares of its weight up to the share at which the reference slopes by 30°. The next share beyond it is printed and not counted.
 
 **Result.** Error against the reference; a row fails beyond 15 %.
 
@@ -260,7 +260,7 @@ Cost, the owner's throw at 10 m/s, three times in one job on the rented machine:
 **The first run and review R23.** The first run reported 6 of 17 rows outside 15 %, all too stiff, and named the coupling as the likely cause. Both statements were wrong, and the review found why:
 
 - The first run took of each exact shape only what the 48 lowest modes hold of it. That cut is what made the candidate too stiff. Run again for this page with the first run's shapes: cut, the first run's column above comes out again; with the exact displacement across the sheet, the corner-held sheet is 0 %, 0 %, 0 %, +5 % and +31 % off at 2° to 42°, and the edge-held sheet −1 %, 0 %, 0 %, 0 %, +5 % and +19 % at 1° to 37°. These are the review's numbers.
-- The first run counted the rows at 42° and 37°, which lie beyond the range that D106 tests.
+- The first run counted the rows at 42° and 37°, which lie beyond the range that [D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) tests.
 
 **The folded dart, which the review's run did not cover.** "Across the sheet" has no meaning on a folded plane, so the exact shape had to be taken in another way. Three were tried, in this order, and the third is the one the test uses. It was chosen after the first two were seen to miss on the coin, so the coin's row is not a blind result:
 
@@ -268,7 +268,7 @@ Cost, the owner's throw at 10 m/s, three times in one job on the rented machine:
 2. The nearest displacement that stretches the paper to first order as much as the exact shape stretches it with exact lengths: 31 % too stiff (19.2 mm).
 3. The bending part as defined above: 9 % too stiff (25.3 mm).
 
-**What follows.** Nothing is built. D106 stands: the program keeps its linear shapes, and the candidate gets no further shape and no factor to pass its last row. What the result is worth is the owner's to decide: the candidate is within 7 % up to 20° of slope and within 9 % on the folded dart, and it needs exact shapes computed beforehand for each plane and each load case.
+**What follows.** Nothing is built. [D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) stands: the program keeps its linear shapes, and the candidate gets no further shape and no factor to pass its last row. What the result is worth is the owner's to decide: the candidate is within 7 % up to 20° of slope and within 9 % on the folded dart, and it needs exact shapes computed beforehand for each plane and each load case.
 
 ### E4: the moment of Andersen and others in place of the lift's arm
 
@@ -344,7 +344,7 @@ Both fail. A third combination needs no run: with every force at mid-chord and w
 
 - The 1/6 plate, which the paper calls apparently chaotic (sizes 15.2 and 16.1, descent 16.2): the program turns it over both ways without a pattern (18.6, 17.2, descent 12.9); with the paper's moment it falls face down.
 - Every plate with a span of 50 chords, which the model takes as a plate without ends: the same kinds with both moments. The program's 1/8 plate then descends at 29.5°.
-- The 13° that [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) and the [targets](#targets) hold against the measured 35.8° are not the aluminium plate's. They belong to the plate of D103's own test, a sheet of paper 50 mm by 1 m in air with `I*` 0.30, which this harness puts at 14.0°. A sheet of paper with the 1/8 plate's own proportions (span 29.3 chords, `I*` 0.286) descends at 22.9°, the aluminium plate in water at 26.7°. So the program misses the measured plate by 26 %, not by 64 %, and its descent angle grows with the span of the plate.
+- The 13° that [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) and the [targets](#targets) hold against the measured 35.8° are not the aluminium plate's. They belong to the plate of [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)'s own test, a sheet of paper 50 mm by 1 m in air with `I*` 0.30, which this harness puts at 14.0°. A sheet of paper with the 1/8 plate's own proportions (span 29.3 chords, `I*` 0.286) descends at 22.9°, the aluminium plate in water at 26.7°. So the program misses the measured plate by 26 %, not by 64 %, and its descent angle grows with the span of the plate.
 
 **The presets with the paper's moment.** From the probe `the_presets_with_this_moment`: where a preset balances (the angle of attack at which the air's moment is zero), and how far it flies thrown 10° up from 1.8 m at 6, 8 and 10 m/s.
 
@@ -367,7 +367,7 @@ Three presets keep their class and their distance within 15 %; five do not. With
 |---|---|
 | Li's plates (`the_plates_fly_lis_four_modes_in_his_order`) | all 25 plates dive; none tumbles and none glides |
 | The plates without ends (`plates_without_ends_flutter_when_light_and_tumble_when_heavy`) | fails at all six inertias: none flutters at 0.16 and 0.19, none tumbles at 0.27 to 2.2 |
-| The tumbling plate of D103 (`a_tumbling_plate_descends_at_the_measured_angle`, `a_tumbling_plate_is_carried_by_the_lift_from_turning`) | falls face down, 90° |
+| The tumbling plate of [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) (`a_tumbling_plate_descends_at_the_measured_angle`, `a_tumbling_plate_is_carried_by_the_lift_from_turning`) | falls face down, 90° |
 | The 120 drops of an A4 sheet (`a_dropped_a4_sheet_swings_down_and_never_turns_over`) | passes as before |
 | `front_four` (`front_four_stalls_and_lands_in_front_at_every_speed_from_5_5_to_6_5`) | fails: repeated stalls, lands 1.0 m behind the thrower at 5.5 m/s |
 | The presets (`corpus_flights`: 5 of 8; `report_grid`: 1 of 2; `handling`: 9 of 18) | the classic dart misses its published distance at 9 m/s; `the_basic` and `the_stable` turn their noses more than 30° from the path |
@@ -386,7 +386,7 @@ Three presets keep their class and their distance within 15 %; five do not. With
 **What it does not show.**
 
 - It does not show that the lift's arm is right for a turning plate. The measurement stands: the torque on these plates is small. No law with a source was found here that makes it small in a turning plate and leaves a glide alone.
-- It does not test the second paper's equations as a whole. Only the moment was exchanged; the forces stayed the model's (the lattice, the plate law, a rotational lift of 1.1 where the paper's equations use π, the force of D103). Whether the paper's own equations give the three plates within 15 % was not run.
+- It does not test the second paper's equations as a whole. Only the moment was exchanged; the forces stayed the model's (the lattice, the plate law, a rotational lift of 1.1 where the paper's equations use π, the force of [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)). Whether the paper's own equations give the three plates within 15 % was not run.
 - The model's plates have ends. The 19 cm span gives a plate coefficient of 1.45 to 1.70 where the paper works with 2.0. The run with 50 chords of span gives the same kinds.
 - Buoyancy is a scaled gravity. That is exact for the weight of a body of one material.
 - The run of the existing tests cannot be repeated from the committed code without removing the four marks again.
@@ -406,11 +406,11 @@ Each slice is one round, merges alone and brings its tests. They replace slices 
 
 | Slice | Builds | Owns | Its test |
 |---|---|---|---|
-| N1 | D103: the force, the 120 drops as a test, the presets' new values, the new test of `front_four` | the stiff model in `crates/paper-flight` (`aero/`, `sim/`, its tests) | the held-back cases of D103, as tests |
-| N2 | D104 in part: renewal every step; the 8 mm mesh withdrawn (D70); the cost measured on a quiet machine before the merge | `crates/paper-flight/src/flex/` | the largest turn at a quarter step within 2 % at 25 and 27 m/s |
-| N3 | D105: the exact solver as test code, the targets of the hanging sheet and the coin, the predictions on the measurements page computed anew. Built 2026-12-11 | `crates/paper-flight/src/flex/energy/`, the probes | a narrow strip within 1 % of the elastica with the stiffness its mesh shows, on six meshes; the whole sheet within 5 % of the plate's elastica at 3 mm (the design's "the elastica within 4 % at 6 mm" did not hold, see D105) |
+| N1 | [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others): the force, the 120 drops as a test, the presets' new values, the new test of `front_four` | the stiff model in `crates/paper-flight` (`aero/`, `sim/`, its tests) | the held-back cases of [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others), as tests |
+| N2 | [D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm) in part: renewal every step; the 8 mm mesh withdrawn ([D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)); the cost measured on a quiet machine before the merge | `crates/paper-flight/src/flex/` | the largest turn at a quarter step within 2 % at 25 and 27 m/s |
+| N3 | [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending): the exact solver as test code, the targets of the hanging sheet and the coin, the predictions on the measurements page computed anew. Built 2026-12-11 | `crates/paper-flight/src/flex/energy/`, the probes | a narrow strip within 1 % of the elastica with the stiffness its mesh shows, on six meshes; the whole sheet within 5 % of the plate's elastica at 3 mm (the design's "the elastica within 4 % at 6 mm" did not hold, see [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)) |
 | 4a | The paper's values as optional fields of `paper` in the fold program file; the default derived from the thickness, so that today's presets (0.1, 0.11 and 0.125 mm) keep their values | `paper-fold`'s file format, `StiffnessParams` | every preset flies as before |
 | E1 to E3 | The experiments of open questions 1 (the section), 3 and 4; each ends with a report, not with a merge. All three are run; the tool of E1 is on `main` in `tools/flow-sim/` as it was run, with its review's findings ([research 18](../research/18-flow-simulation.md)) | a branch each | |
 | E4 | The experiment of open question 2 with the moment of Andersen and others; run, the test failed | the branch `e4-lift-arm` | its own, fixed before the runs |
 
-What a larger native budget buys was ranked by the review before any run. After the runs: a renewal every step is taken and a finer mesh (8 mm) is withdrawn (D104); a stiffness that couples the modes is the first candidate of D106; a finer lattice for bending air is rejected (D107); air with memory is the likely answer to open question 2 and has not been costed.
+What a larger native budget buys was ranked by the review before any run. After the runs: a renewal every step is taken and a finer mesh (8 mm) is withdrawn ([D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm)); a stiffness that couples the modes is the first candidate of [D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet); a finer lattice for bending air is rejected ([D107](#d107-the-air-still-does-not-see-bending-inside-a-chord)); air with memory is the likely answer to open question 2 and has not been costed.

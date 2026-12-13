@@ -8,7 +8,7 @@ Used by: [flight, D17](../flight/README.md#d17-structural-stiffness-in-two-steps
 
 Terms used throughout:
 
-- **Bending stiffness per unit width**, `D`, in N·m (N·m² per metre of width). For an isotropic sheet `D = E·t³ / (12·(1 − ν²))`. D17 uses `E·t³/12`; the factor `1 − ν²` changes it by less than 10 %.
+- **Bending stiffness per unit width**, `D`, in N·m (N·m² per metre of width). For an isotropic sheet `D = E·t³ / (12·(1 − ν²))`. [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) uses `E·t³/12`; the factor `1 − ν²` changes it by less than 10 %.
 - **Machine direction (MD)** is the direction the paper ran through the paper machine. Fibres lie mostly along it. **Cross direction (CD)** is perpendicular to it, in the sheet plane.
 - **Crease stiffness** `κ`: torque per radian per metre of crease length, unit N. A crease of length `ℓ` resists with torque `κ·ℓ·(φ − φ₀)`, where `φ₀` is the **rest angle**, the angle the crease returns to when released.
 
@@ -193,7 +193,7 @@ Plate with one free edge (outstand), width b, thickness s,
 
 Example (own calculation): a single keel wall, 0.1 mm thick and 2 cm deep, with `E` = 3 GPa, buckles locally at `σ_cr` ≈ 29 kPa, a strain of 1e-5. A paper wall with a free edge in compression therefore wrinkles almost at once. Its depth carries load well only where the free edge is in tension, or where the edge is braced by more layers, a fold-over lip or tape. This may be one reason record designs lock or tape the keel (**hypothesis**, not found in a source).
 
-For the load limit of D17 step 1, the relevant failure modes are: wing sag beyond the set angle (already in D17), local buckling of a compressed free edge (estimate above), and flattening of a V or creased section (Walker and Seffen). Paper also yields: tensile strain at break is 1.5 % MD and 5 % CD (JSEM 2009), far beyond the buckling strains, so buckling comes first.
+For the load limit of [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) step 1, the relevant failure modes are: wing sag beyond the set angle (already in [D17](../flight/README.md#d17-structural-stiffness-in-two-steps)), local buckling of a compressed free edge (estimate above), and flattening of a V or creased section (Walker and Seffen). Paper also yields: tensile strain at break is 1.5 % MD and 5 % CD (JSEM 2009), far beyond the buckling strains, so buckling comes first.
 
 ## Simulation methods for step 2
 
@@ -249,7 +249,7 @@ alpha   = A / (D · |e|²)             XPBD compliance of the dihedral constrain
 torque  = k_hinge · (θ − θ̄)
 ```
 
-Use near-equilateral triangles. A square-cell mesh with one diagonal is up to 3 times too soft for bending about the diagonal direction. The numerical check uses the cylinder (one principal curvature), so the Poisson term is not tested. The cantilever check that D17 already plans still calibrates the constant.
+Use near-equilateral triangles. A square-cell mesh with one diagonal is up to 3 times too soft for bending about the diagonal direction. The numerical check uses the cylinder (one principal curvature), so the Poisson term is not tested. The cantilever check that [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) already plans still calibrates the constant.
 
 **Comparison with Filipov Eq. (9).** The two do not use the same element: Eq. (9) is one hinge per whole restrained panel, our `k_hinge` is one hinge per edge of a fine mesh. For a square panel of side `s` = 3 cm, `t` = 0.1 mm, `E` = 3 GPa, a single diagonal hinge with our formula gives `k_hinge = 2·D` (`|e|² = 2·s²`, `A = s²`), and Eq. (9) gives about 1.0·`k` (own calculation: 0.13 × (42 mm / 0.1 mm)^(1/3) = 0.98, with `k` ≈ 1.1·`D` for `ν` = 0.3). They agree within a factor of 2 and scale with `D`; they are not the same formula and need not match. Filipov's panel is held by adjacent panels along its edges and bends over a ridge; a free sheet bends over its whole area.
 
@@ -304,10 +304,10 @@ Use **XPBD with substeps** on the bar-and-hinge mesh:
 - Hinges inside panels: dihedral-angle constraints with compliance `1 / k_hinge = A / (D·|e|²)`, rest angle flat. Use near-equilateral triangles.
 - Crease hinges: compliance `1 / (κ·ℓ)`, rest angle from shaping.
 - Air forces of the strips: external forces on the nodes in the prediction step.
-- Step: keep the 0.5 ms of D12 and start with 2 to 4 substeps of one iteration each. Raise substeps only if the cantilever check fails.
+- Step: keep the 0.5 ms of [D12](../flight/README.md#d12-fixed-step-integration) and start with 2 to 4 substeps of one iteration each. Raise substeps only if the cantilever check fails.
 - Mesh: 1 to 2 cm edges, a few hundred triangles per layer.
 
-Reasons: it stays stable with zero-compliance bars and real paper bending stiffness at any step, needs no linear solver, and is deterministic if the constraint order is fixed. Its stiffness follows from physical compliance, so the D17 checks (cantilever sag, stiff plane equals rigid body) apply directly. It also keeps the dynamics that a per-step equilibrium solve would lose, which matters because the lowest wing mode is near 5 Hz.
+Reasons: it stays stable with zero-compliance bars and real paper bending stiffness at any step, needs no linear solver, and is deterministic if the constraint order is fixed. Its stiffness follows from physical compliance, so the [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) checks (cantilever sag, stiff plane equals rigid body) apply directly. It also keeps the dynamics that a per-step equilibrium solve would lose, which matters because the lowest wing mode is near 5 Hz.
 
 Risks: XPBD drops the geometric stiffness term (`K ≈ M`), which makes a stiff system converge slowly per iteration; substeps counter this. Energy loss in XPBD is numerical, so set any physical damping after measuring the numerical damping.
 
@@ -315,7 +315,7 @@ Risks: XPBD drops the geometric stiffness term (`K ≈ M`), which makes a stiff 
 
 - **Added mass.** When a light structure moves through a fluid, it must also accelerate the fluid around it. In partitioned fluid–structure schemes, an explicit treatment of this "added mass" is unstable once the added mass is large compared with the structure's mass (Banks, Henshaw, Schwendeman, Serino; arXiv 1308.5913, 1507.06041).
 - Size for paper (own calculation, from the classical thin-airfoil added mass `ρ·π·c²/4` per span, **unverified** from memory): about `ρ·π·c/4` per area. For a 10 cm chord this is 0.094 kg/m², more than one layer of 80 g/m² paper (0.08 kg/m²). So added mass is not small for single-layer panels.
-- **Simple stable scheme.** The quasi-steady model of D10 had no added-mass term on 2026-12-09, so it could not cause this instability. *As of 2026-12-11* the flight model has an added-mass term (`crates/paper-flight/src/added_mass.rs`, [added mass](../flight/README.md#added-mass)). The built step 2 does not add node masses, because it has shape coordinates and no node dynamics (D46). If we add added mass later, add it to the node masses (in the direction normal to the panel), not as a force from the last step's acceleration.
+- **Simple stable scheme.** The quasi-steady model of [D10](../flight/README.md#d10-one-rigid-body-with-forces-per-strip) had no added-mass term on 2026-12-09, so it could not cause this instability. *As of 2026-12-11* the flight model has an added-mass term (`crates/paper-flight/src/added_mass.rs`, [added mass](../flight/README.md#added-mass)). The built step 2 does not add node masses, because it has shape coordinates and no node dynamics ([D46](../flight/flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)). If we add added mass later, add it to the node masses (in the direction normal to the panel), not as a force from the last step's acceleration.
 - **Air damping.** The quasi-steady normal force depends on the normal velocity of each strip, so it damps bending. Treated explicitly, it needs `Δt < 2·m / c` per node: with `c = ½·ρ·V·C_Nα` per area and `C_Nα` ≈ 5.7, this gives about 2.3 ms at 10 m/s and 1.2 ms at 20 m/s (own calculation). The 0.5 ms step is inside this.
 - **Flutter.** A flexible plate in axial flow flutters above a critical reduced velocity (Eloy, Lagrange, Souilliez, Schouveiler, JFM 2008):
 

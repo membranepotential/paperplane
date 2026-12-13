@@ -4,7 +4,7 @@
 
 Back to the [docs index](../README.md).
 
-Used by: [the plan, "Later"](../ROADMAP.md#later-wanted-but-in-no-step-yet) (the camera round of request 129), [weakness row 106](../WEAKNESSES.md).
+Used by: [the plan, "Later"](../ROADMAP.md#later-wanted-but-in-no-step-yet) (the camera round of [request 129](../REQUESTS.md#r129)), [weakness row 106](../WEAKNESSES.md).
 
 Source: Itay Keren, "Scroll Back: The Theory and Practice of Cameras in Side-Scrollers", a write-up of his talk at the Game Developers Conference 2015 ([the author's document](https://docs.google.com/document/d/1iNSQIyNpVGHeak6isbP6AHdHD50gs8MNXF1GCf08efg/pub), [the same text at Game Developer](https://www.gamedeveloper.com/design/scroll-back-the-theory-and-practice-of-cameras-in-side-scrollers)). Keren made the game Mushroom 11. The article goes through about forty games from 1980 to 2015 and gives each camera technique a name. This page uses his names, in quotes on first use, so that the article stays easy to search.
 
@@ -25,7 +25,7 @@ Nothing on this page is built. The section "What to try" is a proposal for the c
 |---|---|---|
 | Attention | The camera shows what the player needs to see | The plane large enough to read its attitude, and what tells where it is: the floor, its shadow, the walls |
 | Interaction | What the picture does follows from the controls, and the player can predict it | Weak during the flight, because the player does nothing after the release. Strong before it (aiming) and in the replay (the time slider) |
-| Comfort | Changes of the background are eased and have a cause the player sees | The whole problem of request 129 |
+| Comfort | Changes of the background are eased and have a cause the player sees | The whole problem of [request 129](../REQUESTS.md#r129) |
 
 During a flight the player watches and does not steer. The article sets such cameras aside ("auto-scroll") and uses them only to show where a player would like to stand in the picture. So its advice on interaction counts for the aiming and the replay, and its advice on comfort for the flight.
 
@@ -103,7 +103,7 @@ Three inputs pass the plane's small motions on to the picture. These are hypothe
 2. **The eye rises with the angle at which the path points down, at this instant** (`RISE_WITH_DIVE`, 0.6 of the angle). The eye stands up to 6 m from the plane, so 10° more of dive moves the goal of the eye by about 0.6 m. A path that pitches up and down every second moves the eye up and down with it.
 3. **Both goals lead by the velocity at this instant** (`motion × 2 / rate`). When the plane stalls or bounces, the velocity turns within a few frames and both goals jump with it. This is projected-focus in the case the article warns of.
 
-The owner's remark that the camera "seems to speed up" (request 85) may be the first second after the release, where the eye catches up with the plane (`CATCH_UP`); that is the article's jump from rest to full speed, eased here over one second. It is not checked.
+The owner's remark that the camera "seems to speed up" ([request 85](../REQUESTS.md#r85)) may be the first second after the release, where the eye catches up with the plane (`CATCH_UP`); that is the article's jump from rest to full speed, eased here over one second. It is not checked.
 
 ## What to try
 

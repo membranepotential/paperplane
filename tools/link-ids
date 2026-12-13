@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Links every reference to a decision, a request, a weakness or a step of the order to its row.
+
+    tools/link-ids          rewrite the pages under docs/ in place
+    tools/link-ids --check  change nothing; exit with 1 if a page would change
+
+What it links, outside code, headings and existing links:
+  D23                      -> the decision's heading, as the hub's table (docs/README.md) gives it
+  request 173, requests 5, 7 and 9 to 11
+                           -> docs/REQUESTS.md#r173 (in REQUESTS.md also "row 173")
+  weakness 13, weaknesses 145 to 147
+                           -> docs/WEAKNESSES.md#w13
+  step A1, steps B1 to B3  -> docs/ROADMAP.md#step-a1
+It also gives each row of the three lists its anchor (r173, w13, step-a1), so a new row needs
+nothing by hand. docs/archive/ is history and is left as it is. Run `jumanji check docs` after it.
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs")
+SKIP_DIRS = {"archive"}
+SKIP_FILES = {"CLAUDE.md"}
+NUMS = r"\d+(?:(?:\s*,\s*|\s+and\s+|\s+to\s+)\d+)*"
+STEP = r"[ABCQE]\d"
+STEPS = STEP + r"(?:(?:\s*,\s*|\s+and\s+|\s+to\s+)" + STEP + r")*"
+# Spans that are never changed: inline code, links and images, HTML tags, bare URLs, inline math.
+PROTECTED = re.compile(
+    r"(`[^`]*`|!?\[(?:\\.|[^\]\\])*\]\((?:[^()]|\([^)]*\))*\)|<[^>]+>|https?://\S+|\$[^$\n]+\$)"
+)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def pages():
+    for folder, dirs, files in os.walk(ROOT):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for name in sorted(files):
+            if name.endswith(".md") and name not in SKIP_FILES:
+                yield os.path.normpath(os.path.join(folder, name))
+
+
+def rows(page, pattern):
+    return {m.group(1) for m in re.finditer(pattern, read(os.path.join(ROOT, page)), re.M)}
+
+
+DECISIONS = dict(re.findall(r"^\| \[D(\d+)\]\(([^)]+)\) \|", read(os.path.join(ROOT, "README.md")), re.M))
+REQUESTS = rows("REQUESTS.md", r'^\| (?:<a id="r\d+"></a>)?(\d+) \| \d{4}-')
+WEAKNESSES = rows("WEAKNESSES.md", r'^\| (?:<a id="w\d+"></a>)?(\d+) \| ')
+STEPS_KNOWN = rows("ROADMAP.md", r'^\| (?:<a id="step-[a-z]\d"></a>)?(' + STEP + r") \| ")
+
+
+def target(page, to):
+    """The link from `page` to `to`, a path with an anchor, relative to docs/."""
+    path, _, anchor = to.partition("#")
+    here = os.path.dirname(page)
+    dest = os.path.normpath(os.path.join(ROOT, path))
+    if dest == page:
+        return "#" + anchor
+    return os.path.relpath(dest, here) + "#" + anchor
+
+
+def link_list(page, numbers, known, to):
+    """Each number of a list ("5, 7 and 9 to 11") as a link; a number without a row stays plain."""
+    return re.sub(
+        r"\d+", lambda m: f"[{m.group()}]({target(page, to(m.group()))})" if m.group() in known else m.group(), numbers
+    )
+
+
+def link_text(page, text):
+    name = os.path.basename(page)
+    request = lambda n: f"REQUESTS.md#r{n}"
+    weakness = lambda n: f"WEAKNESSES.md#w{n}"
+
+    def many(word_group, known, to):
+        def sub(m):
+            word, numbers = m.group(1), m.group(2)
+            if re.fullmatch(r"\d+", numbers):
+                if numbers not in known:
+                    return m.group()
+                return f"[{word} {numbers}]({target(page, to(numbers))})"
+            return f"{word} {link_list(page, numbers, known, to)}"
+
+        return sub
+
+    text = re.sub(r"\b([Ww]eakness(?:es)?(?:\s+rows?)?)\s+(" + NUMS + r")\b", many(1, WEAKNESSES, weakness), text)
+    text = re.sub(r"\b([Rr]equests?)\s+(" + NUMS + r")\b", many(1, REQUESTS, request), text)
+    if name == "REQUESTS.md":
+        text = re.sub(r"(?<!\])\b([Rr]ows?)\s+(" + NUMS + r")\b", many(1, REQUESTS, request), text)
+
+    def steps(m):
+        word, ids = m.group(1), m.group(2)
+        linked = re.sub(
+            STEP,
+            lambda s: f"[{s.group()}]({target(page, 'ROADMAP.md#step-' + s.group().lower())})"
+            if s.group() in STEPS_KNOWN
+            else s.group(),
+            ids,
+        )
+        return f"{word} {linked}"
+
+    text = re.sub(r"\b([Ss]teps?)\s+(" + STEPS + r")\b", steps, text)
+
+    def decision(m):
+        n = m.group(1)
+        return f"[D{n}]({target(page, DECISIONS[n])})" if n in DECISIONS else m.group()
+
+    # "round D4" names a docs round, not a decision.
+    return re.sub(r"(?<![\w/#.-])(?<![Rr]ound )(?<!rounds )D(\d{1,3})\b(?![-\w])", decision, text)
+
+
+def relink(page, text):
+    """Existing links that name one row but point at a page only get the row's anchor."""
+
+    def decision(m):
+        n, old = m.group(1), m.group(2)
+        return f"[D{n}]({target(page, DECISIONS[n])})" if n in DECISIONS and "#" not in old else m.group()
+
+    text = re.sub(r"\[D(\d+)\]\(([^)]*)\)", decision, text)
+
+    def decisions(m):
+        if "#" in m.group(2):
+            return m.group()
+        return re.sub(
+            r"D(\d+)", lambda d: f"[D{d.group(1)}]({target(page, DECISIONS[d.group(1)])})" if d.group(1) in DECISIONS else d.group(), m.group(1)
+        )
+
+    text = re.sub(r"\[(D\d+(?:(?:, | and | to )D\d+)+)\]\(([^)]*)\)", decisions, text)
+
+    def request(m):
+        word, n = m.group(1), m.group(2)
+        return f"[{word} {n}]({target(page, 'REQUESTS.md#r' + n)})" if n in REQUESTS else m.group()
+
+    return re.sub(r"\[([Rr]equest) (\d+)\]\((?:[^)#]*/)?REQUESTS\.md(?:#[^)]*)?\)", request, text)
+
+
+def anchors(page, text):
+    name = os.path.basename(page)
+    if name == "REQUESTS.md":
+        text = re.sub(r"^\| (\d+) \| (\d{4}-)", r'| <a id="r\1"></a>\1 | \2', text, flags=re.M)
+    if name == "WEAKNESSES.md":
+        # A later table repeats some numbers; the row in the list, which comes first, holds the anchor.
+        seen = set(re.findall(r'<a id="w(\d+)"></a>', text))
+
+        def once(m):
+            if m.group(1) in seen:
+                return m.group()
+            seen.add(m.group(1))
+            return f'| <a id="w{m.group(1)}"></a>{m.group(1)} | '
+
+        text = re.sub(r"^\| (\d+) \| ", once, text, flags=re.M)
+    if name == "ROADMAP.md":
+        text = re.sub(
+            r"^\| (" + STEP + r") \| ", lambda m: f'| <a id="step-{m.group(1).lower()}"></a>{m.group(1)} | ', text, flags=re.M
+        )
+    return text
+
+
+def convert(page, text):
+    out, fenced = [], False
+    owner_words = os.path.basename(page) == "REQUESTS.md"
+    for line in anchors(page, text).split("\n"):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        if fenced or line.lstrip().startswith(("```", "#")):
+            out.append(line)
+            continue
+        kept = ""
+        # The owner's own words (the third cell of a request's row) stay as he said them.
+        row = re.match(r'(\| <a id="r\d+"></a>\d+ \| [\d-]+ \| .*? \| )(.*)$', line) if owner_words else None
+        if row:
+            kept, line = row.group(1), row.group(2)
+        parts = PROTECTED.split(relink(page, line))
+        out.append(kept + "".join(p if i % 2 else link_text(page, p) for i, p in enumerate(parts)))
+    return "\n".join(out)
+
+
+def main():
+    check = "--check" in sys.argv[1:]
+    changed = []
+    for page in pages():
+        old = read(page)
+        new = convert(page, old)
+        if new != old:
+            changed.append(os.path.relpath(page, os.path.join(ROOT, "..")))
+            if not check:
+                with open(page, "w", encoding="utf-8") as f:
+                    f.write(new)
+    for page in changed:
+        print(("would change " if check else "changed ") + page)
+    print(f"{len(changed)} pages" + (" would change" if check else " changed"))
+    return 1 if check and changed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,6 +1,6 @@
 # The session log: where it is and how to read it
 
-For the owner, who sends or points to a session log, and for the later reader, who finds in it the moment a comment talks about. The design is in [logging.md](logging.md) (D63 to D65); the code is in `crates/paper-app/src/journal/`.
+For the owner, who sends or points to a session log, and for the later reader, who finds in it the moment a comment talks about. The design is in [logging.md](logging.md) ([D63](logging.md#d63-one-journal-per-session-in-three-layers) to [D65](logging.md#d65-the-journal-stays-on-the-machine-and-cleans-up-after-itself)); the code is in `crates/paper-app/src/journal/`.
 
 Back to the [architecture page](README.md) or the [docs index](../README.md).
 

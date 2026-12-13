@@ -161,7 +161,7 @@ With the high-lift correction at `C_L` 1.0 the dart rows drop below 1 (0.58 at `
 - **Turned toward the flow,** the wake becomes asymmetric and ends as one tip vortex, as behind a wing. The strongest streamwise vorticity occurs at a wing angle of attack of 10° for height over width 3 and 2, 20° for 1 and 35° for 0.5 (read from the text on p. 19; the paper measures from the normal, so I converted). The smaller the plate, the larger the angle of its strongest tip vortex: the same trend as the stall angle of short wings.
 - **Not in the paper:** forces, Strouhal numbers, any unsteady data, any free plate.
 
-**Relevance.** Low. A plate on a wall inside a boundary layer as thick as the plate is wide is neither a free plate nor its mirror image. The paper says nothing about a sheet that flutters or tumbles (request 74), and it has no mean force coefficients.
+**Relevance.** Low. A plate on a wall inside a boundary layer as thick as the plate is wide is neither a free plate nor its mirror image. The paper says nothing about a sheet that flutters or tumbles ([request 74](../REQUESTS.md#r74)), and it has no mean force coefficients.
 
 ## 5. MacIsaac: a review of a talk by John Collins
 
@@ -358,14 +358,14 @@ paper-cli --program crates/paper-fold/presets/classic_dart.ron --speed 6 --eleva
 
 `--plane dart` is the hand-made fixture: flat, without a bend at the trailing edge, so it balances at 0.0° and its report has no glide. The preset `classic_dart.ron` is the trimmed classic dart of the docs. The report holds the stall angle, the trim angle, the glide at trim, the centre of mass and the neutral point. It does **not** hold the lift slope, the lift at a given angle, the best `L/D` or the angle of the best `L/D`; for those I quote the flight docs and say where.
 
-**The shapes differ.** Our classic dart is a narrow dart: span 108 mm, length 312 mm, wing `AR` 0.63, keel a triangle 58 mm deep at the tail with its walls together ([model.md, the scale](../flight/model.md#the-scale) and [Yaw and roll](../flight/README.md#yaw-and-roll)). Schlüter's dart is the wide dart: span 160 mm, `AR` 1.28, keel 35 mm deep and open about 80°, nose cut off. The docs' "wide dart of the corpus" is the closer match; its lift comes from the D13 validation table.
+**The shapes differ.** Our classic dart is a narrow dart: span 108 mm, length 312 mm, wing `AR` 0.63, keel a triangle 58 mm deep at the tail with its walls together ([model.md, the scale](../flight/model.md#the-scale) and [Yaw and roll](../flight/README.md#yaw-and-roll)). Schlüter's dart is the wide dart: span 160 mm, `AR` 1.28, keel 35 mm deep and open about 80°, nose cut off. The docs' "wide dart of the corpus" is the closer match; its lift comes from the [D13](../flight/README.md#d13-validation-before-tuning) validation table.
 
 | Quantity | Schlüter | Our model | Source of the model value |
 |---|---|---|---|
 | `AR`, span | 1.28, 160 mm | classic dart 0.63, 108 mm | model.md |
 | Lift slope, 0° to 10° | 2.6 per radian (tunnel), 2.9 (LES) | classic dart about 1.15 per radian | model.md 14.3 (not in the report) |
-| `C_L` at 5°, wide dart | 0.25 (tunnel ±0.1), 0.28 (LES) | 0.16 | D13 validation table |
-| `C_L` at 20°, wide dart | 0.98 (tunnel), 1.03 (LES) | 0.80 | D13 validation table |
+| `C_L` at 5°, wide dart | 0.25 (tunnel ±0.1), 0.28 (LES) | 0.16 | [D13](../flight/README.md#d13-validation-before-tuning) validation table |
+| `C_L` at 20°, wide dart | 0.98 (tunnel), 1.03 (LES) | 0.80 | [D13](../flight/README.md#d13-validation-before-tuning) validation table |
 | Greatest `C_L` and its angle, wide dart | 1.55 to 1.66 at 40° | 1.07 near 29° | known limit 5 |
 | Stall angle, classic dart | (wide dart: about 40°) | 36.5° | report (preset); 36.0° for the fixture |
 | Best `L/D` and its angle | 9.5 at 5° or below (LES, drag likely too low); flight tests 4 to 6 | wide dart 4.1 at 8° | known limit 5 (not in the report) |
@@ -373,7 +373,7 @@ paper-cli --program crates/paper-fold/presets/classic_dart.ron --speed 6 --eleva
 | Trim angle | not given | 5.0° (preset), 0.0° (fixture) | report |
 | Neutral point | not given | 56.4 % of the length behind the nose (preset), 56.3 % (fixture); centre of mass 52.4 % | report |
 | Drag due to lift | about `C_L tan α` | `C_L tan α`, no suction at the edge | model.md section 5 |
-| Ng et al. (same lab, 2009; `S` 0.023 m², `AR` 1.1, 67° sweep), `C_L` at 5°, 15°, 20° | 0.20 (curve; 0.17 is the flight value matched to 5°), 0.67, 0.89 | wide dart 0.16, 0.57, 0.80 | D13 validation table |
+| Ng et al. (same lab, 2009; `S` 0.023 m², `AR` 1.1, 67° sweep), `C_L` at 5°, 15°, 20° | 0.20 (curve; 0.17 is the flight value matched to 5°), 0.67, 0.89 | wide dart 0.16, 0.57, 0.80 | [D13](../flight/README.md#d13-validation-before-tuning) validation table |
 | Ng et al., greatest `C_L` | 1.36 at 37° (1.56 on Schlüter's area) | wide dart 1.07 near 29° | known limit 5 |
 | Ng et al., `L/D` from the balance | about 4.2 at `C_L` 0.25 (7°), 3.7 at 0.41 (10°); drag too high by the authors' own account | wide dart 4.1 at 8° | known limit 5 |
 | Ng et al., flight tests (distance over launch height) | 5.05 ± 1.0 at 4.9 m/s, `C_L` 0.17 | classic dart 2.5 at trim (6.9 m/s) | report (preset) |
@@ -454,7 +454,7 @@ I did not edit these pages; these are the changes I proposed. The list stays as 
   - "`K_v` for delta wings at Re 1e4 to 1e5": Schlüter's flat delta at Re 75 000 matches Polhamus' constants within 0.05 from 10° to 30°.
   - "Measurements of real paper planes": add Schlüter's dart and its flight tests.
 - **[08: planes and throws](08-planes-and-throws.md):** in the sources and the glide data, add Schlüter (water tunnel Re 75 000, about 5 m/s flight speed, flight-test `L/D` 4 to 6) and the geometry of the wide dart (span 160 mm, 75° sweep, keel 35 mm deep). MacIsaac adds nothing; Collins' WIRED video could be read as frames like Toda's.
-- **[11: flow solvers](11-flow-solvers.md):** two flow simulations of the dart now exist (LES and RANS). Their cost (1.6 to 8 million cells, 20 flow-through times) and their spread (15 % between RANS and the tunnel; LES within the balance error) are data for the question of a reference solver (request 67). The LES lift table is a reference the fast model could be tested against, with the caveats of section 1.
+- **[11: flow solvers](11-flow-solvers.md):** two flow simulations of the dart now exist (LES and RANS). Their cost (1.6 to 8 million cells, 20 flow-through times) and their spread (15 % between RANS and the tunnel; LES within the balance error) are data for the question of a reference solver ([request 67](../REQUESTS.md#r67)). The LES lift table is a reference the fast model could be tested against, with the caveats of section 1.
 - **[12: to fetch](12-to-fetch.md):** items 7 (Phillips and Hunsaker) and 12 (Liu and Hsiao) are read; move them to "Left out" with a link to this page. Item 17 (McCormick) is no longer needed: Phillips and Hunsaker quote both versions. A new item: Ng, Kng, Pey et al., "On the aerodynamics of paper airplanes", 27th AIAA Applied Aerodynamics Conference, 2009 (AIAA 2009-3958), for its flight tests and its own dart lift curve; 08 lists a copy, but its numbers disagree with Schlüter's from the same tunnel.
 - **06, Torres and Mueller (second batch):** the section can now cite the paper first-hand: Re 7·10⁴ to 2·10⁵ (not "7e4 to 1e5"); the plates are 2 % thick with 5:1 elliptic edges, not sharp; no hysteresis in any measurement (not only at `AR` 1); the stall-angle column is the limit of the fit, the greatest lift comes 4° to 9° later (section 8 table); `K_p` 0.80 at `AR` 0.5 by my reading against 0.831 (within the reading error), `K` 0.425 at `AR` 1.5 against 0.417. "Aerodynamic centre against `AR`" is no longer unread: the `h_CL` table of section 8. Remove both rows of Torres and Mueller from Failed downloads.
 - **08: planes and throws:** add Obayashi et al.'s method numbers (section 10) to the robot row; Ng's flight tests are now read first-hand (Table 1 of section 7).
