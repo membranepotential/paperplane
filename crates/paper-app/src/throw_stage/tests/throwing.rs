@@ -136,6 +136,39 @@ fn a_finger_drags_the_arrow_and_a_tap_on_the_plane_throws_it() {
     assert_eq!(player.flying().flight.thrown().speed, set.speed, "a tap throws the arrow's strength");
 }
 
+/// A press on the arrow's head takes the head also when the frame of the
+/// press already holds the first moves of the drag, as a slow frame does
+/// (D118): the press counts where it happened. The browser tests showed the
+/// fault on 2026-12-13: the drag turned the view instead.
+#[test]
+fn a_press_and_its_first_moves_in_one_frame_still_take_the_arrows_head() {
+    let mut player = Player::desktop();
+    player.app.advance(FRAME);
+    let gauge = player.session().gauge();
+    let before = player.state().arrow(gauge);
+    let camera = player.app.camera();
+    let (head, plane) = (player.handle("throw-arrow-head"), player.plane_at());
+    let to = head + (head - plane) * 0.5;
+    let press = egui::Event::PointerButton {
+        pos: head,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    };
+    player.send([
+        egui::Event::PointerMoved(head),
+        press,
+        egui::Event::PointerMoved(head.lerp(to, 0.25)),
+        egui::Event::PointerMoved(head.lerp(to, 0.5)),
+    ]);
+    player.send([egui::Event::PointerMoved(head.lerp(to, 0.75)), egui::Event::PointerMoved(to)]);
+    player.release(to);
+    let after = player.state().arrow(gauge);
+    assert!(after.speed > before.speed + 0.5, "the head follows the drag: {} after {}", after.speed, before.speed);
+    assert_eq!(player.app.camera(), camera, "the view does not turn");
+    assert_eq!(player.state().throws, 0, "a drag of the arrow throws nothing");
+}
+
 /// A press on the plane throws, and a press beside it turns the view and
 /// throws nothing (D117), with the mouse and with a finger. In flight a
 /// click on the plane skips to the landing; after it a click on the plane
