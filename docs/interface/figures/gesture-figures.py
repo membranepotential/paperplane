@@ -581,6 +581,48 @@ def pairs():
     f.save("gesture-pairs.svg")
 
 
+LINE_TOOLS = [("Point to point", 116), ("Edge to edge", 108), ("Two points", 94), ("Align", 64), ("Free", 56)]
+
+
+def line_tools():
+    """The optional row of line tools, shown by the setting "Line tools", with "Align" chosen."""
+    f, v, _ = desktop("The row of line tools: shown by a setting in the menu, under the top row; Align is chosen",
+                      ["0  Unfolded sheet", "1  Crease"], 1)
+    # The menu button of the top bar, and its menu, drawn open beside the paper.
+    button(f, 858, 6, 32, 23, "≡")
+    mx, my = 712, 214
+    f.line((874, 30), (mx + 176, my), PENCIL, 1, dash="3 3")
+    f.rect(mx, my, 176, 98, "#FFFFFF", INK, 1.2, rx=3)
+    for i, (label, checked) in enumerate([("Gallery", False), ("Line tools", True), ("About", False)]):
+        yy = my + 6 + 30 * i
+        if checked:
+            f.rect(mx + 4, yy, 168, 26, MARKER, "none")
+        f.text(mx + 14, yy + 18, ("✓  " if checked else "     ") + label)
+    # The row of line tools, under the top row, with the keys in the corners.
+    cx = (PANEL + 900) / 2
+    total = sum(w + 6 for _, w in LINE_TOOLS) - 6
+    x = cx - total / 2
+    for i, (label, w) in enumerate(LINE_TOOLS):
+        button(f, x, 80, w, 28, label, chosen=label == "Align")
+        f.text(x + w - 4, 91, str(i + 1), 9, "#FFFFFF" if label == "Align" else PENCIL, "end")
+        x += w + 6
+    hint(f, cx, 116, ["Align is chosen: a press on the paper goes to it.",
+                      "Press Align again or Escape to fold by dragging and tapping."], 520)
+    v.sheet(A4)
+    v.crease((105, 0), (105, 297))
+    v.marks(A4_MARKS + [(105, 148.5)])
+    # The line Align made: the corner onto the crease, the fold through the crease's end.
+    v.ghost([(0, 192), (105, 297), (105, 192)])
+    v.fold_line((0, 192), (105, 297))
+    v.ring((0, 297))
+    v.cursor((106, 190))
+    note(f, 252, 300, ["the row of line", "tools: off by", "default"], 1)
+    note(f, 252, 400, ["keys 1 to 5 act", "only while the", "row shows"], 2)
+    note(f, 712, 330, ["the setting, in", "the menu of the", "top bar"], 3)
+    note(f, 712, 430, ["a chosen tool takes", "presses on the paper", "until it is let go"], 4)
+    f.save("gesture-line-tools.svg")
+
+
 if __name__ == "__main__":
-    for draw in (pairs, dart_1, dart_2, dart_3, dart_4, dart_5, line_taps, reverse, squash, mirrored, phone):
+    for draw in (pairs, dart_1, dart_2, dart_3, dart_4, dart_5, line_taps, reverse, squash, mirrored, phone, line_tools):
         draw()
