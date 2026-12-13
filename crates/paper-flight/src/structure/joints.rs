@@ -28,7 +28,7 @@ const FLAT: Angle = Angle::from_degrees(0.5);
 
 /// A stretch of edge that two panels share on the sheet.
 #[derive(Debug, Clone)]
-pub(crate) struct Joint {
+pub struct Joint {
     pub panels: [usize; 2],
     /// The two ends of the stretch in the body frame.
     pub ends: [DVec3; 2],

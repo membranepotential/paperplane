@@ -2052,6 +2052,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "paper-lab"
+version = "0.1.0"
+dependencies = [
+ "paper-flight",
+ "paper-fold",
+ "paper-geom",
+]
+
+[[package]]
 name = "paper-render"
 version = "0.1.0"
 dependencies = [

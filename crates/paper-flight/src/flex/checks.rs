@@ -6,66 +6,18 @@
 //! Print the numbers with
 //! `cargo test -p paper-flight --lib flex::checks -- --nocapture`.
 
-use std::path::Path;
-
-use paper_fold::{Panel, Paper, PlaneGeometry, fold, parse_program, shape};
-use paper_geom::{Angle, DMat2, DVec2, DVec3};
+use paper_fold::{Paper, PlaneGeometry};
+use paper_geom::DVec3;
 
 use super::model::{MASS_MATCH, MeshModel, matches_model};
+use super::targets::{
+    GRAVITY, PRESETS, beam_sag, flat_sheet, flex_of, glide, holding, mesh_of, piece, preset, preset_mesh, spread,
+    weight,
+};
 use super::*;
+use crate::FlightModel;
 use crate::linalg::assert_slope;
-use crate::structure::{FlightCondition, MachineDirection, StiffnessParams, Structure};
-use crate::surface::stack_gap;
-use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
-
-/// Standard gravity, m/s², for the loads of the hand-made strips.
-const GRAVITY: f64 = 9.80665;
-
-pub(crate) fn preset(name: &str) -> PlaneGeometry {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold/presets").join(format!("{name}.ron"));
-    let program = parse_program(&std::fs::read_to_string(&path).expect("a preset")).expect("a program");
-    shape(&fold(&program).expect("it folds"), &program.shape).expect("it shapes")
-}
-
-/// The flexible model of `plane` with the stiffness `params`.
-pub(crate) fn flex_of(plane: &PlaneGeometry, params: StiffnessParams, layers: Layers) -> FlexModel {
-    let model = FlightModel::new(plane).unwrap();
-    let structure = Structure::new(plane, &model, params).unwrap();
-    FlexModel::new(plane, structure, layers).unwrap()
-}
-
-pub(super) const PRESETS: [&str; 8] =
-    ["classic_dart", "front_four", "heavy_nosed", "nakamura_lock", "suzanne", "the_basic", "the_champ", "the_stable"];
-
-/// A flat piece of a hand-made sheet: its corners on the paper, and where a
-/// paper point lies in space.
-fn piece(paper: &[[f64; 2]], place: impl Fn(DVec2) -> DVec3) -> Panel {
-    let paper: Vec<DVec2> = paper.iter().map(|&p| DVec2::from_array(p)).collect();
-    let outline = paper.iter().map(|&p| place(p)).collect();
-    Panel::new(outline, paper, 0).expect("a panel")
-}
-
-/// The mesh of a hand-made plane, body frame equal to its plane frame.
-fn mesh_of(panels: Vec<Panel>, params: &StiffnessParams, edge: f64) -> MeshModel {
-    let plane = PlaneGeometry::new(Paper::A4_80, panels);
-    MeshModel::new(&plane, DVec3::ZERO, params, Layers::Loose, edge).expect("a mesh")
-}
-
-/// Paper of one bending stiffness `d`, N·m, in every direction.
-fn isotropic(d: f64) -> StiffnessParams {
-    let modulus = d * 12.0 / Paper::A4_80.thickness.metres().powi(3);
-    StiffnessParams { modulus_machine: modulus, modulus_cross: modulus, ..StiffnessParams::default() }
-}
-
-/// Every point of `mesh` for which `held` is true, held in all directions.
-pub(crate) fn holding(mesh: &MeshModel, held: impl Fn(DVec3) -> bool) -> Vec<HeldAxes> {
-    mesh.mesh.points.iter().map(|p| if held(p.rest) { HeldAxes::ALL } else { HeldAxes::default() }).collect()
-}
-
-/// The weight of every point, newtons, along `−y`.
-pub(crate) fn weight(mesh: &MeshModel) -> Vec<DVec3> {
-    mesh.mesh.points.iter().map(|p| DVec3::NEG_Y * (p.mass * GRAVITY)).collect()
-}
+use crate::structure::{MachineDirection, StiffnessParams, Structure};
 
 /// The mean of `value` over the points for which `pick` is true.
 pub(crate) fn mean_over(mesh: &MeshModel, pick: impl Fn(DVec3) -> bool, value: impl Fn(usize) -> f64) -> f64 {
@@ -160,31 +112,10 @@ fn the_dihedral_gradient_is_the_derivative_of_the_angle() {
 // ---------------------------------------------------------------------------
 // Strips held at one end.
 
-/// A flat rectangle of 80 g/m² paper in the plane `y = 0`, with the bending
-/// stiffness `d`, N·m, in every direction: `x` from `−table` to `overhang`,
-/// `z` from 0 to `width`, metres. With a `table` above zero the part behind
-/// `x = 0` is a panel of its own, so a row of mesh points lies on the line
-/// `x = 0`; held with that panel, the sheet cannot turn there.
-pub(crate) fn flat_sheet(table: f64, overhang: f64, width: f64, d: f64, edge: f64) -> MeshModel {
-    let place = |p: DVec2| DVec3::new(p.x, 0.0, p.y);
-    let rectangle = |from: f64, to: f64| piece(&[[from, 0.0], [to, 0.0], [to, width], [from, width]], place);
-    let mut panels = vec![rectangle(0.0, overhang)];
-    if table > 0.0 {
-        panels.insert(0, rectangle(-table, 0.0));
-    }
-    mesh_of(panels, &isotropic(d), edge)
-}
-
 /// The strip of D47: 80 mm by 40 mm, held along one short end, with a held
 /// panel of 10 mm behind that end so the end cannot turn.
 fn flat_strip(edge: f64) -> MeshModel {
     flat_sheet(0.01, 0.08, 0.04, 2.6e-4, edge)
-}
-
-/// The sag of a strip `length` long under its own weight `q` N/m² with
-/// bending stiffness `d`, the beam formula.
-pub(crate) fn beam_sag(q: f64, length: f64, d: f64) -> f64 {
-    q * length.powi(4) / (8.0 * d)
 }
 
 /// The sag of the flat strip at a 10 mm mesh: four triangles across 40 mm.
@@ -415,15 +346,6 @@ fn a_fold_opened_by_a_torque_turns_by_the_crease_stiffness_and_comes_back() {
 // ---------------------------------------------------------------------------
 // The presets.
 
-/// The flight model and the mesh of a preset with the default paper.
-pub(super) fn preset_mesh(name: &str, layers: Layers) -> (PlaneGeometry, FlightModel, Structure, MeshModel) {
-    let plane = preset(name);
-    let model = FlightModel::new(&plane).expect("a flight model");
-    let structure = Structure::new(&plane, &model, StiffnessParams::default()).expect("a structure");
-    let mesh = MeshModel::new(&plane, model.center_of_mass(), structure.params(), layers, MESH_EDGE).expect("a mesh");
-    (plane, model, structure, mesh)
-}
-
 /// The size of a matrix, for relative comparisons.
 fn size(m: paper_geom::DMat3) -> f64 {
     m.to_cols_array().iter().map(|x| x * x).sum::<f64>().sqrt()
@@ -488,68 +410,6 @@ fn the_modes_move_neither_the_centre_of_mass_nor_the_momentum() {
             assert!(cross.abs() < 1e-8 * mode.mass.max(other.mass), "{k}: {cross}");
         }
     }
-}
-
-/// The air load on each surface of `model` in its glide at an angle of
-/// attack of 5°.
-pub(super) fn glide(model: &FlightModel) -> Vec<crate::SurfaceLoad> {
-    let (environment, aero) = (Environment::default(), AeroParams::default());
-    let condition = FlightCondition::glide(model, Angle::from_degrees(5.0), &environment, &aero).expect("a glide");
-    let throw = ThrowParams {
-        speed: condition.speed,
-        elevation: condition.flight_path,
-        pitch_offset: condition.angle_of_attack,
-        ..ThrowParams::default()
-    };
-    Simulation::new(model.clone(), throw, environment, aero).unwrap().surface_loads()
-}
-
-/// The surface `loads` spread over the points as a pressure that is linear
-/// across each surface, as the stiffness check spreads it. Newtons per
-/// point, body frame.
-pub(super) fn spread(
-    plane: &PlaneGeometry,
-    model: &FlightModel,
-    mesh: &MeshModel,
-    loads: &[crate::SurfaceLoad],
-) -> Vec<DVec3> {
-    let gap = stack_gap(plane.paper().thickness.metres());
-    let surfaces = model.surfaces();
-    let surface_of: Vec<Option<usize>> = mesh
-        .frames
-        .iter()
-        .map(|f| surfaces.iter().position(|s| s.normal().dot(f.normal).abs() > 0.99996 && s.covers(f.centroid, gap)))
-        .collect();
-    let mut force = vec![DVec3::ZERO; mesh.mesh.points.len()];
-    for (s, (surface, load)) in surfaces.iter().zip(loads).enumerate() {
-        let axes = surface.axes();
-        let local = |x: DVec3| DVec2::new((x - surface.centre()).dot(axes[0]), (x - surface.centre()).dot(axes[1]));
-        let pieces: Vec<(usize, DVec2, f64)> = mesh
-            .mesh
-            .triangles
-            .iter()
-            .filter(|t| surface_of[t.panel] == Some(s))
-            .flat_map(|t| t.corners.map(|c| (c, local(mesh.mesh.points[c].rest), t.area() / 3.0)))
-            .collect();
-        let area: f64 = pieces.iter().map(|p| p.2).sum();
-        if area <= 0.0 {
-            continue;
-        }
-        let centroid = pieces.iter().map(|p| p.1 * p.2).sum::<DVec2>() / area;
-        let second = pieces.iter().fold(DMat2::ZERO, |m, p| {
-            let d = p.1 - centroid;
-            m + DMat2::from_cols(d * d.x, d * d.y) * p.2
-        });
-        let inverse = if second.determinant().abs() > 1e-30 { second.inverse() } else { DMat2::ZERO };
-        let moment = load.torque - surface.centre().cross(load.force);
-        let numbers = DVec3::new(load.force.dot(surface.normal()), -moment.dot(axes[1]), moment.dot(axes[0]));
-        for &(point, xi, weight) in &pieces {
-            let gradient = inverse * (xi - centroid);
-            let per_unit = DVec3::new(1.0 / area - gradient.dot(centroid), gradient.x, gradient.y);
-            force[point] += surface.normal() * (per_unit.dot(numbers) * weight);
-        }
-    }
-    force
 }
 
 /// The answer of the first `count` modes to `load`.

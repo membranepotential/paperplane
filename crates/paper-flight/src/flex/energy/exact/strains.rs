@@ -7,7 +7,7 @@ use paper_geom::DVec3;
 use super::{ExactSprings, TIE_STIFFNESS, dihedral, tie_height, tie_points, turn};
 
 /// A strain per triangle: Voigt order, twice the shear.
-pub(crate) type Strains = Vec<[f64; 3]>;
+pub type Strains = Vec<[f64; 3]>;
 
 impl ExactSprings<'_> {
     /// The part of Green's strain that is linear in the displacement `u`.

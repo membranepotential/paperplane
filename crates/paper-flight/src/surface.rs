@@ -342,7 +342,7 @@ pub(crate) fn build_surfaces(panels: &[Panel], thickness: f64, center_of_mass: D
 }
 
 /// A line along which two surfaces meet.
-struct Joint {
+pub struct Joint {
     surfaces: [usize; 2],
     /// The cosine of the angle by which the paper turns from one surface to
     /// the other: 1 for a kink of no angle, 0 for a right angle.

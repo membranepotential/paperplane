@@ -13,7 +13,7 @@ const THIN: f64 = 1e-9;
 
 /// A small rigid motion: `u(x) = shift + turn × (x − centre)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct RigidMotion {
+pub struct RigidMotion {
     /// The point the turn is about, body frame, metres.
     pub centre: DVec3,
     /// Displacement of `centre`, metres per metre of mode size.
@@ -24,7 +24,7 @@ pub(crate) struct RigidMotion {
 
 /// A point of a region and its weight, the mass or area it stands for.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Weighted {
+pub struct Weighted {
     pub point: usize,
     pub weight: f64,
 }
@@ -33,7 +33,7 @@ pub(crate) struct Weighted {
 /// weighted mean displacement, and the turn that best explains the rest,
 /// `J⁻¹ Σ w r × (u − shift)` with `J = Σ w (|r|² 1 − r rᵀ)`. `rest` are the
 /// places of all points. `None` for a region without weight.
-pub(crate) fn fit(region: &[Weighted], rest: &[DVec3], displacement: &[DVec3]) -> Option<RigidMotion> {
+pub fn fit(region: &[Weighted], rest: &[DVec3], displacement: &[DVec3]) -> Option<RigidMotion> {
     let total: f64 = region.iter().map(|w| w.weight).sum();
     if total.is_nan() || total <= 0.0 {
         return None;

@@ -14,7 +14,7 @@
 //!   the force of the turning air (D103): [`plane_air_load`] for the stiff
 //!   plane, [`PlaneAirLoad::of_strips`] for strip loads summed elsewhere.
 
-mod guard;
+pub(crate) mod guard;
 mod plane;
 mod strip;
 
@@ -56,7 +56,7 @@ pub struct SurfaceLoad {
 
 /// The air as the plane meets it.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Flow<'a> {
+pub struct Flow<'a> {
     /// Air velocity relative to the centre of mass, body frame.
     pub air: DVec3,
     /// Angular velocity of the body, body frame.
@@ -97,7 +97,7 @@ pub(crate) fn lattice_weights(air: DVec3) -> [f64; 6] {
 
 /// A force, N, and its torque about the centre of mass, N·m, body frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ForceTorque {
+pub struct ForceTorque {
     pub force: DVec3,
     pub torque: DVec3,
 }
@@ -119,7 +119,7 @@ impl ForceTorque {
 /// is `centre × force`. The groups take that torque for friction and
 /// rotational lift together, as the flight always has.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct AirLoad {
+pub struct AirLoad {
     /// The aerodynamic surface the strip lies on.
     pub surface: usize,
     /// The normal of the strip as it lies, turned with the paper in a bent
@@ -163,7 +163,7 @@ pub(crate) struct AirLoad {
 
 /// The terms of the air load on one strip of one lattice that takes part.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct WeightedAirLoad {
+pub struct WeightedAirLoad {
     /// The strip: index of its lattice and index in the lattice.
     pub lattice: usize,
     pub strip: usize,
@@ -188,7 +188,7 @@ pub(crate) struct StripParts {
 /// How a strip of a bent plane lies and moves (D48). The strip keeps its
 /// place; its directions turn with the paper under it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Pose {
+pub struct Pose {
     /// The normal and the upstream direction of the strip, turned. Unit
     /// vectors, body frame.
     pub normal: DVec3,
@@ -206,7 +206,7 @@ pub(crate) struct Pose {
 /// with the weight of each strip: the weight of its lattice times its share
 /// in it. `pose` gives how the strip with the given index in the lattice
 /// with the given index lies in a bent plane; `None` for the stiff plane.
-pub(crate) fn strip_air_loads<'a>(
+pub fn strip_air_loads<'a>(
     lattices: &'a [Lattice; 6],
     flow: &'a Flow,
     pose: impl Fn(usize, usize) -> Option<Pose> + Copy + 'a,
@@ -642,13 +642,7 @@ mod tests {
     /// `beta`, radians, and the flow of the standard atmosphere.
     fn glide_flow(params: &AeroParams, speed: f64, alpha: f64, beta: f64) -> Flow<'_> {
         let (a, b) = (alpha.to_degrees(), beta.to_degrees());
-        Flow {
-            air: air(a, b) * speed,
-            omega: DVec3::ZERO,
-            density: 1.225,
-            viscosity: 1.4607e-5,
-            params,
-        }
+        Flow { air: air(a, b) * speed, omega: DVec3::ZERO, density: 1.225, viscosity: 1.4607e-5, params }
     }
 
     /// The force across the air and in the plane of symmetry: the lift.

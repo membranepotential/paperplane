@@ -118,7 +118,7 @@ pub(super) fn attached_load(vortices: &[KeptVortex], circulations: &[Motion]) ->
 
 /// A piece of a vortex that carries force (see [`arms`]), body frame.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Arm {
+pub struct Arm {
     /// Where the force acts: the middle of the piece.
     pub point: DVec3,
     /// The piece `l`, in the direction of the vortex, metres.
@@ -147,7 +147,7 @@ impl Arm {
 
 /// A vortex as the loads of a bent plane need it (D48).
 #[derive(Debug, Clone)]
-pub(crate) struct KeptVortex {
+pub struct KeptVortex {
     /// Index of its strip in [`Lattice::strips`](super::Lattice::strips).
     pub strip: usize,
     pub normal: DVec3,
@@ -160,7 +160,7 @@ pub(crate) struct KeptVortex {
 /// for the loads of a bent plane: its turned paper asks for new strengths of
 /// the same vortices, one solve with these factors (D48).
 #[derive(Debug, Clone)]
-pub(crate) struct PieceVortices {
+pub struct PieceVortices {
     pub vortices: Vec<KeptVortex>,
     pub(super) factors: Factors,
 }
@@ -170,7 +170,7 @@ pub(crate) struct PieceVortices {
 /// `velocity + spin × x` at the body point `x`. The lattice keeps the places
 /// of its vortices; only their directions turn.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PaperMotion {
+pub struct PaperMotion {
     pub rotation: DMat3,
     /// Velocity of the paper at the origin of the body frame, m/s.
     pub velocity: DVec3,
@@ -247,8 +247,8 @@ impl PieceVortices {
     /// each vortex sees the paper at its control point, `control[i]`, and
     /// each piece of it the paper under the piece, `arms[i][j]`. The force
     /// of each piece, per unit of air density, body frame.
-    #[cfg(test)]
-    pub(crate) fn bent_arm_forces(
+    #[cfg(feature = "lab")]
+    pub fn bent_arm_forces(
         &self,
         air: DVec3,
         omega: DVec3,

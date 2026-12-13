@@ -8,6 +8,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# `lab` opens the internals that the experiments of `paper-lab` use (D131).
+# It changes visibility only, never a computed number; the program builds
+# without it.
+[features]
+lab = []
+
 [dependencies]
 paper-geom.workspace = true
 paper-fold.workspace = true

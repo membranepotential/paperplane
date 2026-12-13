@@ -28,11 +28,6 @@
 
 use super::coupled::{Coupled, displacement_of, linear_sizes, work_on};
 use super::*;
-use crate::flex::checks::{PRESETS, preset};
-use crate::flex::energy::balance::{HeldMesh, NoBalance};
-use crate::flex::energy::exact::ExactSprings;
-use crate::flex::model::PartRegions;
-use crate::flex::modes::supports;
 
 /// The owner's throws of 2026-12-11 with his dart, but for the speed: how
 /// far up, the nose above the path, heading and bank, degrees.
@@ -92,7 +87,7 @@ impl Released {
 
     /// The surface loads of the stiff model spread over the mesh, less what
     /// accelerates the plane as a whole: newtons per point, body frame.
-    fn on_the_mesh(&self, loads: &[crate::SurfaceLoad]) -> Vec<DVec3> {
+    fn on_the_mesh(&self, loads: &[SurfaceLoad]) -> Vec<DVec3> {
         self.flexibility.relieved(&spread(&self.plane, &self.model, &self.mesh, loads))
     }
 
@@ -105,7 +100,7 @@ impl Released {
                 .expect("a flight");
             loop {
                 match flight.advance() {
-                    Some(ending) => break matches!(ending, crate::Ending::FoldedUp(_)),
+                    Some(ending) => break matches!(ending, Ending::FoldedUp(_)),
                     None if flight.time() > 30.0 => break false,
                     None => {}
                 }
@@ -203,7 +198,7 @@ impl Released {
             Simulation::flexible(flex.clone(), self.throw(speed), Environment::default(), AeroParams::default());
         let flight = flight.expect("a flight");
         let turns = flex.part_turns(flight.shape().expect("a flexible flight"));
-        (flight.release_shape() == Some(crate::flex::ReleaseShape::Balanced))
+        (flight.release_shape() == Some(ReleaseShape::Balanced))
             .then(|| turns.iter().map(|t| t.length()).fold(0.0, f64::max).to_degrees())
     }
 }

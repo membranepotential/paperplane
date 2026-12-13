@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 /// square of its extent across the flow of the lattice over its area, both
 /// with the paper that continues the surface beyond a line where it turns.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct FiniteSpan {
+pub struct FiniteSpan {
     /// The circulation about the surface as a share of the circulation about
     /// the same chord in plane flow: Helmbold's lift slope
     /// `2π·AR / (2 + √(AR² + 4))` over the `2π` of plane flow (verified in

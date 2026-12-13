@@ -19,11 +19,11 @@ use crate::structure::StiffnessParams;
 use crate::structure::joints::Joint;
 use crate::structure::panel::PanelFrame;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "lab"))]
 pub(crate) mod balance;
-#[cfg(test)]
+#[cfg(any(test, feature = "lab"))]
 mod dual;
-#[cfg(test)]
+#[cfg(any(test, feature = "lab"))]
 pub(crate) mod exact;
 
 /// Young's modulus of the paper in its plane, Pa. About 4 GPa: copy paper of
@@ -67,7 +67,7 @@ const HINGE_MESH_POISSON_RATIO: f64 = 1.0 / 3.0;
 /// The stiffness values of the paper, from [`StiffnessParams`] and the
 /// [`Paper`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PaperStiffness {
+pub struct PaperStiffness {
     /// Bending stiffness of the hinges for bending along the machine
     /// direction (an edge across the fibres), N·m. `StiffnessParams` gives
     /// the stiffness `D` of a narrow strip, which is what data sheets
@@ -118,7 +118,7 @@ impl PaperStiffness {
 
 /// What stores the energy of a spring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Stretch,
     /// A hinge between two triangles where the paper runs on: inside a
     /// panel, or across a joint that is flat.
@@ -144,7 +144,7 @@ struct Stretch {
 /// Two triangles that share an edge, as a hinge. Points `[a, b]` are the
 /// edge, `c` and `d` the far corners of the two triangles.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Hinge {
+pub struct Hinge {
     pub points: [usize; 4],
     pub kind: Kind,
     /// N·m per radian.
@@ -192,7 +192,7 @@ impl Tie {
 /// Energy in each kind of spring, joules.
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) struct Energy {
+pub struct Energy {
     pub stretch: f64,
     pub bend: f64,
     pub crease: f64,
@@ -208,7 +208,7 @@ impl Energy {
 
 /// Every spring of the mesh.
 #[derive(Debug, Clone)]
-pub(crate) struct Springs {
+pub struct Springs {
     /// The stiff shape, which the energy is measured from.
     #[cfg_attr(not(test), allow(dead_code))]
     rest: Vec<DVec3>,
@@ -404,8 +404,8 @@ pub(crate) fn dihedral([a, b, c, d]: [DVec3; 4]) -> Dihedral {
 }
 
 /// An angle moved into `(−π, π]`.
-#[cfg(test)]
-fn wrap(angle: f64) -> f64 {
+#[cfg(any(test, feature = "lab"))]
+pub fn wrap(angle: f64) -> f64 {
     use std::f64::consts::{PI, TAU};
     let wrapped = angle.rem_euclid(TAU);
     if wrapped > PI { wrapped - TAU } else { wrapped }

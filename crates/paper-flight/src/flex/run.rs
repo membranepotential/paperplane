@@ -145,7 +145,7 @@ impl Flexing {
 /// Q_k(q)` (D61). `Q_k(q)` is the air load of the bent plane, with the
 /// change by the bending solved anew for each shape, so a wing that turns up
 /// carries less. `None` if the rounds do not settle.
-pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
+pub fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
     let n = model.coordinates();
     let rates = vec![0.0; n];
     let mut sizes = vec![0.0; n];
@@ -169,7 +169,7 @@ pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
 mod tests {
     use super::*;
     use crate::PHYSICS_DT;
-    use crate::flex::checks::{flex_of, preset};
+    use crate::flex::targets::{flex_of, preset};
     use crate::flex::{COORDINATE_ROOM, Layers, MAX_SHAPE_COORDINATES};
     use crate::structure::StiffnessParams;
 

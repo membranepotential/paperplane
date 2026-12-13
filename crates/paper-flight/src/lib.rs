@@ -15,6 +15,8 @@ pub mod structure;
 mod surface;
 mod throw;
 
+#[cfg(feature = "lab")]
+pub mod lab;
 #[cfg(test)]
 mod module_test;
 

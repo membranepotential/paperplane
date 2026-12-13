@@ -640,8 +640,8 @@ mod tests {
     fn halving_the_time_step_changes_a_flexible_flight_by_less_than_half_a_percent() {
         use crate::flex::Layers;
         use crate::structure::StiffnessParams;
-        let plane = crate::flex::checks::preset("classic_dart");
-        let flex = Arc::new(crate::flex::checks::flex_of(&plane, StiffnessParams::default(), Layers::Loose));
+        let plane = crate::flex::targets::preset("classic_dart");
+        let flex = Arc::new(crate::flex::targets::flex_of(&plane, StiffnessParams::default(), Layers::Loose));
         let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
         let distance = |dt: f64| {
             let mut simulation =

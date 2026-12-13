@@ -35,7 +35,7 @@ const DEPENDENT: f64 = 1e-8;
 
 /// One mode of the mesh.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Mode {
+pub struct Mode {
     /// `ω²`, rad²/s².
     pub stiffness: f64,
     /// The displacement of every point per metre of the mode's size, body
@@ -54,7 +54,7 @@ impl Mode {
 
 /// The flexibility of the mesh: the displacement under a load.
 #[derive(Debug, Clone)]
-pub(crate) struct Flexibility {
+pub struct Flexibility {
     factor: Skyline,
     mass: Vec<f64>,
     /// For a free mesh: the six rigid motions, orthonormal in the mass.
@@ -93,7 +93,7 @@ impl Flexibility {
     }
 
     /// The flexibility of the mesh with the unknowns in `held` held at zero.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "lab"))]
     pub fn held(stiffness: &BlockMatrix, mass: &[f64], held: &[HeldAxes]) -> Result<Flexibility, NotPositive> {
         Ok(Flexibility { factor: Skyline::factor(stiffness, held)?, mass: mass.to_vec(), rigid: None })
     }
@@ -101,7 +101,7 @@ impl Flexibility {
     /// The displacement under `load`, newtons per point, body frame. A free
     /// mesh answers only the part of the load that does not accelerate it as
     /// a whole, and its answer has no rigid part (mean axes).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "lab"))]
     pub fn deflection(&self, load: &[DVec3]) -> Vec<DVec3> {
         self.deflections(std::slice::from_ref(&load.to_vec())).swap_remove(0)
     }
@@ -145,7 +145,7 @@ impl Flexibility {
 }
 
 /// `Σ m a·b`.
-pub(crate) fn mass_dot(mass: &[f64], a: &[DVec3], b: &[DVec3]) -> f64 {
+pub fn mass_dot(mass: &[f64], a: &[DVec3], b: &[DVec3]) -> f64 {
     mass.iter().zip(a).zip(b).map(|((m, a), b)| m * a.dot(*b)).sum()
 }
 
@@ -153,7 +153,7 @@ pub(crate) fn mass_dot(mass: &[f64], a: &[DVec3], b: &[DVec3]) -> f64 {
 /// else: every unknown of the point nearest the centre of mass, two of the
 /// point furthest from it (across the line between them), one of the point
 /// furthest from that line (around it).
-pub(crate) fn supports(rest: &[DVec3], centre: DVec3) -> Vec<HeldAxes> {
+pub fn supports(rest: &[DVec3], centre: DVec3) -> Vec<HeldAxes> {
     let nearest = |key: &dyn Fn(DVec3) -> f64| {
         (0..rest.len()).max_by(|&i, &j| key(rest[i]).total_cmp(&key(rest[j]))).unwrap_or(0)
     };
@@ -179,7 +179,7 @@ pub(crate) fn supports(rest: &[DVec3], centre: DVec3) -> Vec<HeldAxes> {
 /// The `count` lowest modes of the mesh by subspace iteration with
 /// `flexibility`, the flexibility of the same `stiffness`. Fewer if the mesh
 /// has fewer unknowns.
-pub(crate) fn lowest_modes(flexibility: &Flexibility, stiffness: &BlockMatrix, count: usize) -> Vec<Mode> {
+pub fn lowest_modes(flexibility: &Flexibility, stiffness: &BlockMatrix, count: usize) -> Vec<Mode> {
     let mass = flexibility.mass();
     let points = mass.len();
     // Bathe's rule for the size of the block.

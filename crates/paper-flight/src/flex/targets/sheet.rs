@@ -12,21 +12,21 @@ use std::f64::consts::FRAC_PI_2;
 use super::GRAVITY;
 
 /// Weight per area of 80 g/m² paper, N/m².
-pub(super) const WEIGHT_80: f64 = 0.080 * GRAVITY;
+pub const WEIGHT_80: f64 = 0.080 * GRAVITY;
 
 /// Steps of the integration along the overhang.
-const STEPS: usize = 2000;
+pub const STEPS: usize = 2000;
 
 /// A sheet held level at an edge, hanging under its own weight: its angle
 /// below level and the rate at which the angle grows, at `STEPS + 1` equal
 /// steps from the edge to the free end.
-pub(super) struct HangingSheet {
+pub struct HangingSheet {
     /// The length beyond the edge, metres.
-    overhang: f64,
+    pub overhang: f64,
     /// `θ`, radians.
-    angles: Vec<f64>,
+    pub angles: Vec<f64>,
     /// `θ'`, the curvature, 1/m.
-    curvatures: Vec<f64>,
+    pub curvatures: Vec<f64>,
 }
 
 impl HangingSheet {
@@ -34,7 +34,7 @@ impl HangingSheet {
     /// (N·m) and `overhang` metres beyond the edge. Shoots on the curvature
     /// at the edge: it lies between 0 and the linear beam's `w L² / (2 D)`,
     /// and the curvature at the free end grows with it.
-    pub(super) fn new(weight: f64, overhang: f64, bending: f64) -> HangingSheet {
+    pub fn new(weight: f64, overhang: f64, bending: f64) -> HangingSheet {
         let load = weight / bending;
         let end_curvature = |start: f64| *Self::shoot(load, overhang, start).1.last().expect("steps");
         let (mut low, mut high) = (0.0, load * overhang * overhang / 2.0);
@@ -52,7 +52,7 @@ impl HangingSheet {
     /// angle lies between level and straight down, so the cosine takes the
     /// angle clamped to that range: the solution is the same, and a shot
     /// that goes astray cannot swing back and spoil the bracket.
-    fn shoot(load: f64, overhang: f64, start: f64) -> (Vec<f64>, Vec<f64>) {
+    pub fn shoot(load: f64, overhang: f64, start: f64) -> (Vec<f64>, Vec<f64>) {
         let h = overhang / STEPS as f64;
         let bend = |s: f64, angle: f64| -load * (overhang - s) * angle.clamp(0.0, FRAC_PI_2).cos();
         let (mut angles, mut curvatures) = (vec![0.0], vec![start]);
@@ -68,22 +68,22 @@ impl HangingSheet {
         (angles, curvatures)
     }
 
-    fn step(&self) -> f64 {
+    pub fn step(&self) -> f64 {
         self.overhang / STEPS as f64
     }
 
     /// How far the free end hangs below the table top, metres.
-    pub(super) fn drop(&self) -> f64 {
+    pub fn drop(&self) -> f64 {
         trapezoid(self.angles.iter().map(|a| a.sin()), self.step())
     }
 
     /// The angle of the free end below level, radians.
-    fn end_angle(&self) -> f64 {
+    pub fn end_angle(&self) -> f64 {
         *self.angles.last().expect("steps")
     }
 
     /// How far each step lies beyond the edge, metres: `x(s) = ∫ cos θ`.
-    fn reach(&self) -> Vec<f64> {
+    pub fn reach(&self) -> Vec<f64> {
         let h = self.step();
         let mut reach = vec![0.0];
         for pair in self.angles.windows(2) {
@@ -94,14 +94,14 @@ impl HangingSheet {
 }
 
 /// The trapezoid rule over equal steps of `h`.
-fn trapezoid(values: impl ExactSizeIterator<Item = f64>, h: f64) -> f64 {
+pub fn trapezoid(values: impl ExactSizeIterator<Item = f64>, h: f64) -> f64 {
     let last = values.len() - 1;
     values.enumerate().map(|(i, v)| if i == 0 || i == last { 0.5 * v } else { v }).sum::<f64>() * h
 }
 
 /// The bending stiffness, N·m, with which a sheet of `weight` per area and
 /// `overhang` metres beyond the edge hangs by `drop` metres.
-fn bending_for_drop(weight: f64, overhang: f64, drop: f64) -> f64 {
+pub fn bending_for_drop(weight: f64, overhang: f64, drop: f64) -> f64 {
     let (mut low, mut high) = (1e-6_f64.ln(), 1e-1_f64.ln());
     let drop_at = |log: f64| HangingSheet::new(weight, overhang, log.exp()).drop();
     assert!(drop_at(low) > drop && drop_at(high) < drop, "a drop of {drop} m lies between the bounds");
@@ -149,55 +149,5 @@ fn the_stiffness_read_back_from_a_drop_is_the_stiffness_that_made_it() {
         let drop = HangingSheet::new(WEIGHT_80, overhang, bending).drop();
         let back = bending_for_drop(WEIGHT_80, overhang, drop);
         assert!((back / bending - 1.0).abs() < 1e-6, "{back} against {bending}");
-    }
-}
-
-/// The tables of the hanging sheet in `docs/flight/measurements.md`: the
-/// owner's readings of 2026-12-11 against the model's paper, and how sharp
-/// the new steps are.
-#[test]
-#[ignore = "prints an investigation, asserts nothing"]
-fn the_owners_hanging_sheet() {
-    let mm = |x: f64| x * 1e3;
-    println!(
-        "-- the readings of 2026-12-11: overhang, drop by D 3.7e-4 / 1.8e-4 N·m (beam formula), measured drops and the D they give"
-    );
-    for (overhang, drops) in [(0.297 / 4.0, [0.013, 0.015, 0.017]), (0.297 / 2.0, [0.095, 0.0975, 0.100])] {
-        let model = [3.7e-4, 1.8e-4].map(|d| {
-            let sheet = HangingSheet::new(WEIGHT_80, overhang, d);
-            format!(
-                "{:.1} mm ({:.1} mm, end {:.0}°)",
-                mm(sheet.drop()),
-                mm(WEIGHT_80 * overhang.powi(4) / (8.0 * d)),
-                sheet.end_angle().to_degrees()
-            )
-        });
-        let fits = drops.map(|d| format!("{:.1} mm: {:.2e}", mm(d), bending_for_drop(WEIGHT_80, overhang, d)));
-        let wider = [-0.003, 0.003].map(|e| bending_for_drop(WEIGHT_80, overhang + e, drops[1]));
-        println!(
-            "{:.2} mm: {} | {} | overhang 3 mm shorter / longer: {:.2e} / {:.2e}",
-            mm(overhang),
-            model.join(" / "),
-            fits.join(", "),
-            wider[0],
-            wider[1]
-        );
-    }
-    println!(
-        "-- the new steps: drop by D, N·m, at overhangs of 74 and 100 mm; per cent of D per mm of drop and per mm of overhang"
-    );
-    for overhang in [0.074, 0.100] {
-        for d in [1.2e-4, 1.8e-4, 1.9e-4, 2.5e-4, 3.0e-4, 3.7e-4, 4.9e-4] {
-            let drop = HangingSheet::new(WEIGHT_80, overhang, d).drop();
-            let per_drop = bending_for_drop(WEIGHT_80, overhang, drop + 0.001) / d - 1.0;
-            let per_overhang = bending_for_drop(WEIGHT_80, overhang + 0.001, drop) / d - 1.0;
-            println!(
-                "L {:.0} mm, D {d:.1e}: drop {:.1} mm; 1 mm more drop {:+.1} %, 1 mm more overhang {:+.1} %",
-                mm(overhang),
-                mm(drop),
-                per_drop * 100.0,
-                per_overhang * 100.0
-            );
-        }
     }
 }

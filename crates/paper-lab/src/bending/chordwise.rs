@@ -34,7 +34,7 @@ fn chord_lattice() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 /// The inverse of a square matrix, row-major, column by column through the
 /// factors of the lattice (D48).
 fn invert(matrix: Vec<f64>, n: usize) -> Vec<f64> {
-    let factors = crate::linalg::Factors::new(matrix, n);
+    let factors = Factors::new(matrix, n);
     let mut inverse = vec![0.0; n * n];
     for i in 0..n {
         let mut column = vec![[0.0]; n];

@@ -22,7 +22,7 @@ pub(super) const MASS_MATCH: f64 = 1e-6;
 /// The mesh of a plane with its springs and stiffness matrix: everything
 /// that the modes come from.
 #[derive(Debug, Clone)]
-pub(crate) struct MeshModel {
+pub struct MeshModel {
     pub frames: Vec<PanelFrame>,
     pub joints: Vec<Joint>,
     pub mesh: Mesh,
@@ -95,7 +95,7 @@ impl MeshModel {
 
 /// The paper of a part and the paper across its fold line that holds it.
 #[derive(Debug, Clone)]
-pub(crate) struct PartRegions {
+pub struct PartRegions {
     pub part: Vec<Weighted>,
     pub across: Vec<Weighted>,
 }
@@ -119,7 +119,7 @@ pub struct FlexModel {
     /// The kept modes, ascending in frequency.
     modes: Vec<Mode>,
     /// Per panel, per mode: how the panel moves as a flat piece.
-    pub(super) panel_motions: Vec<Vec<RigidMotion>>,
+    pub(crate) panel_motions: Vec<Vec<RigidMotion>>,
     /// Per part of the structure, per mode: its turn against the paper
     /// across its fold line, radians per metre of mode size.
     part_turns: Vec<Vec<DVec3>>,
@@ -295,8 +295,8 @@ impl FlexModel {
     }
 
     /// The same plane with only its first `count` modes.
-    #[cfg(test)]
-    pub(crate) fn first_modes(&self, count: usize) -> FlexModel {
+    #[cfg(any(test, feature = "lab"))]
+    pub fn first_modes(&self, count: usize) -> FlexModel {
         let count = count.min(self.coordinates());
         let cut = |list: &Vec<DVec3>| list[..count].to_vec();
         let lattice = &self.structure.model().lattices()[0];

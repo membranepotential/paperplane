@@ -27,7 +27,7 @@ type Graph = BTreeMap<String, BTreeSet<String>>;
 const KNOWN_CYCLES: [&[&str]; 2] = [&["flex", "structure", "sim"], &["sim", "structure"]];
 
 /// The folders of `src` that hold modules.
-const FOLDERS: [&str; 7] = ["aero", "flex", "flex/probe", "handling", "lattice", "sim", "structure"];
+const FOLDERS: [&str; 7] = ["aero", "flex", "flex/targets", "handling", "lattice", "sim", "structure"];
 
 fn src() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
@@ -44,13 +44,14 @@ fn code_of(path: &Path) -> String {
     code.join("\n")
 }
 
-/// The modules that the file `mod_rs` declares for tests only.
+/// The modules that the file `mod_rs` declares for tests only, or for tests
+/// and the experiments of `paper-lab` (D131).
 fn test_only(mod_rs: &Path) -> BTreeSet<String> {
     let code = code_of(mod_rs);
     let lines: Vec<&str> = code.lines().map(str::trim).collect();
     lines
         .windows(2)
-        .filter(|pair| pair[0] == "#[cfg(test)]")
+        .filter(|pair| matches!(pair[0], "#[cfg(test)]" | "#[cfg(any(test, feature = \"lab\"))]"))
         .filter_map(|pair| pair[1].strip_suffix(';')?.split_whitespace().last().map(str::to_owned))
         .collect()
 }

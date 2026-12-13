@@ -9,7 +9,7 @@ use crate::linalg::{outer, trace};
 /// Mass, first moment and second moment `Σ ∫ r rᵀ dm` of a set of
 /// triangles or points, in one frame: kg, kg·m, kg·m².
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Moments {
+pub struct Moments {
     pub mass: f64,
     pub first: DVec3,
     pub second: DMat3,

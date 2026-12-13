@@ -59,7 +59,7 @@ const JACOBI_DONE: f64 = 1e-15;
 /// Eigenvalues, ascending, and eigenvectors of the symmetric `n × n` matrix
 /// `a` (row-major), by cyclic Jacobi rotations. Vector `k` is column `k` of
 /// the second result, row-major.
-pub(crate) fn symmetric_eigen(a: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
+pub fn symmetric_eigen(a: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
     let mut a = a.to_vec();
     let mut v = vec![0.0; n * n];
     for i in 0..n {
@@ -118,7 +118,7 @@ const SINGULAR: f64 = 1e-10;
 /// A square matrix factored by Gaussian elimination with row pivoting,
 /// `P A = L U`, so that each further right-hand side costs `n²` (D48).
 #[derive(Debug, Clone)]
-pub(crate) struct Factors {
+pub struct Factors {
     n: usize,
     /// Row by row: `U` on and above the diagonal, the multipliers of `L`
     /// below it. The rows are in their order after all swaps.
@@ -129,7 +129,7 @@ pub(crate) struct Factors {
 
 impl Factors {
     /// `matrix` holds `n × n` numbers row by row.
-    pub(crate) fn new(mut matrix: Vec<f64>, n: usize) -> Factors {
+    pub fn new(mut matrix: Vec<f64>, n: usize) -> Factors {
         debug_assert_eq!(matrix.len(), n * n);
         let floor = SINGULAR * matrix.iter().fold(0.0, |largest: f64, x| largest.max(x.abs()));
         let mut swaps = Vec::with_capacity(n);
@@ -164,7 +164,7 @@ impl Factors {
     /// elimination that carries the right-hand side along, so the strengths
     /// of the stiff lattice are what they were before the factors were
     /// kept, bit for bit.
-    pub(crate) fn solve<const C: usize>(&self, rhs: &mut [[f64; C]]) {
+    pub fn solve<const C: usize>(&self, rhs: &mut [[f64; C]]) {
         let n = self.n;
         debug_assert_eq!(rhs.len(), n);
         for (col, &swap) in self.swaps.iter().enumerate() {
