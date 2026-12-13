@@ -223,3 +223,27 @@ fn a_throw_its_landing_and_a_refusal_go_out_at_once_and_a_press_waits() {
         ["\"session\"", "\"pressed\"", "\"thrown\"", "hurry", "\"landed\"", "hurry", "\"fold_refused\"", "hurry"]
     );
 }
+
+/// D115: format 10 writes the switch "Forces" as a line of its own, and
+/// the summary names it. A session of format 9 has no such line and reads
+/// whole: its throws replay with the arrows off, as they were drawn.
+#[test]
+fn the_switch_forces_is_a_line_of_its_own_and_format_9_reads_without_it() {
+    let (sink, log) = MemorySink::new();
+    let journal = Journal::new(sink, about(Mode::Events));
+    journal.emit(Event::Forces { on: true });
+    let lines = log.event_lines();
+    assert!(lines[1].contains(r#""kind":"forces","on":true"#), "{}", lines[1]);
+    assert!(super::summary::summary(&log.entries()).contains("force arrows on"));
+    assert_eq!(super::event::FORMAT, 10);
+
+    // The session line as this build writes it, in the format before.
+    assert!(lines[0].contains(r#""format":10"#), "{}", lines[0]);
+    let format_9 = [
+        lines[0].replace(r#""format":10"#, r#""format":9"#),
+        r#"{"t":1.0,"frame":60,"clock":"12:00:01","kind":"thrown","throw":1,"how":"exact","settings":{"speed":6.0,"heading":0.0,"elevation":10.0,"pitch":5.0,"bank":0.0,"yaw":0.0,"height":1.8},"paper":"stiff","file":"planes/0001-throw-1.ron"}"#.to_owned(),
+    ];
+    let read = read::lines::<Entry>(&(format_9.join("\n") + "\n"), super::sink::Part::Events);
+    assert!(read.damaged.is_empty() && !read.cut, "every line of format 9 reads: {:?}", read.damaged);
+    assert!(!read.values.iter().any(|entry| matches!(entry.event(), Event::Forces { .. })));
+}

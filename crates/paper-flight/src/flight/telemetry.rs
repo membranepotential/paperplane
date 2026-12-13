@@ -272,8 +272,10 @@ mod tests {
             let simulation = advanced(simulation, 0.3);
             let load = load_of(Loaded::Stiff(&model), &simulation.state);
             same_rates(rate_of_ours(&simulation, load), simulation.equations.rate(&simulation.state).0);
-            let turned = simulation.state.orientation.normalize() * load.strips.torque;
-            assert_eq!(simulation.forces().air_torque, turned);
+            let orientation = simulation.state.orientation.normalize();
+            assert_eq!(simulation.forces().air_torque, orientation * load.strips.torque);
+            let turning = -simulation.state.angular_velocity.cross(load.air_momentum);
+            assert_eq!(simulation.forces().air(), orientation * (load.strips.force + turning));
         }
         let bending =
             advanced(Simulation::flexible(Arc::clone(&flex), hard_throw(), environment, params).unwrap(), 0.3);

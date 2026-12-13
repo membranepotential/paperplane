@@ -513,7 +513,7 @@ A line chosen again replaces only the landing of its step: the pair it stores st
 
 ## D115: Arrows for weight, lift and drag show why the plane flies as it does
 
-Built on 2026-12-13 in step A3: the function `paper_flight::forces` (`crates/paper-flight/src/flight/telemetry.rs`), the arrows and their labels in `throw_stage/forces.rs`, and the tool "Forces".
+Built on 2026-12-13 in step [A3](../ROADMAP.md#step-a3): the function `paper_flight::forces` (`crates/paper-flight/src/flight/telemetry.rs`), the arrows and their labels in `throw_stage/forces.rs`, and the tool "Forces".
 
 **Decision.** (Added 2026-12-12, [request 82](../REQUESTS.md#r82), [weakness row 33](../WEAKNESSES.md#w33); corrected the same day after review R33.) A switch among the tools of the throw view draws three arrows on the plane, in flight and in the replay: its weight, and the force of the air split into lift and drag. They answer the owner's question "why is this plane flying the way it is": in a steady glide lift and drag together are as long as the weight and point against it; where the air's force acts beside the centre of mass, it turns the plane.
 
@@ -562,7 +562,7 @@ Built on 2026-12-13 in step A3: the function `paper_flight::forces` (`crates/pap
 - The offset of the point of action shows the whole torque of the air, pitch damping included, so it explains how the turning of the nose changes, not simply whether the nose rises. The pure moment along the force is not drawn.
 - Lift includes the sideways force of a turn.
 - The replay shows the forces at the kept states, 5 ms apart; between two of them it shows the earlier.
-- `Simulation::rate` and `flexible_rate` do not call `forces`: they keep their own calls of the same functions, and the test above holds the two together bit for bit. The air of a state is written twice for the same reason, in `Equations::flow` and in `telemetry.rs`. Moving the step onto the function is a change of `equations.rs` that the build of step A3 left to whoever owns that file.
+- `Simulation::rate` and `flexible_rate` do not call `forces`: they keep their own calls of the same functions, and the test above holds the two together bit for bit. The air of a state is written twice for the same reason, in `Equations::flow` and in `telemetry.rs`. Moving the step onto the function is a change of `equations.rs` that the build of step [A3](../ROADMAP.md#step-a3) left to whoever owns that file.
 - The replay takes the forces of the kept state at or before the moment shown, and draws them from the centre of mass of the plane as drawn, which lies between two kept states: up to 5 ms of flight apart.
 - The labels are placed with the camera of the frame before, as the handles of the throw arrow are: in a fast turn of the view they trail the arrow heads by one frame.
 - Measured on 2026-12-13 (release build, a shared machine, the test `the_forces_are_those_the_step_begins_with` prints it): `forces` takes 3 µs for the stiff Classic dart against 17 µs for a whole physics step, and 22 µs for its bending paper against 45 µs for a step. A frame computes it once.
