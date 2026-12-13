@@ -368,3 +368,35 @@ fn a_keel_opened_and_set_back_leaves_the_plane_unchanged() {
         assert!(!player.app.texts().iter().any(|text| text.text.contains(&named)), "{preset:?}");
     }
 }
+
+/// Request 164: the left panel of the Shape step holds the sliders and no
+/// list of the fold steps; on a phone neither does its tab of the sheet.
+#[test]
+fn the_shape_step_lists_no_fold_steps() {
+    for mut player in
+        [Player::desktop(Origin::Preset(Preset::ClassicDart)), Player::phone(Origin::Preset(Preset::ClassicDart))]
+    {
+        let finger = player.device == Device::Finger;
+        player.show_shape_controls();
+        assert!(player.app.control("fold-step-1").is_some(), "{finger}: the Fold step lists its steps");
+        player.push("step-shape");
+        player.show_shape_controls();
+        assert!(player.app.control("hinge-6").is_some(), "{finger}: the sliders show");
+        assert!(player.app.control("fold-step-1").is_none(), "{finger}: no step list");
+        assert!(!player.app.shows_text(text::STEPS), "{finger}: no title of a step list");
+    }
+}
+
+/// Request 163: B is the key of "Bend a corner", as the fold tools have
+/// theirs: it starts a bend line and, pressed again, stops it. The button
+/// shows the key with a mouse, and its tip names it.
+#[test]
+fn b_is_the_key_of_bend_a_corner() {
+    let mut player = dart();
+    assert!(player.app.shows_text("B"), "the button shows its key: {:?}", player.app.texts());
+    assert!(text::ADD_BEND_TIP.ends_with("Key: B."));
+    player.key(Key::B);
+    assert!(matches!(player.action(), Action::Bending(_)), "B starts a bend line");
+    player.key(Key::B);
+    assert_eq!(*player.action(), Action::default(), "B again stops it");
+}

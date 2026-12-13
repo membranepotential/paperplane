@@ -391,7 +391,7 @@ impl FoldState {
 pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState, plane: &mut Plane) -> ScreenOutput {
     // As in the Fold step, the keys are the screen's only while no control
     // has the focus: Enter in an angle's field ends the field (row 96).
-    let folding::Keys { cancel, commit, .. } = folding::Keys::read(ui, state.pattern);
+    let folding::Keys { cancel, commit, bend, .. } = folding::Keys::read(ui, state.pattern);
     if cancel {
         match (state.pattern, &state.action) {
             (PatternView::Large { .. }, _) => state.pattern = PatternView::InPanel,
@@ -401,8 +401,8 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
     }
     state.sight.refresh(plane, &state.insight, plane.folded_steps(), Ticks::On, ViewFrom::Above);
     let (mut output, command) = match state.action {
-        Action::Bending(_) | Action::Choosing(Menu::BendFlaps { .. }) => bending(ui, frame, state, plane, commit),
-        _ => shaped(ui, frame, state, plane),
+        Action::Bending(_) | Action::Choosing(Menu::BendFlaps { .. }) => bending(ui, frame, state, plane, commit, bend),
+        _ => shaped(ui, frame, state, plane, bend),
     };
     if let Some(command) = command {
         let before = state.refused.as_ref().map(|refusal| refusal.control);
@@ -471,7 +471,7 @@ fn bend_button(folds: bool, bending: bool) -> Tool<'static> {
         id: TestId::new("bend-add"),
         label: text::ADD_BEND,
         other_labels: &[],
-        key: None,
+        key: Some(tools::BEND_KEY_NAME),
         glyph: Glyph::Bend,
         look,
         opens: false,
@@ -554,12 +554,14 @@ fn bend_line_row(offer: Option<&BendOffer>, refused: bool, list_open: bool) -> V
     ]
 }
 
-/// The Shape step at rest: the shaped plane and its sliders.
+/// The Shape step at rest: the shaped plane and its sliders. `bend_key`:
+/// the key of "Bend a corner" went down.
 fn shaped(
     ui: &mut Ui,
     frame: &ScreenFrame<'_, FoldTab>,
     state: &FoldState,
     plane: &Plane,
+    bend_key: bool,
 ) -> (ScreenOutput, Option<Command>) {
     let FromPanels { mut command, pointed } = side_panels(ui, frame, state, plane);
     let folds = plane.fold_failure().is_none();
@@ -582,7 +584,9 @@ fn shaped(
             Some(Pressed::Top(_)) => Some(Command::Mirror(!state.mirror)),
             Some(Pressed::Line(_)) | None => None,
         };
-        command = command.or(pressed);
+        // The key does what a press on the button does, while it is on.
+        let keyed = (bend_key && folds).then_some(Command::BendStart);
+        command = command.or(pressed).or(keyed);
         told = drawn.told;
         (drawn.places.free.top() - frame.view.rect.top(), Some(drawn.places.note))
     } else {
@@ -623,13 +627,15 @@ fn shaped(
 }
 
 /// The Shape step while the player marks a bend line: on the shaped plane,
-/// with a point every five millimetres along its edges (D114).
+/// with a point every five millimetres along its edges (D114). `bend_key`:
+/// the key of "Bend a corner" went down, which stops marking the line.
 fn bending(
     ui: &mut Ui,
     frame: &ScreenFrame<'_, FoldTab>,
     state: &mut FoldState,
     plane: &Plane,
     commit: bool,
+    bend_key: bool,
 ) -> (ScreenOutput, Option<Command>) {
     let packet = plane.packet();
     let paper = shown_paper(plane);
@@ -734,6 +740,11 @@ fn bending(
         let listed = tools::list(ui, "flap-choice", drawn.places.free, opener, text::BEND_FLAPS_TITLE, &labels, chosen);
         let picked = listed.chosen.and_then(|index| runs.get(index)).map(|&run| Command::Flaps(run));
         command = command.or(picked).or(listed.beside.then_some(Command::Menu(None)));
+    }
+    // The key of "Bend a corner" stops, as its button does; behind an open
+    // list the button is off, and so is its key (D88).
+    if bend_key && !list_open {
+        command = command.or(Some(Command::Cancel));
     }
     // Enter bends the line that waits, not behind the open list.
     if let (true, true, false, Some(Ok(offer))) = (commit, waits, list_open, &proposal) {
@@ -857,17 +868,15 @@ fn bending_ghost(now: &PlaneGeometry, bent: &PlaneGeometry, pose: Pose) -> Ghost
 }
 
 /// The panels beside the view, or the open tab of the sheet on a phone.
+/// The left panel holds the sliders and no list of the fold steps: the
+/// Fold step has it (request 164).
 fn side_panels(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState, plane: &Plane) -> FromPanels {
     let only = |command: Option<Command>| FromPanels { command, pointed: None };
     match frame.areas.panels {
         PanelAreas::Sides { left, right } => {
             let from_left = widgets::panel(ui, "fold-left", left, |ui| {
                 widgets::panel_title(ui, text::SHAPE);
-                let from = controls(ui, state, plane);
-                widgets::separator(ui);
-                widgets::panel_title(ui, text::STEPS);
-                panels::steps(ui, state, plane, None);
-                from
+                controls(ui, state, plane)
             });
             let from_right = widgets::panel(ui, "fold-right", right, |ui| {
                 widgets::panel_title(ui, text::SHEET);
@@ -880,12 +889,7 @@ fn side_panels(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState,
             FromPanels { command: from_left.command.or(from_right), ..from_left }
         }
         PanelAreas::Sheet { tab, body: Some(body) } => widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
-            FoldTab::Steps => {
-                let from = controls(ui, state, plane);
-                widgets::separator(ui);
-                panels::steps(ui, state, plane, None);
-                from
-            }
+            FoldTab::Steps => controls(ui, state, plane),
             FoldTab::Pattern => only(panels::crease_pattern(ui, state, plane)),
             FoldTab::Balance => {
                 let command = panels::sheet(ui, state, plane, Measured::ShapedPlane);

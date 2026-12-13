@@ -24,6 +24,8 @@ pub struct Keys {
     pub kind: Option<Kind>,
     /// T: the list of moves of the line that waits.
     pub moves: bool,
+    /// B: "Bend a corner", in the Shape step.
+    pub bend: bool,
 }
 
 /// True if `key` went down with `modifiers` in this frame. A key that is
@@ -77,7 +79,8 @@ impl Keys {
             let tool = FoldTool::ALL.into_iter().find(|&tool| pressed(tools::tool_key(tool)));
             let kind = Kind::ALL.into_iter().find(|&kind| pressed(tools::kind_key(kind)));
             let moves = pressed(tools::MOVES_KEY);
-            Keys { walk, arrow, cancel: pressed(Key::Escape), commit: pressed(Key::Enter), tool, kind, moves }
+            let bend = pressed(tools::BEND_KEY);
+            Keys { walk, arrow, cancel: pressed(Key::Escape), commit: pressed(Key::Enter), tool, kind, moves, bend }
         })
     }
 }

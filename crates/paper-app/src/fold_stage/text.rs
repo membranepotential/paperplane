@@ -170,7 +170,7 @@ pub const ANGLE_NOTE: &str = "180° is pressed flat, as folded.";
 pub const BOTH_SIDES: &str = "Both sides alike";
 pub const BOTH_SIDES_TIP: &str = "Off: each side has its own slider, for a plane that is bent on purpose.";
 pub const ADD_BEND: &str = "Bend a corner";
-pub const ADD_BEND_TIP: &str = "Mark a line on the plane. The paper beyond the line bends up or down a little.";
+pub const ADD_BEND_TIP: &str = "Mark a line on the plane. The paper beyond the line bends up or down a little. Key: B.";
 pub const BEND_IT: &str = "Bend";
 /// "Flaps" of a bend line, and the title of the list it opens.
 pub const BEND_FLAPS_TIP: &str = "Several flaps lie on each other here. Choose which of them the bend moves.";

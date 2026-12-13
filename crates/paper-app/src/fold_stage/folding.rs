@@ -565,7 +565,7 @@ fn side_panels(
             // what the player presses. The drawing scrolls out below it.
             let from_left = widgets::panel(ui, "fold-left", left, |ui| {
                 widgets::panel_title(ui, text::STEPS);
-                let command = panels::steps(ui, state, plane, Some(Walk { shown, lone }));
+                let command = panels::steps(ui, state, plane, Walk { shown, lone });
                 widgets::separator(ui);
                 widgets::panel_title(ui, text::CREASE_PATTERN);
                 command.or(panels::crease_pattern(ui, state, plane))
@@ -581,7 +581,7 @@ fn side_panels(
             from_left.or(from_right)
         }
         PanelAreas::Sheet { tab, body: Some(body) } => widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
-            FoldTab::Steps => panels::steps(ui, state, plane, Some(Walk { shown, lone })),
+            FoldTab::Steps => panels::steps(ui, state, plane, Walk { shown, lone }),
             FoldTab::Pattern => panels::crease_pattern(ui, state, plane),
             FoldTab::Balance => {
                 let command = panels::sheet(ui, state, plane, Measured::Packet(shown));
