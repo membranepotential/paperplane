@@ -68,7 +68,7 @@ Torres and Mueller measured 0.33 for a square at 0° ([research 14](../research/
 | Stall angle by aspect ratio only (table (24)) | The larger of the table's value and a value by the sweep of the sheet's leading edge | The wide dart reaches a lift coefficient of 1.07 near 29° today; measured are 1.36 at 37° (Ng) and 1.66 at 40° (Schlüter). Target: at least 1.25 between 33° and 40° |
 | Force after the stall, (16) and (17) | The same formula times $1 + p \sin^2 2\alpha$ for aspect ratios below 1.6 | A square has a normal force coefficient of 0.88 to 0.93 at 40° to 45° today; measured 1.17 to 1.23 (Liu and Hsiao). With $p$ = 0.3 it is 1.14 to 1.21 |
 | Turning drag (20) about mid-chord | Gone as a rule: the separated force is summed at three points along the chord, each with its own speed through the paper | At the centre of mass in mid-chord nothing changes. At `ℓ_CM` 0.24 the damping of pitch in separated flow rises by 1.6, to the form Li measured |
-| "Strips do not pitch with the bending" ([D60](../flight/flexible-plane.md#d60-strips-do-not-pitch-with-the-bending)) in separated flow | The same three points take the speed and the slope of the bent paper | New: bending along a chord is damped by separated flow ([D98](#d98-the-air-sees-all-bending-through-the-lattices-answer-to-each-mode)) |
+| "Strips do not pitch with the bending" ([D60](../flight/model.md#d60-strips-do-not-pitch-with-the-bending)) in separated flow | The same three points take the speed and the slope of the bent paper | New: bending along a chord is damped by separated flow ([D98](#d98-the-air-sees-all-bending-through-the-lattices-answer-to-each-mode)) |
 | Vortex lift of a side edge at mid-chord (15) | At 0.43 of the chord behind the edge the air comes from | The centre of a square at 10° to 20° lies 0.02 to 0.07 of the chord too far back today; this moves it forward by about 0.025 |
 
 The formulas, for one strip:
@@ -191,7 +191,7 @@ with $a$ the lift slope per radian and $C_f$ the friction coefficient of both fa
 
 ## D97: The mesh is solved with exact angles, and the modes start from the glide shape
 
-**Decision.** The discretisation stays the triangle mesh of [D47](../flight/flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane) with stretch springs and hinge springs, and the flight keeps at most 8 modes ([D46](../flight/flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)). Three things change. The mesh's energy is evaluated with exact angles and lengths, and a static solver finds large deflections. The modes are taken about the glide shape with the stiffness the mesh has there. A sheet without folds is a plane that bends like any other.
+**Decision.** The discretisation stays the triangle mesh of [D47](../flight/model.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane) with stretch springs and hinge springs, and the flight keeps at most 8 modes ([D46](../flight/model.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)). Three things change. The mesh's energy is evaluated with exact angles and lengths, and a static solver finds large deflections. The modes are taken about the glide shape with the stiffness the mesh has there. A sheet without folds is a plane that bends like any other.
 
 ### Paper bends inside a part already; what is missing
 
@@ -226,7 +226,7 @@ So for a blank sheet the bending is as large as the flight, and a rule "no mode 
 - **Fibre direction.** As in D47: a hinge whose line makes the angle $\gamma$ with the fibres has $D(\gamma) = D_\text{grain} \sin^2\gamma + D_\text{cross} \cos^2\gamma$. The two values and the direction come from the paper's data (D100).
 - **Cost once per plane.** Measured today: 0.19 s native for the dart, 0.65 to 0.75 s in WebAssembly, with one solve at 2.4 ms. Added (estimate from these parts): 20 to 30 solves and one more factor, 0.15 to 0.25 s native, about 0.7 s in the browser. The limit of 1.5 s in the browser is reached, so the browser builds the model off the frame (slice 4e).
 - **Cost per step.** Unchanged: 8 numbers, no mesh in flight.
-- **Large deflections in flight.** The modes are right to about 20° of slope against the glide shape and rough to 30°. Above 30° the report says so. The fold-up rule at 45° ([D49](../flight/flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches)) stays.
+- **Large deflections in flight.** The modes are right to about 20° of slope against the glide shape and rough to 30°. Above 30° the report says so. The fold-up rule at 45° ([D49](../flight/model.md#d49-folded-up-is-a-state-that-the-bending-reaches)) stays.
 - **Built-in curl.** If the exact solver leaves the coin's drop above 28 mm ([E3](#experiments-to-run)), the real wing's curve is built in by folding, not caused by the load. Then a part needs a curl in the plane's shape; that is a change of the planes (step 5), not of this model.
 
 **Rejected.**
@@ -235,13 +235,13 @@ So for a blank sheet the bending is as large as the flight, and a rule "no mode 
 |---|---|
 | The whole mesh in flight (450 points for a sheet) | Stretch springs force implicit steps; one step costs a solve of 1350 unknowns, 0.3 to 0.6 s per second of flight natively |
 | A few modes per part, joined at folds | More numbers than 8 for a plane of ten parts, and the folds' coupling must be rebuilt; the modes of the whole mesh already contain it |
-| Plate elements in place of hinge springs | Better on a coarse mesh, but the mesh is solved once, and its known offset of 10 % at 12 mm ([D70](../flight/flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)) is cheaper to remove with 8 mm |
+| Plate elements in place of hinge springs | Better on a coarse mesh, but the mesh is solved once, and its known offset of 10 % at 12 mm ([D70](../flight/model.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)) is cheaper to remove with 8 mm |
 | Modes about the flat, unloaded shape (today) | Misses the stiffening of curved parts, which the coin test points to |
 | New modes for every throw | 0.3 s of waiting before each throw natively, 1 to 2 s in the browser |
 
 ## D98: The air sees all bending through the lattice's answer to each mode
 
-**Decision.** [D60](../flight/flexible-plane.md#d60-strips-do-not-pitch-with-the-bending) and [D69](../flight/flexible-plane.md#d69-the-air-does-not-see-bending-inside-a-chord) end. For each mode the lattice is solved twice, once per plane: once for the slope the mode gives the paper at every panel, once for the speed it gives. In flight the attached load of bending is a weighted sum of these stored answers, and the separated load is the sum along the chord of D95. Each strip's load is blended by its attached share, so the stall bounds it. The renewal of the air load every fourth step ([D48](../flight/flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)) ends.
+**Decision.** [D60](../flight/model.md#d60-strips-do-not-pitch-with-the-bending) and [D69](../flight/model.md#d69-the-air-does-not-see-bending-inside-a-chord) end. For each mode the lattice is solved twice, once per plane: once for the slope the mode gives the paper at every panel, once for the speed it gives. In flight the attached load of bending is a weighted sum of these stored answers, and the separated load is the sum along the chord of D95. Each strip's load is blended by its attached share, so the stall bounds it. The renewal of the air load every fourth step ([D48](../flight/model.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)) ends.
 
 ### Why FX4 failed
 
@@ -258,7 +258,7 @@ A fourth point is this page's: at 10 Hz, a chord of 0.2 m and 7 m/s the air cann
 | Means | What it does | Source of the physics |
 |---|---|---|
 | The lattice's own answer | The bending load has the ends, the sweep and the neighbours of the real outline; the tab's hinge moment and the camber's load come from the same matrix as the rigid plane's lift | The vortex lattice of model.md, section 5 |
-| Added mass of the air per mode | As today (64 % of the dart's first mode): lowers every frequency and so the reduced frequency | [D46](../flight/flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates) |
+| Added mass of the air per mode | As today (64 % of the dart's first mode): lowers every frequency and so the reduced frequency | [D46](../flight/model.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates) |
 | Damping by attached flow | The stored answer to a mode's speed; negative work on every mode | Lattice |
 | Damping by separated flow | The sum along the chord of D95: $\rho\, C_{90} |u|$ per area and speed | Plate law |
 | Damping by the folds | [D99](#d99-a-fold-keeps-one-stiffness-until-place-b-is-measured) | Measured loss of a crease |
@@ -508,4 +508,4 @@ In the library but not read in this round: Lamar, NASA TR R-428, for where the v
 - Eloy, Lagrange, Souilliez, Schouveiler: "Aeroelastic instability of cantilevered flexible plates in uniform flow" (2008), <https://arxiv.org/abs/0804.0774>. In `library/web/aerodynamics/`.
 - A review of falling plates and ellipses (2025), <https://arxiv.org/abs/2503.22606>, and "Influence of aspect ratio on tumbling plates", <https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/influence-of-aspect-ratio-on-tumbling-plates/2E2591EE1BFB00E2591A246FBDE04D6F>. Search results only.
 - The research pages [13](../research/13-paper-stiffness.md), [14](../research/14-dart-aerodynamics.md) and [16](../research/16-flight-modes.md) for Schlüter, Ng, Liu and Hsiao, Torres and Mueller, Pradier, Grey and Farain.
-- The pages [model.md](../flight/model.md), [flexible-plane.md](../flight/flexible-plane.md) and [measurements.md](../flight/measurements.md) for every number of the model as it is.
+- The pages [model.md](../flight/model.md), [the bending plane](../flight/model.md#the-bending-plane) and [measurements.md](../flight/measurements.md) for every number of the model as it is.

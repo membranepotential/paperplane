@@ -8,7 +8,7 @@
 
 Back to the [docs index](../README.md).
 
-Used by: [measurements](../flight/measurements.md#the-papers-bending-stiffness), [flexible plane: the literature on `κ` and `D`](../flight/flexible-plane.md#how-far-the-paper-bends-checked), [D47](../flight/flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane), [D62](../flight/flexible-plane.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement). Extends [paper structure](07-paper-structure.md).
+Used by: [measurements](../flight/measurements.md#the-papers-bending-stiffness), [flexible plane: the literature on `κ` and `D`](../flight/model.md#how-far-the-paper-bends-checked), [D47](../flight/model.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane), [D62](../flight/model.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement). Extends [paper structure](07-paper-structure.md).
 
 Terms used below:
 
@@ -99,7 +99,7 @@ D = F l² / (3 b α)
   = F · (0.050 m)² / (3 · 0.038 m · 0.2618)  =  8.38·10⁻² m · F      (l = 50 mm, 15°)
 ```
 
-This is the formula `S_b = 60 F l² / (π φ b)` of the L&W data sheet that round 07 used. One slip in our docs: [flexible-plane.md](../flight/flexible-plane.md#how-far-the-paper-bends-checked) writes the factor as `3.35·10⁻³ m²·F`; the unit is m, not m², since N × m gives N·m. *Corrected in `flexible-plane.md` on 2026-12-11.*
+This is the formula `S_b = 60 F l² / (π φ b)` of the L&W data sheet that round 07 used. One slip in our docs: [the bending plane](../flight/model.md#how-far-the-paper-bends-checked) writes the factor as `3.35·10⁻³ m²·F`; the unit is m, not m², since N × m gives N·m. *Corrected in `flexible-plane.md` on 2026-12-11.*
 
 **The large angle.** At 15° the strip is no longer a small deflection. We solved the elastica (the exact equation of a bent strip) for the test: the clamp turned by 15°, the force normal to the chord, the knife at radial distance `l`. The force is 0.778 `D b / l²` against 0.785 from the formula, so the formula gives `D` 0.9 % too low (**our calculation**, `elastica15.py`; at 5° the error is 0.1 %). The strip's slope at the knife is 22.5°.
 
@@ -223,7 +223,7 @@ The scaling uses `κ ∝ t²` (from `κ = D/L*` with `L*` proportional to the th
 3. A wing fold of a dart stands near 90° in flight. Lift opens it further, into the range of 90° to 115° measured here. A coin on the wing's corner pushes the wing down and closes the fold below 90°; that direction was not measured.
 4. The rest angle was not measured: the lightest weight already held the folds at 65° to 105° (Fig. 3).
 
-**What it says for the model.** For a wing fold opened by lift from 90° to about 115°, the first-hand slope scaled to 80 g/m² is 0.015 to 0.020 N. So **0.015 N, as built, is the best supported of the three values**, at the low end. 0.025 N fits folds opened beyond about 115°, or a secant over 90° to 160°. 0.045 N is the slope of the thicker paper at large angles without scaling, and is not supported for 80 g/m². The fold also stiffens as it opens, which [D62](../flight/flexible-plane.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement) already names as a candidate for later. Grey, Scarpa and Schenk (2020), read in the third pass, do not check the value (their fold is perforated card), but they add the closing direction; see the next subsection.
+**What it says for the model.** For a wing fold opened by lift from 90° to about 115°, the first-hand slope scaled to 80 g/m² is 0.015 to 0.020 N. So **0.015 N, as built, is the best supported of the three values**, at the low end. 0.025 N fits folds opened beyond about 115°, or a secant over 90° to 160°. 0.045 N is the slope of the thicker paper at large angles without scaling, and is not supported for 80 g/m². The fold also stiffens as it opens, which [D62](../flight/model.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement) already names as a candidate for later. Grey, Scarpa and Schenk (2020), read in the third pass, do not check the value (their fold is perforated card), but they add the closing direction; see the next subsection.
 
 ### Grey, Scarpa and Schenk 2020, first-hand
 
@@ -277,7 +277,7 @@ The scaling assumes, as on the rest of this page, `κ ∝ t²`, and that card an
 **What it means for a dart** (**our calculation** where numbers are new).
 
 1. A wing fold of a dart was folded shut and then opened to about 90° by the player. It sits on the opening path. Lift opens it further along that path, where Grey's stiffness is constant within ±20 % and Pradier's is 0.015 to 0.020 N for 80 g/m². So the linear spring with 0.015 N stays the best supported choice for the glide.
-2. A coin on the wing closes the fold: the load turns back along the path. If the closing stiffness of a crease in copy paper is 3 to 5 times its opening stiffness near 90°, as in Grey's card, the model's 0.015 N is that much too soft for the coin. The coin's sag goes with about `κ^−0.39` ([the owner's measurement](../flight/flexible-plane.md#the-owners-measurement)), so the model's sag would be 1.5 to 1.9 times too large. This fits the first reading of the owner's coin test, which found the dart "not softer than the model, and may be stiffer at the fold" ([measurements](../flight/measurements.md)). It is unverified for pressed creases in copy paper.
+2. A coin on the wing closes the fold: the load turns back along the path. If the closing stiffness of a crease in copy paper is 3 to 5 times its opening stiffness near 90°, as in Grey's card, the model's 0.015 N is that much too soft for the coin. The coin's sag goes with about `κ^−0.39` ([the owner's measurement](../archive/flexible-plane-contracts-and-coin-test-2026-12-11.md#the-owners-measurement)), so the model's sag would be 1.5 to 1.9 times too large. This fits the first reading of the owner's coin test, which found the dart "not softer than the model, and may be stiffer at the fold" ([measurements](../flight/measurements.md)). It is unverified for pressed creases in copy paper.
 3. In a flight of a few seconds the rest angle does not drift: at Farain's rate of about 6° per tenfold of time, a 3 s flight five minutes after folding moves it by 0.02°. What matters is the rest angle at the throw, which the folding history and the time since folding set; the model takes the angle the player sets.
 4. The hysteresis takes energy out of every swing of a fold that moves back and forth, so it acts as damping. Grey gives no rate for small swings.
 

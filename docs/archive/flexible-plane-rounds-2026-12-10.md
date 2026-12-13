@@ -1,6 +1,6 @@
 # Flexible plane: prototypes, build plan and rounds W1 to FX4
 
-Written on 2026-12-10 in [flight/flexible-plane.md](../flight/flexible-plane.md), from the throwaway prototypes before the build and the rounds W1 to W3, FX3 and FX4; moved here on 2026-12-11. It is history: the prototype's numbers, the build plan, the forecasts made before the build and the attempts that were dropped. The flexible plane as built is described on [flexible-plane.md](../flight/flexible-plane.md); the measurements of the real dart are on [measurements.md](../flight/measurements.md).
+Written on 2026-12-10 in [the bending plane](../flight/model.md#the-bending-plane), from the throwaway prototypes before the build and the rounds W1 to W3, FX3 and FX4; moved here on 2026-12-11. It is history: the prototype's numbers, the build plan, the forecasts made before the build and the attempts that were dropped. The flexible plane as built is described on [the bending plane](../flight/model.md#the-bending-plane); the measurements of the real dart are on [measurements.md](../flight/measurements.md).
 
 Back to the [archive](README.md).
 
@@ -34,7 +34,7 @@ The mesh of the classic dart has 578 points, 1068 triangles, 1645 edges and 1559
 | Explicit integration of the mesh | Forces on every point, small steps | No. Needs 1 to 10 µs (estimate) | Not measured: 50 to 500 force evaluations per physics step | Good |
 | XPBD on the mesh | Every spring is a constraint that is corrected in turn, several times per step ([Macklin et al. 2016](https://matthias-research.github.io/pages/publications/XPBD.pdf)) | Yes, always | 0.72 s per substep, measured. 16 substeps: 11.4 s | Flat strip: 10 % to 16 % too soft with 4 to 32 substeps. Creased strip: 1807 times too soft with 4 substeps, 113 times with 16, 7 times with 64 |
 | Implicit step on the mesh | One linear system per step, with the stiffness matrix of the mesh | Yes | 4.73 s with a matrix that is factored once (2.37 ms per solve), 281 s with a new factor per step (138 ms) | As the mesh |
-| **Shape coordinates** | The mesh is solved once for its modes. In flight only the sizes of the first 8 modes move | Yes: RK4 is stable up to 900 Hz at 0.5 ms, the modes kept lie below 250 Hz | 0.04 s for the coordinates, 0.08 s for the change of the air load ([Cost](../flight/flexible-plane.md#cost)) | 6 modes give 0.99 to 1.00 of the bending work of the full mesh under the glide load of the dart, and 1.00 of its wing turn |
+| **Shape coordinates** | The mesh is solved once for its modes. In flight only the sizes of the first 8 modes move | Yes: RK4 is stable up to 900 Hz at 0.5 ms, the modes kept lie below 250 Hz | 0.04 s for the coordinates, 0.08 s for the change of the air load ([Cost](../flight/model.md#cost)) | 6 modes give 0.99 to 1.00 of the bending work of the full mesh under the glide load of the dart, and 1.00 of its wing turn |
 
 ![Sag of a flat strip against the mesh edge, and sag of a creased strip with XPBD against the substeps](../flight/figures/flexible/accuracy.svg)
 
@@ -42,7 +42,7 @@ The creased strip is the test that decides against XPBD. It is a strip of 100 mm
 
 ![Computing time per second of flight for the methods](../flight/figures/flexible/cost.svg)
 
-The figure shows the prototype's estimate for the shape coordinates (0.12 s). The build measures 0.035 to 0.046 s natively ([Cost](../flight/flexible-plane.md#cost)); the figure was not redrawn.
+The figure shows the prototype's estimate for the shape coordinates (0.12 s). The build measures 0.035 to 0.046 s natively ([Cost](../flight/model.md#cost)); the figure was not redrawn.
 
 The linear mesh model, which the shape coordinates use, passes the same tests:
 
@@ -55,7 +55,7 @@ The linear mesh model, which the shape coordinates use, passes the same tests:
 | A flap of 50 mm on a crease whose other side is held, even load. Formula of step 1: turn of the crease plus bending of a plate | 12.5 mm | 15 % too soft |
 | | 4 mm | 8.5 % too soft |
 
-The flat strip sags 13 % more than the beam formula at every mesh size we could afford. This is not an error of the mesh. A mesh of equal triangles with bending springs behaves like a plate with a Poisson ratio of 1/3 (the number that says how much a sheet narrows when it is pulled). A narrow strip of such a plate is softer than `D` by the factor `1 − 1/9`. Against the formula with `D·8/9` the mesh is 0.7 % too soft at 5 mm and 5.8 % at 10 mm. The prototype and the build up to FX3 left it at that, so the mesh was 11 % softer than the paper it was given; FX4 corrects it in the hinges ([D47](../flight/flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)).
+The flat strip sags 13 % more than the beam formula at every mesh size we could afford. This is not an error of the mesh. A mesh of equal triangles with bending springs behaves like a plate with a Poisson ratio of 1/3 (the number that says how much a sheet narrows when it is pulled). A narrow strip of such a plate is softer than `D` by the factor `1 − 1/9`. Against the formula with `D·8/9` the mesh is 0.7 % too soft at 5 mm and 5.8 % at 10 mm. The prototype and the build up to FX3 left it at that, so the mesh was 11 % softer than the paper it was given; FX4 corrects it in the hinges ([D47](../flight/model.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)).
 
 ## Size of the effect: the prototype's rows
 
@@ -90,7 +90,7 @@ Where the wing turn comes from: with the keel and the fold lines held, the wings
 | 25 m/s | 18.0 m, 12.6 m | 13.7 m, 27.1° | 14.5 m, 12.3 m, 25.4° | 13.9 m, 12.5 m, 24.1° |
 | 30 m/s | hits the ceiling after 6.6 m | 21.9 m, 35.1° | 6.5 m, 14.0 m, 29.1° | 9.2 m, 14.8 m, 28.1° |
 
-Before D60 and D61 the build's column read 7.8°, 13.9°, 30.4°, 55.2° and 88.6° with 8 modes, and the dart folded up at 30 m/s; with one mode the dart looped back at 30 m/s (−1.7 m). Both came from the coupling of D48 as first built, not from the paper: see [How far the paper bends, checked](../flight/flexible-plane.md#how-far-the-paper-bends-checked).
+Before D60 and D61 the build's column read 7.8°, 13.9°, 30.4°, 55.2° and 88.6° with 8 modes, and the dart folded up at 30 m/s; with one mode the dart looped back at 30 m/s (−1.7 m). Both came from the coupling of D48 as first built, not from the paper: see [How far the paper bends, checked](../flight/model.md#how-far-the-paper-bends-checked).
 
 ## Released crooked: the prototype's flights
 
@@ -105,7 +105,7 @@ Two of the three presets that roll off ([D24 and the table of the presets](../fl
 | | 3° (mesh, glued) | 20° | lands before | 53° |
 | | 7° (mesh, loose) | 49° | lands before | 55° |
 
-These are the prototype's flights; the rows "mesh, glued" used its wrong glued value, and the build did not fly these releases again (its corpus throws off by 3° are in [Measured in the build](../flight/flexible-plane.md#measured-in-the-build)). Wings that turn up calm `heavy_nosed` and do nothing for `the_stable`. For `heavy_nosed` the reshaped models show why: 8° of wing turn make its yaw torque per sideslip change sign, from −0.68 to +0.04 mN·m per radian, so the nose starts to turn into the wind. For `the_stable` it goes from −2.53 to −1.92 mN·m per radian only. `the_basic` was not flown.
+These are the prototype's flights; the rows "mesh, glued" used its wrong glued value, and the build did not fly these releases again (its corpus throws off by 3° are in [Measured in the build](../flight/model.md#measured-in-the-build)). Wings that turn up calm `heavy_nosed` and do nothing for `the_stable`. For `heavy_nosed` the reshaped models show why: 8° of wing turn make its yaw torque per sideslip change sign, from −0.68 to +0.04 mN·m per radian, so the nose starts to turn into the wind. For `the_stable` it goes from −2.53 to −1.92 mN·m per radian only. `the_basic` was not flown.
 
 ## The growing mode at 42 Hz
 
@@ -155,10 +155,10 @@ flowchart LR
 
 | Workstream | Files it owns | Does | Accepted when |
 |---|---|---|---|
-| W0 Contracts (main session) | `crates/paper-flight/src/flex/mod.rs` (types and signatures only; since the refactoring also `flex/shape.rs` and `flex/model.rs`), `crates/paper-flight/src/lib.rs`, workspace `Cargo.toml`, the decision table in `docs/README.md` | Lands the types of [Contracts](../flight/flexible-plane.md#contracts) with bodies that fail. Makes `structure::joints` visible in the crate. Adds a triangulation crate if W1 is to use one (the prototype used `spade` 2) | The workspace builds |
-| W1 Mesh and modes | `crates/paper-flight/src/flex/{mesh,energy,modes}.rs`, `crates/paper-flight/tests/flex_structure.rs` | Mesh from panels, stiffness matrix, band Cholesky, modes by subspace iteration, `FlexModel::new`, `bent`, `part_turns` | The structure rows of [Checks](../flight/flexible-plane.md#checks) pass |
+| W0 Contracts (main session) | `crates/paper-flight/src/flex/mod.rs` (types and signatures only; since the refactoring also `flex/shape.rs` and `flex/model.rs`), `crates/paper-flight/src/lib.rs`, workspace `Cargo.toml`, the decision table in `docs/README.md` | Lands the types of [Contracts](flexible-plane-contracts-and-coin-test-2026-12-11.md#contracts) with bodies that fail. Makes `structure::joints` visible in the crate. Adds a triangulation crate if W1 is to use one (the prototype used `spade` 2) | The workspace builds |
+| W1 Mesh and modes | `crates/paper-flight/src/flex/{mesh,energy,modes}.rs`, `crates/paper-flight/tests/flex_structure.rs` | Mesh from panels, stiffness matrix, band Cholesky, modes by subspace iteration, `FlexModel::new`, `bent`, `part_turns` | The structure rows of [Checks](../flight/model.md#checks) pass |
 | W2 Air on turned strips | `crates/paper-flight/src/{lattice,aero,model}.rs`, `crates/paper-flight/tests/flex_air.rs` | Keeps the factors of each lattice matrix and the vortex strengths. Evaluates the load of turned strips. No change for stiff flights | The lift row of the turned normals passes. Every existing test passes unchanged |
-| W3 Flexible flight | `crates/paper-flight/src/sim/` (then `sim.rs`), `crates/paper-flight/src/flex/run.rs`, `crates/paper-flight/tests/flex_flight.rs` | The step of [D46](../flight/flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates), the energy guard, folding up | The flight, energy, step and cost rows pass |
+| W3 Flexible flight | `crates/paper-flight/src/sim/` (then `sim.rs`), `crates/paper-flight/src/flex/run.rs`, `crates/paper-flight/tests/flex_flight.rs` | The step of [D46](../flight/model.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates), the energy guard, folding up | The flight, energy, step and cost rows pass |
 | W4 App and display | `crates/paper-app/src/throw_stage/{flight,record,hud}.rs` | Builds the `FlexModel` with the airframe, flies flexible, passes the bent geometry, records the shape | A hard throw of the dart shows its wings rise. The frame time stays in its budget |
 | W5 Numbers of the presets | `crates/paper-flight/tests/corpus_flights.rs`, the preset tables of `docs/flight/README.md` (main session) | Flies every preset flexible, updates the lists and the trim table | The lists are reviewed |
 
@@ -168,7 +168,7 @@ W1 and W2 touch no common file and run side by side. W3 starts when both are mer
 
 | Risk | Sign | Way back |
 |---|---|---|
-| The full method was never run end to end. The prototypes tested its parts: the mesh, the modes, the turned normals, and flights with one coordinate | W3 flights disagree with the one-coordinate flights of this page | W3 first reproduces the table of hard throws with one mode before it uses 8. Done: the wing turn agrees within 32 %; the distances above 10 m/s and the 8 modes did not, until FX3 found the cause in the coupling of the air (D60) ([Hard throws, flown](../flight/flexible-plane.md#size-of-the-effect-for-the-classic-dart)) |
+| The full method was never run end to end. The prototypes tested its parts: the mesh, the modes, the turned normals, and flights with one coordinate | W3 flights disagree with the one-coordinate flights of this page | W3 first reproduces the table of hard throws with one mode before it uses 8. Done: the wing turn agrees within 32 %; the distances above 10 m/s and the 8 modes did not, until FX3 found the cause in the coupling of the air (D60) ([Hard throws, flown](../flight/model.md#size-of-the-effect-for-the-classic-dart)) |
 | The modes do not capture a load that acts on a small part, as on `front_four` (6 modes carry 0.24 of the bending work there) | The mode check fails for a preset | Add, per plane, the static answer of the mesh to its glide load as one more pattern |
 | The change of the air load held for 4 steps disturbs a lightly damped mode | Energy of a mode grows in a flight | Renew every 2nd step (cost times two) or drop the modes above 60 Hz. In W3 a mode grew with a finer coupling of the vortices, not with the hold: renewing every step changed nothing (D48, as built). The hold turns damping into driving only above 250 Hz (FX3) |
 | The browser is slower than twice native | The cost row fails in WebAssembly | Fewer coordinates (4 give 0.98 of the bending work of the loose dart), or renew the air load every 8th step |
@@ -193,7 +193,7 @@ For the classic dart, from the prototype's numbers above (not checked in the bui
 | Throw at 20 m/s: distance, top | 13.5 m, 9.7 m | 13.4 to 16.0 m, 9.6 to 9.3 m | Flown with one coordinate |
 | Throw at 30 m/s | Hits the ceiling | Glued: hits it too. Loose: flies 21.9 m | Flown with one coordinate |
 
-The glued numbers of this table have the error of the prototype's ties. The build's flights are in [Measured in the build](../flight/flexible-plane.md#measured-in-the-build) and [Hard throws, flown](../flight/flexible-plane.md#size-of-the-effect-for-the-classic-dart).
+The glued numbers of this table have the error of the prototype's ties. The build's flights are in [Measured in the build](../flight/model.md#measured-in-the-build) and [Hard throws, flown](../flight/model.md#size-of-the-effect-for-the-classic-dart).
 
 For the other presets, the turn in the glide (the build's mesh under the glide load at 5° angle of attack, largest part turn; `six_modes_carry_the_turn_of_every_part_in_the_glide_of_every_preset`) (FX4, with the hinges corrected) and the prototype's wing turn in a throw at 15 m/s with the nose 5° above the path (linear, without relief, wrong for glued):
 
@@ -219,5 +219,5 @@ Found by review R11, corrected in FX4:
 - The 1-cent coin was said to sag 4 to 6 mm, the 2-cent coin 6 to 8 mm. With the FX4 steps it is 1.8 to 2.8 mm and 2.4 to 3.8 mm.
 - The crude formula used `r²` with the edge's lever; the moment arm is the coin's. It gave 0.006 N; correctly it gives 0.004 N for the model's sag.
 - "It sets `κ` within the range of the sources" and D62's "it decides": it cannot alone, see above.
-- The mesh was 11 % softer than the paper it was given ([D47, FX4](../flight/flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)), and the table came from the flight's 12 mm mesh, which sags 24 % more here than the 4 mm mesh.
+- The mesh was 11 % softer than the paper it was given ([D47, FX4](../flight/model.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)), and the table came from the flight's 12 mm mesh, which sags 24 % more here than the 4 mm mesh.
 - A first FX4 version of these steps (commit 99c0716) read the edge 5 mm beside E (4 % less sag), did not say which face to mark, set the rulers on books that could tip or touch the wings, and called the 4 mm mesh not converged. Review R11b found these; the FX4 steps were corrected before D84 replaced them.

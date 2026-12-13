@@ -2,7 +2,7 @@
 
 Flies a folded plane. The crate takes a `PlaneGeometry` from `paper-fold` and a throw, and computes the flight in the air of a hall, as one rigid body or as a rigid body whose paper bends: the state every half millisecond, the air load on every surface, and where the plane lands. It also says, as typed data, how the plane handles before it is thrown, what happened in a flight with one tip, and whether the air folds the plane up. `paper-cli` and `paper-app` use it; it depends on `paper-geom` and `paper-fold` only.
 
-The crate is pure: no I/O, no clock, no randomness. The same input gives the same flight. Why the model is built this way, with sources and known limits, is explained in [docs/flight/README.md](../../docs/flight/README.md) (decisions D10 to D13, D17, D20 to D26, D28 to D30, D36 and D55) and [docs/flight/flexible-plane.md](../../docs/flight/flexible-plane.md) (D46 to D49, D60 to D62, D68 to D70, D105). This page does not repeat it.
+The crate is pure: no I/O, no clock, no randomness. The same input gives the same flight. Why the model is built this way, with sources and known limits, is explained in [docs/flight/README.md](../../docs/flight/README.md) (decisions D10 to D13, D17, D20 to D26, D28 to D30, D36 and D55) and [docs/flight/model.md, the bending plane](../../docs/flight/model.md#the-bending-plane) (D46 to D49, D60 to D62, D68 to D70, D105). This page does not repeat it.
 
 ## Architecture
 
@@ -517,7 +517,7 @@ A strip of one layer of 80 g/m² paper that sticks out 8 cm, held level at its f
 
 ## The flexible plane: structure
 
-Step 2 of D17, decisions D46 to D49, D60 to D62 and D68 to D70 in `docs/flight/flexible-plane.md`. The module `flex` cuts the paper into a mesh, finds its lowest modes once per plane, and says how each panel and each part moves in them. `Simulation::flexible` flies a plane with these modes; see [The flexible plane: flight](#the-flexible-plane-flight).
+Step 2 of D17, decisions D46 to D49, D60 to D62 and D68 to D70 in [model.md, the bending plane](../../docs/flight/model.md#the-bending-plane). The module `flex` cuts the paper into a mesh, finds its lowest modes once per plane, and says how each panel and each part moves in them. `Simulation::flexible` flies a plane with these modes; see [The flexible plane: flight](#the-flexible-plane-flight).
 
 ### What it computes
 
@@ -552,7 +552,7 @@ assert!(flex.part_turns(&rest).iter().all(|turn| turn.length() == 0.0));
 
 ### Results
 
-The lowest frequency of each preset, loose and glued layers, is in the table of [flexible-plane.md, "Time scales"](../../docs/flight/flexible-plane.md#time-scales) (the classic dart: 12.9 and 13.2 Hz in still air). Every plane of the corpus gets a mesh. What `FlexModel::new` costs is in [its "Checks"](../../docs/flight/flexible-plane.md#checks).
+The lowest frequency of each preset, loose and glued layers, is in the table of ["Time scales"](../../docs/flight/model.md#time-scales) (the classic dart: 12.9 and 13.2 Hz in still air). Every plane of the corpus gets a mesh. What `FlexModel::new` costs is in [its "Checks"](../../docs/flight/model.md#checks).
 
 Glued layers make the planes only a little stiffer. A tie of 1000 N/m every 12 mm couples the stretching of two layers only over about 22 cm (`√(E·t / (k / area per point))`), longer than the stacks of a plane, so a glued stack bends almost as its layers bend alone. The stiffness check of step 1 treats a glued stack as one thick sheet, 27 times stiffer for three layers.
 

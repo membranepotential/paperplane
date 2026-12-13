@@ -10,14 +10,14 @@ The answers in short:
 
 Decisions on this page: none.
 
-Related: the model in the order it computes, [model.md](model.md), with [fluttering or tumbling of a light sheet](model.md#1412-fluttering-or-tumbling-of-a-light-sheet); the bending model, [flexible-plane.md](flexible-plane.md), with [what it covers and what it leaves out](flexible-plane.md#what-the-model-covers-and-what-it-leaves-out); the next model, [next-model.md](next-model.md), with [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet); the owner's measurements, [measurements.md](measurements.md).
+Related: the model in the order it computes, [model.md](model.md), with [fluttering or tumbling of a light sheet](model.md#1412-fluttering-or-tumbling-of-a-light-sheet); the bending model, [the bending plane](model.md#the-bending-plane), with [what it covers and what it leaves out](model.md#what-the-model-covers-and-what-it-leaves-out); the next model, [next-model.md](next-model.md), with [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet); the owner's measurements, [measurements.md](measurements.md).
 Research: [flight modes of a plate](../research/16-flight-modes.md), [a flow simulation of a thrown sheet](../research/18-flow-simulation.md).
 Back to the [flight page](README.md).
 
 ## Terms
 
 - **The sheet**: an unfolded A4 sheet of 80 g/m², 4.99 g, as the owner opened it: it flies along its long side, so it is 297 mm long and 210 mm wide, with its centre of mass in the middle. Its **nose** is the short edge that leads at the release, its **tail** the other short edge.
-- **Stiff sheet**: the switch "Paper bends" is off; the sheet is a rigid body. **Bending sheet**: the switch is on; the bending model of [flexible-plane.md](flexible-plane.md) adds eight bending shapes of 2.6 to 11.2 Hz.
+- **Stiff sheet**: the switch "Paper bends" is off; the sheet is a rigid body. **Bending sheet**: the switch is on; the bending model of [the bending plane](model.md#the-bending-plane) adds eight bending shapes of 2.6 to 11.2 Hz.
 - **Angle of the air**: the angle between the air that meets the sheet and the sheet's plane. 0° is air that meets the nose along the sheet, a positive angle is air from below, ±180° is air that meets the tail along the sheet.
 - **Load**: the force of the air across the sheet, in weights of the sheet (one weight is 0.049 N).
 - **Stop**: a moment at which the sheet stands almost still in the air, slower than 1 m/s.
@@ -118,7 +118,7 @@ From 0.1° the angle reaches 0.2° after 1.8 m of fall, 0.3° after 6 m and 1° 
 
 ### One term at a time
 
-Each row flies throw 23 and the dive from 1° with one thing changed. The first block takes a term out of the model with the switch `SHEET_TERMS`, which existed in builds for tests only and now lives on the local branch `experiment/sheet-terms`, at commit `6e52139` ([D131](../architecture/README.md#d131-experiments-live-in-paper-lab-or-on-a-branch)). The second block is the switch of [experiment E4](next-model.md#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm), on the branch `experiment/e4`. The third block changes one number of `AeroParams`.
+Each row flies throw 23 and the dive from 1° with one thing changed. The first block takes a term out of the model with the switch `SHEET_TERMS`, which existed in builds for tests only and now lives on the local branch `experiment/sheet-terms`, at commit `6e52139` ([D131](../architecture/README.md#d131-experiments-live-in-paper-lab-or-on-a-branch)). The second block is the switch of [experiment E4](../archive/next-model-experiments-2026-12-12.md#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm), on the branch `experiment/e4`. The third block changes one number of `AeroParams`.
 
 | Changed | Throw 23 lands | Stops | The end | Dive from 1°: level after |
 |---|---|---|---|---|
@@ -209,7 +209,7 @@ The cause is the size of the bend.
 
 - The stiff sheet in this throw does what it does in question 1: it climbs on its rail to 5.66 m with the air within 5° of its plane and lands at 8.74 m.
 - Paper that bends by 18 mm or less flies like the stiff sheet, within 0.1 m.
-- The copy paper of the program is let go bent by 126 mm, on a sheet whose half length is 148 mm, with paper standing 63° off the flat sheet. The bending shapes are straight-line shapes: each point moves along a fixed direction in proportion to the size of the shape. They describe small bends ([flexible-plane.md, "Terms"](flexible-plane.md#terms): "every small bending of the plane is a sum of modes"), and [D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches) calls the model far from true beyond 45°. [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) measured them against the mesh solved with exact angles: within 10 % only up to 0.6° of slope, 28 to 130 % too soft beyond, and the shape they give a bent sheet is a dome, which paper cannot take. At 63° their numbers mean only that the load is more than the sheet can carry.
+- The copy paper of the program is let go bent by 126 mm, on a sheet whose half length is 148 mm, with paper standing 63° off the flat sheet. The bending shapes are straight-line shapes: each point moves along a fixed direction in proportion to the size of the shape. They describe small bends (["Terms"](model.md#terms): "every small bending of the plane is a sum of modes"), and [D49](model.md#d49-folded-up-is-a-state-that-the-bending-reaches) calls the model far from true beyond 45°. [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) measured them against the mesh solved with exact angles: within 10 % only up to 0.6° of slope, 28 to 130 % too soft beyond, and the shape they give a bent sheet is a dome, which paper cannot take. At 63° their numbers mean only that the load is more than the sheet can carry.
 
 **What the bend does to the air.** The sheet stands in the air of the release (14 m/s, 5° from below), bent by a share of the shape it is let go in, and turns nose up. Load in weights, torque about the span in mN·m, from the probe `the_load_of_the_bent_sheet_by_bend_and_turning`:
 
@@ -223,8 +223,8 @@ The cause is the size of the bend.
 | only its shape at 2.6 Hz, in which the corners move most, 84 mm | | 16.2, +65.5 | 21.8, +40.8 | 27.3, +16.0 |
 | only its shape at 4.7 Hz, a bend across the width, 76 mm | | 5.1, +20.1 | 6.8, +12.3 | 8.5, +4.6 |
 
-- The bend takes away four fifths of every air load, whether the sheet turns or not: 3.4 weights in place of 17.9. The release shape is the balance of this smaller load, which is how the bending model relieves a wing ([D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load)).
-- The bend across the width does it: the long edges hang 76 mm down, and the strips of the lattice beside the middle are turned about their chord by tens of degrees. The lattice keeps its places and only turns the strips ([D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)), which is made for small turns.
+- The bend takes away four fifths of every air load, whether the sheet turns or not: 3.4 weights in place of 17.9. The release shape is the balance of this smaller load, which is how the bending model relieves a wing ([D61](model.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load)).
+- The bend across the width does it: the long edges hang 76 mm down, and the strips of the lattice beside the middle are turned about their chord by tens of degrees. The lattice keeps its places and only turns the strips ([D48](model.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)), which is made for small turns.
 - The lift of turning shrinks with the rest. The stiff sheet at 14 m/s gains 1.21 weights for each rad/s, 0.85 of what turns the path of the paper as fast as the sheet turns. The bent sheet gains 0.21 weights, 0.15 of it. The torque that turns the nose up stays positive. So the nose turns, the path does not follow, the angle of the air grows from 5° to 26° in 0.15 s, and the sheet stalls.
 
 The test `the_dive_of_the_hard_throw_comes_from_the_size_of_the_bend` asserts the three rows of the first table that matter (copy paper, the stiff sheet, paper ten times as stiff) and that the bent sheet carries less than a quarter of the stiff sheet's load, turning or not.
@@ -247,7 +247,7 @@ Both do the same thing. Throw 28 has 0.5 m more height and lies flatter when it 
 ### What follows
 
 - The bending sheet's flight at a hard throw is not a flight of paper computed by the model. It is the stiff sheet's flight with loads from a bend the model cannot describe. That its first 0.3 s look like paper (it rears up and stops within 2 m) is right in kind: [research 18](../research/18-flow-simulation.md) finds that a flat A4 sheet thrown at 10 m/s cannot keep its shape. The slide back along its plane is the stiff sheet again.
-- A blank sheet can never fold up in the model. A plane folds up when a part turns more than 45° against the paper across its fold line for longer than 40 ms ([D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches)). A sheet has no fold line, so it is let go with paper 63° off the flat sheet and flies on. This is a gap of the model that the two throws show.
+- A blank sheet can never fold up in the model. A plane folds up when a part turns more than 45° against the paper across its fold line for longer than 40 ms ([D49](model.md#d49-folded-up-is-a-state-that-the-bending-reaches)). A sheet has no fold line, so it is let go with paper 63° off the flat sheet and flies on. This is a gap of the model that the two throws show.
 - The fix is the bending inside a part ([D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet), not chosen yet). Until then, a rule that is cheap and honest: a flight whose paper stands more than the fold limit off its part ends as "folded up", for a sheet as for a wing. It needs the steepest paper of the mesh against each part's flat piece, which the probe already computes (`largest_slope`). It was not built tonight: it changes what the player sees for every hard throw of a sheet, and whether a sheet that curls should end the flight is the owner's choice. What it would do, from the probe `the_bend_of_the_sheet_by_the_speed_of_the_throw` (thrown 10° up, nose 5° above the path):
 
 | Speed | Bend at the release | Steepest paper at the release | Largest bend | Time beyond 45° |
@@ -283,7 +283,7 @@ Throw 26 (14 m/s, 3°):
 | 0.70 | 5.5 | 42 | −21 | −25 | −42 | −40 | 31° |
 | 0.81 | 6.0 | 73 | +69 | +73 | +70 | +67 | 44° |
 
-The sheet is let go bent, in the shape in which its bending balances the load of the release ([D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load)): all four corners lie 120 to 126 mm toward the lower face, like a bowl turned upside down. That is the dome of [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)'s table: a shape that paper cannot take without stretching. After the stall the load is gone and the sheet swings between +90 and −90 mm at 2.6 Hz until the floor. Throw 28 is let go bent by 134 mm (corners −128 to −134 mm, 65°) and reaches 161 mm; in its last second, at 3 m/s, it still bends by 11 to 61 mm. The stiff throw of question 1, flown with bending paper, bends by up to 54 mm.
+The sheet is let go bent, in the shape in which its bending balances the load of the release ([D61](model.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load)): all four corners lie 120 to 126 mm toward the lower face, like a bowl turned upside down. That is the dome of [D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)'s table: a shape that paper cannot take without stretching. After the stall the load is gone and the sheet swings between +90 and −90 mm at 2.6 Hz until the floor. Throw 28 is let go bent by 134 mm (corners −128 to −134 mm, 65°) and reaches 161 mm; in its last second, at 3 m/s, it still bends by 11 to 61 mm. The stiff throw of question 1, flown with bending paper, bends by up to 54 mm.
 
 So the model's bend is not too small to see. It is larger than anything the model can mean.
 
