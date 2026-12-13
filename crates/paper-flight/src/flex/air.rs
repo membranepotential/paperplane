@@ -425,6 +425,67 @@ mod tests {
         assert!(at(DVec3::new(1.0, 1.0, 0.0)).distance(DVec3::new(0.5, 0.5, 0.0)) < 1e-15);
     }
 
+    /// Gap 16 of `docs/architecture/test-quality.md`: a point in each of the
+    /// seven regions of a triangle (Ericson 5.1.5) gets the weights of its
+    /// closest point, worked out by hand. The triangle `a = (0, 0)`,
+    /// `b = (4, 0)`, `c = (1, 3)` has no symmetry, so a swapped term shows.
+    /// The points lie off its plane by `h`, which changes nothing.
+    #[test]
+    fn a_point_beyond_each_edge_and_corner_gets_the_weights_of_its_closest_point() {
+        let corners = [DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0), DVec3::new(1.0, 3.0, 0.0)];
+        let at = |x: f64, y: f64, h: f64| closest_on_triangle(DVec3::new(x, y, h), corners);
+        let cases = [
+            // Beyond a corner: the corner.
+            ((-1.0, -1.0, 0.3), [1.0, 0.0, 0.0]),
+            ((5.0, -1.0, 0.0), [0.0, 1.0, 0.0]),
+            ((0.5, 5.0, -0.2), [0.0, 0.0, 1.0]),
+            // Below `ab` at x = 1.5: 1.5 / 4 of the way from `a` to `b`.
+            ((1.5, -2.0, 0.7), [0.625, 0.375, 0.0]),
+            // 0.4 of the way along `ac`, moved out along its outer normal
+            // `(-3, 1)` by half: `(0.4 - 1.5, 1.2 + 0.5)`.
+            ((-1.1, 1.7, 0.0), [0.6, 0.0, 0.4]),
+            // A quarter of the way from `b` to `c`, `(3.25, 0.75)`, moved
+            // out along the outer normal `(1, 1)` of `bc` by 0.6.
+            ((3.85, 1.35, 0.1), [0.0, 0.75, 0.25]),
+            // Inside: `(1.5, 1) = a + v (b − a) + w (c − a)` gives `w = 1/3`,
+            // `v = (1.5 − w) / 4 = 7/24`.
+            ((1.5, 1.0, 0.4), [1.0 - 7.0 / 24.0 - 1.0 / 3.0, 7.0 / 24.0, 1.0 / 3.0]),
+        ];
+        for ((x, y, h), expected) in cases {
+            let weights = at(x, y, h);
+            let off = weights.iter().zip(expected).map(|(w, e)| (w - e).abs()).fold(0.0, f64::max);
+            assert!(off < 1e-12, "({x}, {y}, {h}): {weights:?} against {expected:?}");
+        }
+    }
+
+    /// Gap 15 of `docs/architecture/test-quality.md`: the power that a load
+    /// puts in is that of its force on the body, which moves at `−air`
+    /// through the air, plus its torque times the turn rate, plus the work
+    /// on each shape coordinate times its rate. Here `F = (1, 2, 3)`,
+    /// `air = (−4, 0.5, 0)`: `−F · air = 3`; `T = (0.5, 0, −1)`,
+    /// `ω = (2, 1, 3)`: `T · ω = −2`; work `(0.5, −2)` at rates `(3, 0.25)`:
+    /// `1.5 − 0.5 = 1`. In all 2 W. Scaled by 2, every term doubles.
+    #[test]
+    fn the_power_of_a_load_sums_its_force_torque_and_work_on_the_paper() {
+        let params = crate::AeroParams::default();
+        let flow = Flow {
+            air: DVec3::new(-4.0, 0.5, 0.0),
+            omega: DVec3::new(2.0, 1.0, 3.0),
+            density: 1.225,
+            viscosity: 1.46e-5,
+            params: &params,
+        };
+        let mut work = [0.0; COORDINATE_ROOM];
+        work[..2].copy_from_slice(&[0.5, -2.0]);
+        let load = Load { force: DVec3::new(1.0, 2.0, 3.0), torque: DVec3::new(0.5, 0.0, -1.0), work };
+        let rates = [3.0, 0.25];
+        assert_eq!(load.power(&flow, &rates), 2.0);
+        let double = load.scaled(2.0);
+        assert_eq!((double.force, double.torque), (DVec3::new(2.0, 4.0, 6.0), DVec3::new(1.0, 0.0, -2.0)));
+        assert_eq!(&double.work[..2], &[1.0, -4.0]);
+        assert_eq!(double.power(&flow, &rates), 4.0);
+    }
+
     /// The footprints of three "modes" that move the plane as a rigid
     /// body: up, nose up, and rolled.
     fn rigid_footprints(lattices: &[Lattice; 6]) -> Vec<Footprint> {
