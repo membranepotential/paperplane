@@ -259,9 +259,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let corners = Move::Mirrored(Unit::Step(corner));
     let made = fold_move(&sheet, &mirror, &corners)?;
-    assert_eq!(made.steps().len(), corners.step_count());
+    assert_eq!(made.step_count(), corners.step_count());
     let dart = Preset::ClassicDart.program();
-    assert_eq!(made.steps(), &dart.steps[1..3]);
+    assert!(made.steps().eq(&dart.steps[1..3]));
 
     // A fold along the mirror line is its own mirror image: with "Mirror"
     // on it is stored as a single move.
@@ -500,6 +500,8 @@ Folding: `fold_step` and `preview_step` return a `FoldError`. A field `at` is a 
 
 Squash folds: `squash` returns a `SquashError`. `Flap(FoldError)`: the paper at the hinge is no flap to squash; a `NoSpine` in it lists the spines to choose from. `Open(StepRefused)`: the reverse fold is refused, by the engine (`Refused { step, error }`) or because no choice of flaps on its line moves the flap and nothing else (`NoSuchFlaps`). `Flatten { open, refused }`: the fold over the hinge is refused. A hinge built on paper that the reverse fold moves is no error: the second step states it as a free line where it lay.
 
+Moves (D130): `fold_move` returns a `MoveError`, one variant per kind of move: `Step`, `Pair`, `Squash`, `SquashPair`. `with_mirror` of a squash also returns `PartlyMirrored { paired, steps }` when, in the squash made once, one step has a partner and the other is its own mirror image. `MoveError::step()` names the refused step within the move. `run` stops at the first refused move (`Run::stopped`, a `RefusedMove`). `fold_moves` and `ungrouped` return a `MoveFailure`; `ungrouped` returns `NoSuchMove { at, count }` for a position past the end of the list.
+
 Shaping: `shape` returns a `ShapeError`.
 
 | `ShapeError` | Meaning |
@@ -561,7 +563,7 @@ To add a preset: put the file in `presets/`, add its line to the table in `src/p
 
 ### Prove that a refactoring changes no result
 
-The example `examples/engine_dump.rs` prints every answer of the public API for every preset, corpus and fuzz-finding program and for 400 random programs, with floats written exactly. Dump before the change and after each commit, and compare the two files byte for byte:
+The example `examples/engine_dump.rs` prints every answer of the public API for every preset, corpus and fuzz-finding program and for 400 random programs, with floats written exactly. For each step it prints the line, the flaps, the partner, the pair and the preview; the squash fold at the line of every fold step and, where a reverse fold is followed by a fold, the squash those two steps may be; then the packet, its shapes and its symmetry. It does not call the moves (`fold_move`, `with_mirror`, `regrouped`): they are built on these functions, and their own tests compare them with the stored steps. Dump before the change and after each commit, and compare the two files byte for byte:
 
 ```sh
 cargo run --release -p paper-fold --example engine_dump -- before.txt
@@ -570,4 +572,4 @@ cargo run --release -p paper-fold --example engine_dump -- after.txt
 cmp before.txt after.txt
 ```
 
-The file is about 80 MB; the run takes a minute or two. A change that is meant to change results shows up here too, which helps to see what it changed.
+The file is about 95 MB; the run takes about two minutes. A change that is meant to change results shows up here too, which helps to see what it changed.

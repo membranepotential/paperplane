@@ -26,7 +26,7 @@ pub fn regrouped(paper: Paper, mirror: &MirrorLine, steps: &[Step]) -> Vec<Move>
         let grouped = candidates(&packet, rest).find_map(|mv| {
             let expected = rest.get(..mv.step_count())?;
             let made = fold_move(&packet, mirror, &mv).ok()?;
-            (made.steps() == expected).then_some((mv, made))
+            made.steps().eq(expected).then_some((mv, made))
         });
         match grouped {
             Some((mv, made)) => {
@@ -96,16 +96,16 @@ fn squashes(packet: &Packet, open: &Step, over: &Step) -> Vec<Unit> {
 /// The same moves with the move at `at` replaced by its derived steps, each
 /// as a single move. The derived steps of the list, and so its paper and
 /// its step numbers, stay the same. Refused if a move up to `at` does not
-/// fold. Without a move at `at` the moves stay as they are.
+/// fold, or if there is no move at `at`.
 pub fn ungrouped(paper: Paper, mirror: &MirrorLine, moves: &[Move], at: usize) -> Result<Vec<Move>, MoveFailure> {
     let Some(mv) = moves.get(at) else {
-        return Ok(moves.to_vec());
+        return Err(MoveFailure::NoSuchMove { at, count: moves.len() });
     };
     let before = run(paper, mirror, &moves[..at])?;
-    if let Some(refused) = before.stopped {
-        return Err(refused.into());
+    if let Some(refused) = before.stopped() {
+        return Err(refused.clone().into());
     }
     let made = fold_move(before.last(), mirror, mv).map_err(|error| RefusedMove { at, error })?;
-    let singles = made.steps().iter().map(|step| Move::Single(Unit::Step(step.clone())));
+    let singles = made.steps().map(|step| Move::Single(Unit::Step(step.clone())));
     Ok(moves[..at].iter().cloned().chain(singles).chain(moves[at + 1..].iter().cloned()).collect())
 }

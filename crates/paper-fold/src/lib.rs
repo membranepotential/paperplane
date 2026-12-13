@@ -38,8 +38,8 @@ pub use error::{FoldError, FoldFailure, Unaligned, WhyNoSpine};
 pub use geometry::{EdgeKind, Panel, PanelError, PaperSide, PlaneGeometry};
 pub use mirror::{Asymmetry, NoPartner, PairError, PairFold, Symmetry, fold_pair, partner, partner_bend, symmetry};
 pub use moves::{
-    Move, MoveError, MoveFailure, MoveFold, RefusedMove, Run, Squash, Unit, fold_move, fold_moves, move_of, regrouped,
-    run, steps_of, total_steps, ungrouped, with_mirror,
+    Move, MoveError, MoveFailure, MoveFold, RefusedMove, Run, Squash, SquashStep, Unit, fold_move, fold_moves, move_of,
+    regrouped, run, steps_of, total_steps, ungrouped, with_mirror,
 };
 pub use packet::{Facet, Layer, Packet, ViewFrom};
 pub use paper::{Paper, PaperError, SheetSize};
