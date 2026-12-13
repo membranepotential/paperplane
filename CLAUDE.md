@@ -80,7 +80,7 @@ paper-lab ─────▶ paper-flight (feature lab), paper-fold, paper-geom
 
 ### Frozen contract files
 
-These files are the contract between crates. Change them only in the main session, never inside a workstream:
+These files are the contract between crates. Change them only in the main session, never inside a workstream. Frozen says who changes them, not that they stay as they are: a design that needs a contract changed or extended says so, and the main session changes it with a decision record (owner, 2026-12-13, request 205):
 
 - `crates/paper-geom/src/` (all of it)
 - `crates/paper-fold/src/paper.rs`, `geometry.rs`, `fixtures.rs`
