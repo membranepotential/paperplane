@@ -1,6 +1,9 @@
 # Folding: the moves of a program
 
-**A design that is not built.** Written 2026-12-13 for [request 194](../REQUESTS.md#r194) and [request 195](../REQUESTS.md#r195). Step [B2](../ROADMAP.md#step-b2) of the roadmap builds it. Until then the program stores a flat list of steps, as [the folding page](README.md#d6-the-fold-program-is-the-only-stored-state) and [model.md](model.md#41-the-parts-of-a-program) describe it.
+**A design that is partly built.** Written 2026-12-13 for [request 194](../REQUESTS.md#r194) and [request 195](../REQUESTS.md#r195). Step [B2](../ROADMAP.md#step-b2) of the roadmap builds it.
+
+- **Built (2026-12-13), beside the flat list:** the types of [section 1](#1-the-types) and their derivation in the module `moves` of `paper-fold` (`Move`, `Unit`, `Squash`, `fold_move`, `with_mirror`, `MoveError`, the counts, `run`), `regrouped` and `ungrouped` over a list of steps, and the copies in `crates/paper-fold/tests/flat/`. The [crate README](../../crates/paper-fold/README.md) describes them. `squash` gives the Zero Fighter's stored step 19 exactly, and step 18 only up to its last digits: the free line through (0.07400000000000002, 0.09375000000000001) at 225.00000000000003°, where the file has (0.074, 0.09375) at 225.0°. The paper after both is the same within a nanometre. Grouping is exact, so `regrouped` leaves these two steps single.
+- **Not built:** `FoldProgram` still stores `steps: Vec<Step>`, as [the folding page](README.md#d6-the-fold-program-is-the-only-stored-state) and [model.md](model.md#41-the-parts-of-a-program) describe it. `FoldFailure::Move`, the four edit functions, the file version 2, the rewritten presets, the fold screen and the journal are not built.
 
 Today a fold program is a flat list of steps. Some things that the player makes in one act are several steps in that list, and nothing in the program says that they belong together:
 

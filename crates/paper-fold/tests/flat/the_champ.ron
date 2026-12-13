@@ -1,0 +1,153 @@
+// The Champ: Ken Blackburn's time-aloft glider, a wide wing on a short
+// keel with a nose rolled up eight times for weight.
+// Paper: US Letter, portrait. Blackburn names 24 lb paper, about 90 g/m².
+// Source: 10PaperAirplanes, "The Champ", Wayback copy
+// <https://web.archive.org/web/2012/http://www.10paperairplanes.com/how-to-make-paper-airplanes/08-the-champ.html>;
+// Blackburn's own page for the paper and the trim
+// <https://web.archive.org/web/2012/http://www.paperplane.org/paero.htm>.
+// Uncertain: the first step is our reading of the words and the small step
+// pictures: each side fold runs from a mark 2 in (50.8 mm) in from a corner
+// of the narrow end to a mark on the same side 1/2 in (12.7 mm) from the
+// other end. The source gives the roll folds as "about 1/2 inch" and the wing
+// folds as "about 1 inch". Whether this is the plane of the 27.6 s record is
+// not certain: Blackburn writes that his record plane has wing tip fins,
+// which the Champ lacks. Dihedral and elevator are from Blackburn's page,
+// which names the record plane's "up elevator"; their sizes are our choice.
+// 10PaperAirplanes adds: "If it dives, slightly angle the rear of the wings
+// up."
+//
+// Paper coordinates in metres: x along the 215.9 mm width, y along the
+// 279.4 mm height. The narrow end, which becomes the nose, is the top edge.
+(
+    paper: (
+        size: (width: 0.2159, height: 0.2794),
+        grammage: 90.0,
+        thickness: 0.11,
+    ),
+    steps: [
+        // 0, 1: Fold a long sliver in along each side, from the mark on the
+        // top edge 50.8 mm from the corner to the mark on the same side
+        // 12.7 mm above the bottom. The sheet becomes a trapezoid, narrow at
+        // the top.
+        Fold(
+            line: Through(((0.0, 0.0127)), ((0.0508, 0.2794))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.1651, 0.2794)), ((0.2159, 0.0127))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 2 to 9: Roll the narrow end down eight times, 12.7 mm each time.
+        // Each fold lies 12.7 mm below the last and takes the whole roll
+        // with it.
+        Fold(
+            line: Through(((0.07, 0.2667)), ((0.14, 0.2667))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.07, 0.254)), ((0.14, 0.254))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.07, 0.2413)), ((0.14, 0.2413))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.07, 0.2286)), ((0.14, 0.2286))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.07, 0.2159)), ((0.14, 0.2159))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.07, 0.2032)), ((0.14, 0.2032))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.07, 0.1905)), ((0.14, 0.1905))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.07, 0.1778)), ((0.14, 0.1778))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 10: Turn the sheet over and fold it in half: from the front, the
+        // left half goes behind, so the roll ends up outside.
+        Fold(
+            line: Through(((0.10795, 0.0)), ((0.10795, 0.05))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 11: Fold the upper wing over, parallel to the centre fold and
+        // 25.4 mm from it.
+        Fold(
+            line: Through(((0.13335, 0.1)), ((0.13335, 0.0))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 12: Fold the lower wing the other way, behind the packet.
+        Fold(
+            line: Through(((0.13335, 0.1)), ((0.13335, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Blackburn sets the wings up a little, so that the front view is a
+        // Y: 8° of dihedral.
+        hinges: [
+            (step: 11, angle: 82.0),
+            (step: 12, angle: 82.0),
+        ],
+        // Both rear corners of the wings are bent up by 6°, each a triangle
+        // of 40 mm along the trailing edge and 15 mm along the wing tip. The
+        // corner rises by 1.5 mm. The source of the folds gives the advice
+        // ("If it dives, slightly angle the rear of the wings up",
+        // 10PaperAirplanes) and no angle; 6° is our choice: in steps of 2°
+        // it is the bend with the best glide ratio of the flight model
+        // (4.2). As folded, the model finds the plane balanced already, and
+        // with the bend it glides slowly and flat. Its sink of 1.0 m/s lies
+        // in the range Blackburn gives for the planes he builds (0.9 to
+        // 1.2 m/s). Blackburn throws it straight up; a hard level throw
+        // rears up and stalls. Until 2026-12 the angle was 2°: the fold
+        // engine then set the bent corner a step of several layers off the
+        // wing, and in the flight model that worked like a larger bend.
+        // Without that step, 6° gives the balance the plane had with it
+        // (6.3° against 6.1°). The numbers of the flight model are in
+        // docs/flight/README.md, "The trim of the presets". The right
+        // half lies on top of the packet, so the corner of the left half is
+        // flap 1 and bends as a mountain.
+        bends: [
+            (
+                line: Through(((0.04, 0.0)), ((0.0, 0.015))),
+                direction: Mountain,
+                angle: 6.0,
+                flaps: Only([1]),
+            ),
+            (
+                line: Through(((0.1759, 0.0)), ((0.2159, 0.015))),
+                direction: Valley,
+                angle: 6.0,
+                flaps: Only([0]),
+            ),
+        ],
+        // The axis runs along the wing fold of the right half toward the
+        // nose. The keel lies left of it on the packet and hangs below the
+        // wings, so up points to the right.
+        orientation: (
+            axis: Through(((0.13335, 0.0)), ((0.13335, 0.1))),
+            up: RightOfAxis,
+        ),
+    ),
+)

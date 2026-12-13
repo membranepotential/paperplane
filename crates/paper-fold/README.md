@@ -47,8 +47,9 @@ The modules import each other in one direction only. In the tables below, each m
 | `rules` | The rules that refuse a step on the cut packet: tear, blocked, too thick, too many facets, no fold | `overlap`, `program`, `packet`, `place`, `piece`, `joined`, `error`, `cut` |
 | `shape` | `shape`, `ShapeError`: opens folds and bends and places every facet in space, see the next table | `overlap`, `probe`, `program`, `geometry`, `packet`, `place`, `joined`, `error`, `construction`, `cut`, `rules` |
 | `step` | `resolve_line`, `flaps`, `preview_step`, `fold_step`, `fold`, `build`, `BuildError`: the line and flaps of a step, one step, a whole program | `probe`, `program`, `geometry`, `packet`, `place`, `piece`, `guide`, `joined`, `error`, `detail`, `construction`, `layers`, `cut`, `motion`, `rules`, `shape` |
-| `squash` | `squash`, `SquashFold`, `SquashError`: the squash fold as an inside reverse fold and a fold, built from the hinge (D109) | `program`, `packet`, `guide`, `joined`, `error`, `construction`, `cut`, `motion`, `rules`, `step` |
+| `squash` | `squash`, `SquashFold`, `SquashError`: the squash fold as an inside reverse fold and a fold, built from the hinge (D109). `SquashError<E>` and `StepRefused<E>` carry the refusal of a step, a `FoldError` by default and a `PairError` in a mirrored squash | `program`, `packet`, `guide`, `joined`, `error`, `construction`, `cut`, `motion`, `rules`, `step` |
 | `mirror` | Mirrored folds: `partner`, `partner_bend`, `fold_pair`, `symmetry` | `paper`, `probe`, `program`, `packet`, `place`, `piece`, `guide`, `joined`, `error`, `detail`, `construction`, `cut`, `motion`, `step` |
+| `moves` | Moves (D130): `Move` (`Single` or `Mirrored`) around a `Unit` (a `Step` or a `Squash`), which stores what generates its steps. `fold_move`, `MoveFold`, `MoveError`; `with_mirror`, the move to store for a unit made with "Mirror" on; the counts `Move::step_count`, `total_steps`, `steps_of`, `move_of`; `run` and `fold_moves` for a list of moves; `regrouped` and `ungrouped` between a flat list of steps and moves. `FoldProgram` still stores steps, so these take the paper, the mirror line and a list | `paper`, `program`, `packet`, `error`, `step`, `mirror`, `squash` |
 
 The modules of `shape/`, in the same order. Besides the modules named here, they import modules of the crate from the table above.
 
@@ -229,6 +230,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     assert_eq!(candidates.len(), 2);
     fold_step(&quarters, &corner(Some(candidates[0])))?;
+    Ok(())
+}
+```
+
+### Make a move with its mirror image
+
+A move (D130) stores what generates its steps: a mirrored move stores one side, a squash its hinge. The engine derives the steps when it folds the move. A mirrored move makes twice the steps of its unit, so the count follows from the move alone; a step that is its own mirror image is stored as a single move.
+
+```rust
+use paper_fold::{
+    Direction, FlapChoice, LineSpec, MirrorLine, Move, Packet, Paper, PaperPoint, Preset, Step, Unit, fold_move,
+    regrouped, steps_of, with_mirror,
+};
+use paper_geom::DVec2;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
+    let mirror = MirrorLine::LongCentreLine;
+    let sheet = Packet::unfolded(Paper::A4_80)?;
+
+    // The left top corner of the classic dart onto its centre line, with
+    // its mirror image: one move, two derived steps.
+    let corner = Step::Fold {
+        line: LineSpec::EdgeOnto { moving: (at(0.105, 0.297), at(0.0, 0.297)), target: (at(0.105, 0.297), at(0.105, 0.0)) },
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    };
+    let corners = Move::Mirrored(Unit::Step(corner));
+    let made = fold_move(&sheet, &mirror, &corners)?;
+    assert_eq!(made.steps().len(), corners.step_count());
+    let dart = Preset::ClassicDart.program();
+    assert_eq!(made.steps(), &dart.steps[1..3]);
+
+    // A fold along the mirror line is its own mirror image: with "Mirror"
+    // on it is stored as a single move.
+    let in_half = Step::Fold {
+        line: LineSpec::Through(at(0.105, 0.0), at(0.105, 0.297)),
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    };
+    let (stored, _) = with_mirror(&sheet, &mirror, Unit::Step(in_half))?;
+    assert!(!stored.is_mirrored());
+
+    // The flat steps of the dart group into five moves; the wings are
+    // steps 6 and 7, the last move.
+    let moves = regrouped(dart.paper, &dart.mirror, &dart.steps);
+    assert_eq!(moves.len(), 5);
+    assert_eq!(steps_of(&moves, 4), Some(6..8));
     Ok(())
 }
 ```
@@ -503,6 +552,8 @@ cargo test -p paper-fold -- --ignored    # the long runs, some minutes
 | `src/tests.rs` | A property test over legal sequences of folds, tucks and reverse folds (after every step the checks of the fuzz test; mass, the program read back from text), the dart preset against the dart fixture, the tear rule |
 | `src/tests/spine.rs` | The rule of the reverse fold (D110): the same paper folded in another order reverses the same way, a nose that opens at three places and folds at each by name, each reason of `NoSpine`, a layer in the opening that folds on one side or on either, a tip that folds at one of its places, the name in a file and in a mirrored step, the same pile listed in another order (100 random programs), and 150 random programs compared with the rule before D110, with every reverse fold and squash fold checked as in the fuzz test. The long run does both on 1,500 programs and pins every count, in about two minutes: `cargo test --release -p paper-fold --lib -- --ignored random_reverse listed_in_another_order` |
 | `src/tests/squash.rs` | The squash fold as two steps: the square base, a slanted hinge, the squash folds of the Sky King, the Zero Fighter, the Suzy Lock and the Boomerang, a dart nose, a squash that the first design tore, a hinge that the reverse fold moves, the steps as a program |
+| `src/moves/tests.rs` | Moves (D130): `squash` against the Zero Fighter's stored steps 18 and 19 (step 19 exact, step 18 in its last digits only), its squash refused with "Mirror" on, a mirrored squash of four steps that groups again; every program of `presets/`, `tests/corpus/`, `tests/fuzz_findings/` and `tests/flat/` grouped by `regrouped`, which must derive exactly its steps and its packet and ungroup to it again; property tests: a move makes as many steps as it counts, a mirrored step that needs no partner is refused, random programs made as the fold screen makes them group and ungroup to their steps |
+| `tests/flat/` | The eight presets and the Zero Fighter as flat lists of steps, kept before step B2 stores moves: the reference for the rewritten files |
 | `src/tests/moves.rs` | Tucks and reverse folds worked out by hand: layer order, place of the tip, crease kinds, each new error, the waterbomb base with mirrored reverse folds, a reverse fold that cannot open and the angle of its fin, the partner of a tuck on paper folded along the mirror line, a reverse fold along the mirror line as its own mirror image |
 | This README | `cargo test` compiles and runs the Rust examples above and builds the example file |
 

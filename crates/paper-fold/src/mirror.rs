@@ -19,7 +19,7 @@ use crate::program::Motion;
 use crate::step::crease_of;
 use crate::{
     Bend, Direction, Facet, FlapChoice, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, MirrorLine,
-    Packet, PaperPoint, Step, fold, fold_step, preview_step,
+    Packet, PaperPoint, Preview, Step, fold, preview_step,
 };
 
 /// Why a step has no partner.
@@ -150,8 +150,8 @@ pub fn partner(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Step
 
 /// A step that was made, and the result of the search for its partner.
 struct Search {
-    /// The packet after the step.
-    after: Packet,
+    /// What the step did, with the packet after it.
+    preview: Preview,
     /// The mirror image of the step's crease on the sheet, which its
     /// partner must make. Empty for a crease step.
     image: Vec<CreasePiece>,
@@ -187,7 +187,7 @@ fn search(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Search, N
             })
         }
     };
-    Ok(Search { after: preview.after, image, partner })
+    Ok(Search { preview, image, partner })
 }
 
 /// The guide lines that the last step of a packet left, as a crease on the
@@ -423,18 +423,38 @@ pub enum PairError {
 /// [`partner`]. Makes both folds or neither. A step that is symmetric alone
 /// is folded alone.
 pub fn fold_pair(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<PairFold, PairError> {
-    let Search { after, image, partner } = search(packet, mirror, step).map_err(|none| match none {
+    Ok(match fold_with_partner(packet, mirror, step)? {
+        Paired::Both { partner, .. } => {
+            let (partner, preview) = *partner;
+            PairFold { partner: Some(partner), after: preview.after }
+        }
+        Paired::Alone { first, .. } => PairFold { partner: None, after: first.after },
+    })
+}
+
+/// A step folded with its partner, or alone because it needs none, with
+/// what each fold did. The moves of a program (D130) keep the previews.
+pub(crate) enum Paired {
+    Both { first: Preview, partner: Box<(Step, Preview)> },
+    Alone { first: Preview, why: NoPartner },
+}
+
+/// [`fold_pair`] with the previews of both folds and the reason why a step
+/// is folded alone.
+pub(crate) fn fold_with_partner(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Paired, PairError> {
+    let Search { preview: first, image, partner } = search(packet, mirror, step).map_err(|none| match none {
         NoPartner::Refused(error) => PairError::First(error),
         none => PairError::NoPartner(none),
     })?;
     match partner {
-        Ok(partner) => match fold_step(&after, &partner) {
+        Ok(partner) => match preview_step(&first.after, &partner) {
             // Where the search could not foresee the crease (a tip that opens
             // in more than one way), the fold made shows whether it is the
             // mirror image.
             Ok(made)
                 if !image.is_empty()
                     && made
+                        .after
                         .fold_creases()
                         .last()
                         .flatten()
@@ -442,10 +462,10 @@ pub fn fold_pair(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Pa
             {
                 Err(PairError::NoPartner(NoPartner::NoneFound))
             }
-            Ok(after) => Ok(PairFold { partner: Some(partner), after }),
+            Ok(made) => Ok(Paired::Both { first, partner: Box::new((partner, made)) }),
             Err(error) => Err(PairError::Partner { partner: Box::new(partner), error }),
         },
-        Err(alone) if alone.needs_none() => Ok(PairFold { partner: None, after }),
+        Err(why) if why.needs_none() => Ok(Paired::Alone { first, why }),
         Err(none) => Err(PairError::NoPartner(none)),
     }
 }
