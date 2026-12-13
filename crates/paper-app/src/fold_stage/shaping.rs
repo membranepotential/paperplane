@@ -414,6 +414,9 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
     if cancel {
         match (state.pattern, &state.action) {
             (_, Action::Holding(_)) => state.let_go(plane),
+            // A hold that undo ended: the rest of the drag stays nobody's
+            // (D128; review of the screens fix rounds, finding 5).
+            (_, Action::HoldEnded) => {}
             (PatternView::Large { .. }, _) => state.pattern = PatternView::InPanel,
             (_, Action::Choosing(_)) => state.close_the_list(),
             _ => state.action = Action::default(),
@@ -632,6 +635,16 @@ fn shaped(
     let wanted = metrics.touch || hover.is_some() || pointed.is_some() || input.pressed.is_some();
     let found =
         if rest && wanted && plane.flight_ready().is_ok() { handles(state, plane, down) } else { Arc::default() };
+    // The handles stand on the paper as drawn in this frame, also where
+    // they were found before a slider moved it (review of the screens fix
+    // rounds, finding 4).
+    let found: Vec<Handle> = match geometry.as_deref() {
+        Some(drawn) => found
+            .iter()
+            .map(|handle| handle.moved(drawn, value_of(plane.program(), &handle.sets).unwrap_or(handle.swing.value())))
+            .collect(),
+        None => found.to_vec(),
+    };
     // Neighbouring dots stand a target's size apart where their lines allow.
     let handles = handles::spread(&found, to_window, metrics.control_height);
     let mut pointer = Pointer::Camera;
@@ -726,8 +739,8 @@ fn shaped(
 /// bend (D128). A slider of a pair shaped alike has a handle on each side,
 /// and both drive the pair. Found once per shape of the plane. While a
 /// button is `down`, as while a slider is dragged, the handles found before
-/// stay: their dots turn with the value all the same, and finding them in
-/// every frame would shape the plane once more per slider.
+/// stay, and [`Handle::moved`] places them on the paper as drawn: finding
+/// them in every frame would shape the plane once more per slider.
 fn handles(state: &mut FoldState, plane: &Plane, down: bool) -> Arc<Vec<Handle>> {
     if down && let Some(kept) = state.sight.handles.value() {
         return Arc::clone(kept);
@@ -784,9 +797,9 @@ fn handles_of(state: &FoldState, plane: &Plane) -> Vec<Handle> {
         for segments in lines {
             let free: Vec<(DVec2, DVec2)> =
                 segments.into_iter().filter(|segment| !taken.iter().any(|done| same(done, segment))).collect();
-            if let Some((swing, line, places, segment)) = handles::swing(now, &tried, &free, value, probe) {
+            if let Some((swing, line, places, fastened, segment)) = handles::swing(now, &tried, &free, value, probe) {
                 taken.push(segment);
-                handles.push(Handle { sets: sets.clone(), line, swing, places });
+                handles.push(Handle { sets: sets.clone(), line, swing, places, fastened });
             }
         }
     }
@@ -1134,7 +1147,11 @@ fn refusal_under(ui: &mut Ui, state: &FoldState, control: impl Fn(ShapeControl) 
 /// Whether the two folds of `opening` are shaped apart, and its sliders:
 /// the label and the steps each moves. One slider for a fold, or for a pair
 /// shaped together; one per side for a pair shaped apart.
-fn opening_sliders(state: &FoldState, program: &FoldProgram, opening: &Opening) -> (bool, Vec<(String, Vec<usize>)>) {
+pub(super) fn opening_sliders(
+    state: &FoldState,
+    program: &FoldProgram,
+    opening: &Opening,
+) -> (bool, Vec<(String, Vec<usize>)>) {
     let Opening { steps, role } = opening;
     let name = text::opening(*role, row_of(state)(steps[0]));
     let angles: Vec<f64> = steps.iter().map(|&step| angle_of(program, step)).collect();
@@ -1149,7 +1166,7 @@ fn opening_sliders(state: &FoldState, program: &FoldProgram, opening: &Opening) 
 
 /// The sliders of the bends: the label and the bends each moves, one or a
 /// mirrored pair.
-fn bend_sliders(state: &FoldState, program: &FoldProgram) -> Vec<(String, Vec<usize>)> {
+pub(super) fn bend_sliders(state: &FoldState, program: &FoldProgram) -> Vec<(String, Vec<usize>)> {
     let mut sliders = Vec::new();
     for at in 0..program.shape.bends.len() {
         let pair = state.insight.bend_pair(at);

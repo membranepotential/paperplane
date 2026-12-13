@@ -245,6 +245,17 @@ fn the_hint_after_a_landing_asks_for_no_plane_that_is_covered() {
     assert!(player.app.shows_text(crate::throw_stage::text::HINT_LANDED_HIDDEN_TOUCH), "it names Throw again");
     let texts: Vec<&str> = player.app.texts().iter().map(|text| text.text.as_str()).collect();
     assert!(!player.app.shows_text(crate::throw_stage::text::HINT_LANDED_TOUCH), "and not the plane: {texts:?}");
+    // The floating timeline covers the view too (review of the screens fix
+    // rounds, finding 6): a plane under it is out of sight, one above it
+    // in sight.
+    let strip = player.app.control("throw-timeline").expect("the timeline floats over the view").rect;
+    let view = player.app.control("view").map_or(egui::Rect::EVERYTHING, |view| view.rect);
+    let plane = |centre: egui::Pos2| egui::Rect::from_center_size(centre, egui::vec2(40.0, 40.0));
+    let in_sight = |centre| {
+        crate::throw_stage::panels::in_sight(plane(centre), view, 0.0, egui::Rect::NOTHING, &[None, Some(strip)])
+    };
+    assert!(!in_sight(strip.center()), "a plane under the timeline {strip:?} is covered");
+    assert!(in_sight(strip.center_top() - egui::vec2(0.0, 60.0)), "one above it is in sight");
 }
 
 /// The throw panel fits a desktop of 800 points height (review of step A1,

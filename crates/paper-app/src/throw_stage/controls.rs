@@ -144,7 +144,7 @@ impl Controls {
             Controls {
                 view: frame.view.rect,
                 projection: frame.view.projection,
-                pressed: pointer.interact_pos().filter(|_| pointer.primary_pressed() && (on_view || clicked)),
+                pressed: crate::screen::pressed_at(input).filter(|_| on_view || clicked),
                 pointer: pointer.interact_pos(),
                 held: on_view && pointer.primary_down(),
                 down: pointer.any_down(),

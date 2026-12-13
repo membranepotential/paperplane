@@ -148,22 +148,14 @@ pub fn show(
     } else {
         (None, view.top())
     };
-    let from_timeline = timeline(ui, bottom, session, presses, touch);
+    let (from_timeline, strip) = timeline(ui, bottom, session, presses, touch);
     // The hint after a landing asks for a press on the plane only where the
-    // plane can be seen: in the view, below the tools, clear of the hint
-    // itself and of the card (the one of the last frame; review of step A1,
-    // finding 2). Elsewhere it names "Throw again".
+    // plane can be seen (review of step A1, finding 2). Elsewhere it names
+    // "Throw again".
     let plane =
         session.targets(state, &frame.view.projection, widgets::metrics(ui)).and_then(|t| t.target(Grip::Plane));
-    let in_sight = |place: Rect| {
-        plane.is_some_and(|target| {
-            let centre = target.center();
-            view.contains(centre)
-                && centre.y > below_tools
-                && !target.intersects(place)
-                && !session.card.is_some_and(|card| card.contains(centre))
-        })
-    };
+    let covers = [session.card, strip];
+    let in_sight = |place: Rect| plane.is_some_and(|plane| in_sight(plane, view, below_tools, place, &covers));
     let room = view.with_min_y(below_tools);
     let least = 1 + usize::from(narrow);
     let (mut words, mut tone) = hint(&session.phase, state.mode, touch, narrow, true);
@@ -195,6 +187,19 @@ pub fn show(
         hint_note(ui, hint_place, &hint, tone);
     }
     Shown { command: from_panels.or(from_tools).or(from_timeline).or(from_card), card }
+}
+
+/// Whether the plane, whose target is `plane`, can be seen for a press: in
+/// `view`, below the tools that end at `below_tools`, clear of the hint at
+/// `hint` and of what covers the view: the card (the one of the last
+/// frame) and the floating timeline (review of the screens fix rounds,
+/// finding 6).
+pub(super) fn in_sight(plane: Rect, view: Rect, below_tools: f32, hint: Rect, covers: &[Option<Rect>]) -> bool {
+    let centre = plane.center();
+    view.contains(centre)
+        && centre.y > below_tools
+        && !plane.intersects(hint)
+        && !covers.iter().flatten().any(|cover| cover.contains(centre))
 }
 
 /// The place of the hint (D116): a free note at the top of `room`, the view below the
@@ -792,11 +797,17 @@ fn tool(ui: &mut Ui, presses: Presses, session: &Session, words: &ToolWords, pla
 /// slider, except on a touch screen, the line that says how to scrub from
 /// the view (D119). Before the first landing, in flight and during a
 /// series there is none.
-fn timeline(ui: &mut Ui, view: Rect, session: &Session, presses: Presses, touch: bool) -> Option<Command> {
+fn timeline(
+    ui: &mut Ui,
+    view: Rect,
+    session: &Session,
+    presses: Presses,
+    touch: bool,
+) -> (Option<Command>, Option<Rect>) {
     let shown = match &session.phase {
         Phase::Landed(landed) => (&landed.flown, landed.flown.duration(), false),
         Phase::Replay(replay) => (&replay.landed.flown, replay.time, replay.playing),
-        Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) | Phase::SeriesDone(_) => return None,
+        Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) | Phase::SeriesDone(_) => return (None, None),
     };
     let (flown, time, playing) = shown;
     let rect = widgets::bottom_strip(ui, "throw-timeline", view, timeline_height(ui, touch));
@@ -808,7 +819,7 @@ fn timeline(ui: &mut Ui, view: Rect, session: &Session, presses: Presses, touch:
         painter.text(line.left_center(), Align2::LEFT_CENTER, text::SCRUB_HINT, scrub_font(), theme::PENCIL);
         registry::record_rect(ui, TestId::new("throw-scrub-hint"), line);
     }
-    presses.within(ui, |ui| time_bar(ui, row, (flown, time), playing))
+    (presses.within(ui, |ui| time_bar(ui, row, (flown, time), playing)), Some(rect))
 }
 
 /// One line of tools that floats over the view at its left edge from

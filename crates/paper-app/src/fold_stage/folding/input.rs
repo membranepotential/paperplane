@@ -105,9 +105,7 @@ pub fn read_pointer(ui: &Ui, view: &ViewInput) -> PointerInput {
             _ => false,
         });
         PointerInput {
-            pressed: pointer
-                .interact_pos()
-                .filter(|_| one_pointer && pointer.primary_pressed() && (on_view || clicked)),
+            pressed: crate::screen::pressed_at(input).filter(|_| one_pointer && (on_view || clicked)),
             held: pointer.interact_pos().filter(|_| one_pointer && on_view && pointer.primary_down()),
             released: pointer.primary_released(),
             cancelled: lost || !one_pointer,

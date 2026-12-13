@@ -282,6 +282,17 @@ pub mod aim {
     /// Degrees per press of an arrow key.
     pub const KEY_STEP: f64 = 1.0;
 
+    /// `aim` held to the aim's limits: what aim and hold shows and throws
+    /// of an angle set steeper or wider by numbers (D118).
+    pub fn held(aim: Aim) -> Aim {
+        let elevation = aim.elevation.degrees().clamp(LOWEST, HIGHEST);
+        let heading = aim.heading.degrees().clamp(-WIDEST, WIDEST);
+        if (elevation, heading) == (aim.elevation.degrees(), aim.heading.degrees()) {
+            return aim;
+        }
+        Aim { elevation: Angle::from_degrees(elevation), heading: Angle::from_degrees(heading) }
+    }
+
     /// The aim moved by arrow keys: `right` and `up` count presses, negative
     /// for the other way. It stays inside the aim's limits.
     pub fn nudged(aim: Aim, right: i32, up: i32) -> Aim {

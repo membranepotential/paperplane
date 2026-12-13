@@ -249,9 +249,11 @@ impl ThrowState {
     }
 
     /// Where a throw by aim and hold points: the angle and the direction
-    /// of the throw as set.
+    /// of the throw as set, held to the aim's range. The store keeps what
+    /// the player set (D118): an angle of 80° set by numbers shows and
+    /// throws 60° by aim and hold and is 80° again by numbers.
     pub(super) fn aim(&self) -> Aim {
-        Aim { elevation: self.angles.elevation, heading: self.angles.heading }
+        aim::held(Aim { elevation: self.angles.elevation, heading: self.angles.heading })
     }
 
     fn set_aim(&mut self, aim: Aim) {
@@ -278,22 +280,29 @@ impl ThrowState {
     /// shows too. By aim and hold the strength is the one a short press
     /// throws, on the plane's gauge.
     fn arrow(&self, gauge: Gauge) -> Arrow {
-        let speed = match self.mode {
-            ThrowMode::Exact => self.speed,
-            ThrowMode::AimAndHold => gauge.speed(self.charge(gauge)),
+        let (Aim { elevation, heading }, speed) = match self.mode {
+            ThrowMode::Exact => (Aim { elevation: self.angles.elevation, heading: self.angles.heading }, self.speed),
+            ThrowMode::AimAndHold => (self.aim(), gauge.speed(self.charge(gauge))),
         };
-        Arrow { elevation: self.angles.elevation, heading: self.angles.heading, speed }
+        Arrow { elevation, heading, speed }
     }
 
     /// Sets what the throw arrow shows to `arrow` ([`ThrowState::arrow`]).
     fn set_arrow(&mut self, arrow: Arrow, gauge: Gauge) {
-        // A strength that did not change keeps the speed set exactly: by aim
-        // and hold the arrow shows it cut to the gauge, and the way from a
-        // speed to a charge and back rounds.
-        if arrow.speed != self.arrow(gauge).speed {
+        // A value that did not change keeps the one set exactly (D118): by
+        // aim and hold the arrow shows the speed cut to the gauge and the
+        // angles held to the aim's range, and the way from a speed to a
+        // charge and back rounds. Only what the player moved is written.
+        let shown = self.arrow(gauge);
+        if arrow.speed != shown.speed {
             self.speed = arrow.speed;
         }
-        self.set_aim(Aim { elevation: arrow.elevation, heading: arrow.heading });
+        if arrow.elevation != shown.elevation {
+            self.angles.elevation = arrow.elevation;
+        }
+        if arrow.heading != shown.heading {
+            self.angles.heading = arrow.heading;
+        }
     }
 
     /// What the throw arrow may be set to: the ranges of the exact fields,

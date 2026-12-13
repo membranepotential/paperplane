@@ -325,6 +325,22 @@ pub enum CameraRequest {
     Set(Camera),
 }
 
+/// Where the main button went down in this frame, if it did.
+///
+/// A frame can hold a press and the moves after it: a slow frame, or a
+/// quick flick. The press counts where it happened, not where the pointer
+/// is at the frame's end, which is what egui's `interact_pos` gives. With
+/// the end position a press on a small target, such as the head of the
+/// throw arrow or a dot of the Shape step, missed it, and the drag turned
+/// the camera instead.
+pub fn pressed_at(input: &egui::InputState) -> Option<Pos2> {
+    let from_events = input.events.iter().find_map(|event| match event {
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, .. } => Some(*pos),
+        _ => None,
+    });
+    from_events.or_else(|| input.pointer.interact_pos().filter(|_| input.pointer.primary_pressed()))
+}
+
 /// Who uses the pointer on the 3D view in a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Pointer {

@@ -136,6 +136,39 @@ fn a_finger_drags_the_arrow_and_a_tap_on_the_plane_throws_it() {
     assert_eq!(player.flying().flight.thrown().speed, set.speed, "a tap throws the arrow's strength");
 }
 
+/// A press on the arrow's head takes the head also when the frame of the
+/// press already holds the first moves of the drag, as a slow frame does
+/// (D118): the press counts where it happened. The browser tests showed the
+/// fault on 2026-12-13: the drag turned the view instead.
+#[test]
+fn a_press_and_its_first_moves_in_one_frame_still_take_the_arrows_head() {
+    let mut player = Player::desktop();
+    player.app.advance(FRAME);
+    let gauge = player.session().gauge();
+    let before = player.state().arrow(gauge);
+    let camera = player.app.camera();
+    let (head, plane) = (player.handle("throw-arrow-head"), player.plane_at());
+    let to = head + (head - plane) * 0.5;
+    let press = egui::Event::PointerButton {
+        pos: head,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    };
+    player.send([
+        egui::Event::PointerMoved(head),
+        press,
+        egui::Event::PointerMoved(head.lerp(to, 0.25)),
+        egui::Event::PointerMoved(head.lerp(to, 0.5)),
+    ]);
+    player.send([egui::Event::PointerMoved(head.lerp(to, 0.75)), egui::Event::PointerMoved(to)]);
+    player.release(to);
+    let after = player.state().arrow(gauge);
+    assert!(after.speed > before.speed + 0.5, "the head follows the drag: {} after {}", after.speed, before.speed);
+    assert_eq!(player.app.camera(), camera, "the view does not turn");
+    assert_eq!(player.state().throws, 0, "a drag of the arrow throws nothing");
+}
+
 /// A press on the plane throws, and a press beside it turns the view and
 /// throws nothing (D117), with the mouse and with a finger. In flight a
 /// click on the plane skips to the landing; after it a click on the plane
@@ -688,6 +721,59 @@ fn the_switch_of_the_way_to_throw_moves_neither_the_arrow_nor_the_panel() {
     player.app.tap_lasting("throw-plane", 0.0).expect("the plane takes presses");
     let thrown = player.flying().flight.thrown();
     assert!((thrown.speed - 12.0).abs() < 1e-9, "the throw reads them too: {thrown:?}");
+}
+
+/// The store keeps what the player set (D118; review of the screens fix
+/// rounds, finding 1): values set by numbers beyond the aim's range show
+/// and throw held to it by aim and hold, and are all there again by
+/// numbers. A clamp of a slider is not an input; every row with a range
+/// keeps its value: speed, angle, direction, tilt and bank.
+#[test]
+fn the_switch_to_aim_and_hold_cuts_no_value_set_by_numbers() {
+    use crate::throw_stage::settings::{Charge, aim};
+    // High enough that the direction, under the balance, needs no scrolling.
+    let mut player = Player::at(crate::headless::Headless::new(1280.0, 1000.0));
+    player.app.advance(FRAME);
+    let gauge = player.session().gauge();
+    player.app.click("throw-exact").expect("the switch is there");
+    player.settle();
+    assert_eq!(player.state().mode, ThrowMode::Exact);
+    let degrees = paper_geom::Angle::from_degrees;
+    let set =
+        ReleaseAngles { elevation: degrees(80.0), heading: degrees(-25.0), tilt: degrees(15.0), bank: degrees(-20.0) };
+    (player.state().speed, player.state().angles) = (2.5, set);
+    player.settle();
+    player.app.click("throw-exact").expect("the switch is there");
+    player.settle();
+    assert_eq!(player.state().mode, ThrowMode::AimAndHold);
+    let gentlest = gauge.speed(Charge::EMPTY);
+    let shown = player.state().arrow(gauge);
+    assert_eq!((shown.elevation.degrees(), shown.heading.degrees()), (aim::HIGHEST, -25.0), "{shown:?}");
+    assert!((shown.speed - gentlest).abs() < 1e-9, "the gentlest toss: {shown:?}");
+    let texts: Vec<String> = player.app.texts().iter().map(|text| text.text.clone()).collect();
+    for number in ["60", "-25"] {
+        let whole = format!("{number}{}", Unit::Degrees.suffix());
+        assert!(texts.iter().any(|text| *text == number || *text == whole), "the panel shows {whole}: {texts:?}");
+    }
+    let Phase::Aiming(aiming) = player.phase().clone() else { panic!("the plane is in the hand") };
+    let thrown = pending(player.state(), &aiming.hand, gauge);
+    assert_eq!((thrown.angles.elevation.degrees(), thrown.angles.heading.degrees()), (aim::HIGHEST, -25.0));
+    assert!((thrown.speed - gentlest).abs() < 1e-9, "a short press throws the gentlest toss: {thrown:?}");
+    assert_eq!((player.state().speed, player.state().angles), (2.5, set), "the store keeps what was set");
+    player.app.click("throw-exact").expect("the switch is there");
+    player.settle();
+    assert_eq!((player.state().speed, player.state().angles), (2.5, set), "by numbers again: all as set");
+    let texts: Vec<String> = player.app.texts().iter().map(|text| text.text.clone()).collect();
+    for (number, unit) in [
+        ("80", Unit::Degrees),
+        ("-25", Unit::Degrees),
+        ("15", Unit::Degrees),
+        ("-20", Unit::Degrees),
+        ("2.5", Unit::MetresPerSecond),
+    ] {
+        let whole = format!("{number}{}", unit.suffix());
+        assert!(texts.iter().any(|text| *text == number || *text == whole), "the panel shows {whole}: {texts:?}");
+    }
 }
 
 /// The panel stays the complete way to set the throw (D118, review of step

@@ -8,7 +8,7 @@ use paper_fold::Preset;
 
 use super::{Device, Player};
 use crate::fold_stage::handles::{Handle, Sets};
-use crate::fold_stage::shaping::{SHAPE_SPOT, angle_of, signed_angle};
+use crate::fold_stage::shaping::{SHAPE_SPOT, angle_of, bend_sliders, opening_sliders, signed_angle};
 use crate::fold_stage::{Action, text};
 use crate::plane::Origin;
 use crate::screen::MarkKind;
@@ -204,6 +204,41 @@ fn undo_during_a_hold_takes_the_drag_back_and_ends_the_hold() {
     assert_eq!(wings(&player), (70.0, 70.0), "redo brings the drag as far as it went");
 }
 
+/// Review of the screens fix rounds, finding 5: Escape after an undo
+/// during a hold leaves the rest of the drag to nobody, as the undo did.
+#[test]
+fn escape_after_an_undo_during_a_hold_keeps_the_view_still() {
+    hold_and_end(|player| {
+        player.key_with(egui::Modifiers::COMMAND, egui::Key::Z);
+        player.key(egui::Key::Escape);
+        assert_eq!(*player.action(), Action::HoldEnded, "the rest of the drag is still nobody's");
+    });
+}
+
+/// A hold that Escape ends leaves the redo list as it was before the
+/// press: the drag's first frame cleared it (review of the screens fix
+/// rounds, a weakness of the first rounds).
+#[test]
+fn escape_during_a_hold_keeps_the_redo_list() {
+    let mut player = dart(Player::desktop);
+    let wing = player.handle(&Sets::Hinge(vec![6, 7]));
+    let hold = |player: &mut Player, to: f64| {
+        player.to(player.on_swing(&wing, 90.0));
+        player.down(player.on_swing(&wing, 90.0));
+        player.to(player.on_swing(&wing, to));
+    };
+    hold(&mut player, 80.0);
+    player.up(player.on_swing(&wing, 80.0));
+    player.push("undo");
+    assert_eq!(wings(&player), (90.0, 90.0));
+    hold(&mut player, 70.0);
+    player.key(egui::Key::Escape);
+    player.up(player.on_swing(&wing, 70.0));
+    assert!(player.can_press("redo"), "the redo list is back");
+    player.push("redo");
+    assert_eq!(wings(&player), (80.0, 80.0), "and redo brings the drag undone before");
+}
+
 /// Review of the handles, finding 6: while a dot is held the balance panel
 /// asks to let go, not to let go of a slider.
 #[test]
@@ -276,8 +311,8 @@ fn on_a_phone_the_dots_stand_a_target_apart() {
 }
 
 /// The preset planes on a phone whose dots cannot all stand 44 points
-/// apart: there their lines are too short, and a press takes the nearest
-/// dot (D128). Any other preset keeps them apart.
+/// apart: there their lines are too short or their flaps too narrow, and
+/// a press takes the nearest dot (D128). Any other preset keeps them apart.
 #[test]
 fn the_presets_whose_dots_cannot_stand_a_target_apart() {
     let mut crowded = Vec::new();
@@ -293,7 +328,11 @@ fn the_presets_whose_dots_cannot_stand_a_target_apart() {
             crowded.push(preset.id());
         }
     }
-    assert_eq!(crowded, ["nakamura_lock"], "its keel and wing dots stand 34 points apart");
+    // The Nakamura lock's keel and wing dots stand 34 points apart; on the
+    // heavy-nosed dart and The Champ the second wing dot stands on a flap
+    // too narrow to move it farther (review of the screens fix rounds,
+    // finding 3).
+    assert_eq!(crowded, ["nakamura_lock", "heavy_nosed", "the_champ"]);
 }
 
 /// `preset` in the Shape step of a phone.
@@ -302,4 +341,72 @@ fn dart_like(preset: Preset) -> Player {
     player.push("step-shape");
     player.app.advance(0.5);
     player
+}
+
+/// Review of the screens fix rounds, finding 3: every fold and bend that
+/// the Shape panel has a slider for has a dot on each preset plane, also
+/// where its flap is narrow: one per fold of a slider, two for a pair.
+#[test]
+fn no_fold_with_a_slider_loses_its_dot() {
+    let mut lost = Vec::new();
+    for preset in Preset::ALL {
+        let mut player = dart_like(preset);
+        let (state, program) = (player.state(), player.program());
+        let folds = state.insight.openings.iter().flat_map(|opening| opening_sliders(state, program, opening).1);
+        let bends = bend_sliders(state, program);
+        let wanted: usize = folds.chain(bends).map(|(_, moved)| moved.len()).sum();
+        let found = player.handles().len();
+        if found != wanted {
+            lost.push((preset.id(), found, wanted));
+        }
+    }
+    assert!(lost.is_empty(), "planes with fewer dots than folds and bends with a slider (found, wanted): {lost:?}");
+}
+
+/// Review of the screens fix rounds, finding 4: on a phone, where every
+/// dot shows, a drag of the wing slider moves the paper of the other
+/// folds; in every frame each dot stands on the paper as drawn.
+#[test]
+fn while_a_slider_is_dragged_every_dot_stays_on_the_paper() {
+    let mut player = dart_like(Preset::ClassicDart);
+    // The sliders are in the sheet.
+    player.push("tab-steps");
+    player.app.advance(0.5);
+    let rail = player.app.control("hinge-6").expect("the wing slider shows").rect;
+    let at = |share: f32| egui::pos2(rail.left() + rail.width() * share, rail.center().y);
+    player.down(at(0.5));
+    for share in [0.45, 0.35, 0.25, 0.15] {
+        player.to(at(share));
+        let paper = player.app.scene().and_then(|scene| scene.paper.clone()).expect("the plane is drawn");
+        let dots: Vec<Pos2> = player.app.core().controls().marks().iter().map(|(at, _)| *at).collect();
+        assert_eq!(dots.len(), 5, "every dot shows");
+        let outlines: Vec<Vec<Pos2>> = paper
+            .geometry
+            .panels()
+            .iter()
+            .map(|panel| panel.outline().iter().map(|&at| player.window(paper.pose.transform_point(at))).collect())
+            .collect();
+        for dot in dots {
+            assert!(
+                outlines.iter().any(|outline| covers(outline, dot)),
+                "at {share} of the rail the dot at {dot:?} stands off the paper"
+            );
+        }
+    }
+    assert_ne!(wings(&player), (90.0, 90.0), "the slider moved the wings");
+    player.up(at(0.15));
+}
+
+/// Whether the convex polygon `outline` in the window covers `point`, to
+/// within a point.
+fn covers(outline: &[Pos2], point: Pos2) -> bool {
+    let sides: Vec<f32> = outline
+        .iter()
+        .zip(outline.iter().cycle().skip(1))
+        .map(|(&from, &to)| {
+            let along = to - from;
+            (along.x * (point.y - from.y) - along.y * (point.x - from.x)) / along.length().max(f32::MIN_POSITIVE)
+        })
+        .collect();
+    sides.iter().all(|&side| side >= -1.0) || sides.iter().all(|&side| side <= 1.0)
 }

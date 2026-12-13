@@ -173,10 +173,10 @@ Press "2 Shape". The plane stands in the hall in its shape, and the left panel (
 
 ### Handles on the plane
 
-Each fold with a slider, and each bend, has a dot on the plane: its handle ([D128](interface/README.md#d128-a-dot-by-each-fold-and-bend-of-the-shaped-plane-sets-its-angle)).
+Each fold with a slider, and each bend, has a dot on the plane, also on a narrow flap, where it stands near the line: its handle ([D128](interface/README.md#d128-a-dot-by-each-fold-and-bend-of-the-shaped-plane-sets-its-angle)).
 
 - **With a mouse** point near a fold of the plane, such as the root of a wing: its line turns yellow, a dot stands on the paper beside it, an arc runs from where the paper would lie flat to the dot, and a tag says the angle ("90°"). Pointing at a slider shows its handle too.
-- **With a finger** the dots show all the time. Put a finger on one.
+- **With a finger** the dots show all the time. Put a finger on one. While you drag a slider, every dot moves with its paper.
 - **Drag the dot** around the line: the fold opens or closes as you drag, and the slider moves with it. Both wings of a pair move together while "Both sides alike" is on. A bend's dot bends its corner up or down. Undo takes back the whole drag.
 - **A press beside the dot** turns the view, as before. While you hold a dot the view stays still. With a mouse a press takes only the dot that shows.
 - **Escape while you hold a dot** puts the angle back where it was at the press and lets go; the rest of the drag does nothing, and there is nothing to undo. **Ctrl+Z while you hold a dot** takes the drag back; Ctrl+Shift+Z brings it again.
@@ -199,7 +199,7 @@ With the plane in the hand an arrow starts at the plane. It points where the thr
 
 - Drag the arrow's shaft to turn it: up and down set the angle, to the side the direction.
 - Drag the arrow's head along the arrow to make the throw stronger or weaker.
-- The panel shows the same speed, angle and direction at all times, and its sliders and number fields set them too, in both ways of throwing. Switching "Set the throw by numbers" changes none of them.
+- The panel shows the same speed, angle and direction at all times, and its sliders and number fields set them too, in both ways of throwing. Switching "Set the throw by numbers" changes none of them. By aim and hold the arrow and the panel show a value set by numbers held to the aim's range, and throw that: 80° and 2.5 m/s set by numbers show and throw 60° and the gentlest toss, and are 80° and 2.5 m/s again by numbers.
 
 A ring marks the head when the pointer comes near, and always on a touch screen. The pointer turns into a hand over what you can take. A press anywhere else in the view turns the view, also with the plane in the hand ([D117](interface/README.md#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view)).
 
