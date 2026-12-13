@@ -158,11 +158,18 @@ pub const DISCARD: &str = "Fold here";
 pub const KEEP: &str = "Keep them";
 
 pub const NOTHING_OPENS: &str = "No fold of this plane opens.";
-/// The line under the tools of the Shape step (rows 102, 103). The sliders
-/// stand under the title "Shape", of the left panel or of the sheet's tab,
-/// and a finger cannot point: the fold shows in yellow while its slider is
-/// held, too.
-pub const SHAPE_ACTION: &str = "Drag a slider under Shape to open a fold: the fold shows in yellow on the plane.";
+/// The line under the tools of the Shape step (rows 102, 103, request
+/// 162). The sliders stand under the title "Shape", of the left panel or of
+/// the sheet's tab. A mouse brings the dot of a fold out by pointing near
+/// it; a finger cannot point, so the dots show all the time (D128).
+pub fn shape_action(touch: bool) -> String {
+    if touch {
+        "Drag a dot on the plane, or a slider under Shape, to open a fold: the fold shows in yellow.".to_owned()
+    } else {
+        "Point at a fold of the plane and drag the dot that shows, or a slider under Shape: the fold shows in yellow."
+            .to_owned()
+    }
+}
 pub fn bend_action(touch: bool) -> String {
     format!("{} two points on the edges of the plane: the corner beyond the line bends.", press(touch))
 }

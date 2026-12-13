@@ -169,15 +169,7 @@ impl<'a> Aim<'a> {
     /// The line of the packet on the sheet: one segment per layer it
     /// crosses, from point to point of the sheet.
     pub fn on_paper(&self, line: &Line2) -> Vec<(DVec2, DVec2)> {
-        self.packet
-            .facets()
-            .iter()
-            .filter_map(|facet| {
-                let (enter, exit) = facet.packet_outline().line_interval(line)?;
-                let to_paper = facet.placement.inverse();
-                Some((to_paper.apply(line.at(enter)), to_paper.apply(line.at(exit))))
-            })
-            .collect()
+        on_sheet(self.packet, line)
     }
 
     /// A segment of the sheet on the plane, in the world.
@@ -218,6 +210,20 @@ impl<'a> Aim<'a> {
             lens.mark(at, MarkKind::SnapTarget);
         }
     }
+}
+
+/// A line of `packet` on the sheet: one segment per layer it crosses, from
+/// point to point of the sheet.
+pub fn on_sheet(packet: &Packet, line: &Line2) -> Vec<(DVec2, DVec2)> {
+    packet
+        .facets()
+        .iter()
+        .filter_map(|facet| {
+            let (enter, exit) = facet.packet_outline().line_interval(line)?;
+            let to_paper = facet.placement.inverse();
+            Some((to_paper.apply(line.at(enter)), to_paper.apply(line.at(exit))))
+        })
+        .collect()
 }
 
 /// The line of the sheet from `from` to `to` in the pieces that lie on the

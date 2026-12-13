@@ -46,6 +46,8 @@
 //! - `bench`: where the flat packet lies in the world.
 //! - `aim`: where the pointer falls on the shaped plane, and where a place
 //!   of the packet shows on it: a bend line is marked there (D114).
+//! - `handles`: the dots by the folds and bends of the shaped plane, a
+//!   second hold on the values of the sliders (D128).
 //! - `folding` draws the Fold step, `shaping` the Shape step, `panels` the
 //!   lists and drawings both share.
 //!
@@ -69,6 +71,7 @@ mod bench;
 mod carry;
 mod folding;
 mod gesture;
+mod handles;
 mod hint;
 mod move_list;
 mod orient;
@@ -368,6 +371,8 @@ enum Action {
     /// Fold step: a line of "Align" under way, not yet a line that waits
     /// (D112). Once it is one, it waits as `Line(Gesture::Proposed)`.
     Aligning(Aligning),
+    /// Shape step: a handle on the plane is held and dragged (D128).
+    Holding(handles::Holding),
 }
 
 /// A bend line under way in the Shape step (D114). A bend has no move:
@@ -403,7 +408,11 @@ impl Action {
         match self {
             Action::Line(Gesture::Proposed { draft, pick }) => Some(Waiting { draft: *draft, pick: *pick }),
             Action::Choosing(menu) => menu.waiting(),
-            Action::Line(_) | Action::Confirming { .. } | Action::Bending(_) | Action::Aligning(_) => None,
+            Action::Line(_)
+            | Action::Confirming { .. }
+            | Action::Bending(_)
+            | Action::Aligning(_)
+            | Action::Holding(_) => None,
         }
     }
 
@@ -412,7 +421,7 @@ impl Action {
             Action::Line(gesture) => !matches!(gesture, Gesture::Idle | Gesture::Lost),
             Action::Choosing(menu) => menu.waiting().is_some(),
             Action::Confirming { .. } => true,
-            Action::Bending(_) => false,
+            Action::Bending(_) | Action::Holding(_) => false,
             Action::Aligning(aligning) => *aligning != Aligning::default(),
         }
     }
@@ -420,7 +429,7 @@ impl Action {
     /// The action as it goes on in `view`: what belongs to the other step
     /// ends when the player leaves it.
     fn in_view(self, view: FoldView) -> Action {
-        let shaping = matches!(self, Action::Bending(_) | Action::Choosing(Menu::BendFlaps { .. }));
+        let shaping = matches!(self, Action::Bending(_) | Action::Holding(_) | Action::Choosing(Menu::BendFlaps { .. }));
         if shaping == (view == FoldView::Shaped) { self } else { Action::default() }
     }
 }

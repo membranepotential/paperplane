@@ -142,7 +142,7 @@ fn line_shown(action: &Action) -> Gesture<Pick> {
         Action::Line(gesture) => *gesture,
         Action::Choosing(menu) => menu.waiting().map_or(Gesture::Idle, waiting),
         Action::Confirming { draft, pick, .. } => Gesture::Proposed { draft: *draft, pick: *pick },
-        Action::Bending(_) | Action::Aligning(_) => Gesture::Idle,
+        Action::Bending(_) | Action::Aligning(_) | Action::Holding(_) => Gesture::Idle,
     }
 }
 

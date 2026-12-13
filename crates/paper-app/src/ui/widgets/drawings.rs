@@ -76,6 +76,17 @@ pub fn paint_mark(painter: &Painter, at: Pos2, kind: MarkKind) {
     }
 }
 
+/// A value on a small paper tag over the 3D view, such as the angle of a
+/// handle of the Shape step (D128): ink on `paper`, so it reads over the
+/// scene. `at` is its lower left corner.
+pub fn paint_tag(painter: &Painter, at: Pos2, text: &str) {
+    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(theme::TEXT_BODY), theme::INK);
+    let size = galley.size();
+    let rect = Rect::from_min_size(at - Vec2::new(0.0, size.y), size).expand(theme::SPACE_1);
+    painter.rect(rect, CornerRadius::same(2), theme::PAPER, Stroke::new(theme::HAIRLINE, theme::GRID), StrokeKind::Inside);
+    painter.galley(rect.min + Vec2::splat(theme::SPACE_1), galley, theme::INK);
+}
+
 /// One piece of a flap's ghost: a see-through sheet with an outline.
 /// `outline` must be convex.
 pub fn paint_ghost(painter: &Painter, outline: Vec<Pos2>, tone: GhostTone) {

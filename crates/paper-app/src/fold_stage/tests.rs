@@ -24,6 +24,7 @@ mod carrying;
 mod dialogs;
 mod editing;
 mod folding;
+mod handles;
 mod journaled;
 mod moves;
 mod phone;
