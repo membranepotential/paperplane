@@ -1,0 +1,110 @@
+// Front Four: a short, wide glider with a band of layers folded into its
+// leading edge and winglets at the tips. Its flight is erratic.
+// Paper: US Letter, portrait. The handout names no grammage; we use 80 g/m²
+// copy paper.
+// Source: Maker Camp 2015, week 5 handout "Paper Airplanes"
+// <https://makercamp.com/wp-content/uploads/2015/07/W5D1.pdf>. The handout
+// thanks John Collins "for inspiring us with his award-winning designs"; it
+// names no designer of the Front Four.
+// Uncertain: the wing and tip folds are measured with a thumb and a finger;
+// we take 20 mm for the thumb (wing fold) and 16 mm for the finger (tip
+// fold). The winglets stand upright, our reading of the last pictures. The
+// plane flies with the folded band at the nose.
+//
+// Paper coordinates in metres: x along the 215.9 mm width, y along the
+// 279.4 mm height. The band of layers ends up along y = 0.1397, the middle
+// of the sheet, which becomes the leading edge; the centre fold of the
+// plane runs across it at x = 0.10795.
+(
+    paper: (
+        size: (width: 0.2159, height: 0.2794),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the sheet in half across, at y = 0.1397.
+        Crease(Through(((0.0, 0.1397)), ((0.2159, 0.1397)))),
+        // 1: Fold the bottom edge up to the crease; the fold lies at
+        // y = 0.06985.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.0)), ((0.2159, 0.0))),
+                target: (((0.0, 0.1397)), ((0.2159, 0.1397))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 2: Fold the new bottom edge up to the crease again; the fold lies
+        // at y = 0.104775 and the strip is an eighth of the sheet high.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.06985)), ((0.2159, 0.06985))),
+                target: (((0.0, 0.1397)), ((0.2159, 0.1397))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the strip up over the middle crease, so that a band of
+        // layers lies along the bottom of the upper half.
+        Fold(
+            line: Through(((0.2159, 0.1397)), ((0.0, 0.1397))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 4: Turn the sheet over and fold it in half the long way: from the
+        // front, the left half goes behind, so the band ends up outside.
+        Fold(
+            line: Through(((0.10795, 0.2)), ((0.10795, 0.25))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 5: Fold the upper wing over, a thumb's width (20 mm) from the
+        // centre fold.
+        Fold(
+            line: Through(((0.12795, 0.25)), ((0.12795, 0.2))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 6: Fold the lower wing the other way, behind the packet.
+        Fold(
+            line: Through(((0.12795, 0.25)), ((0.12795, 0.2))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 7: Fold the outer edge of the upper wing back up by a finger's
+        // width (16 mm), at x = 0.1999 on the sheet: it lands on the outer
+        // face of the wing, which is the top face in flight, so the tip
+        // becomes a winglet. Both wing tips lie on this line now; flap 0 is
+        // the upper one.
+        Fold(
+            line: Through(((0.1999, 0.2)), ((0.1999, 0.25))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 8: The same for the lower wing, behind the packet, at x = 0.016.
+        Fold(
+            line: Through(((0.016, 0.2)), ((0.016, 0.25))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // The wings level, the winglets upright.
+        hinges: [
+            (step: 5, angle: 90.0),
+            (step: 6, angle: 90.0),
+            (step: 7, angle: 90.0),
+            (step: 8, angle: 90.0),
+        ],
+        bends: [],
+        // The axis runs along the wing fold of the right half, from the
+        // tail at y = 0.2794 toward the band at y = 0.1397. The keel lies
+        // left of it on the packet and hangs below the wings; seen along an
+        // axis that points down the sheet, that is the right side, so up is
+        // to the left.
+        orientation: (
+            axis: Through(((0.12795, 0.25)), ((0.12795, 0.2))),
+            up: LeftOfAxis,
+        ),
+    ),
+)

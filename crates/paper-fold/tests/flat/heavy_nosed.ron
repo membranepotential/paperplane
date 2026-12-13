@@ -1,0 +1,159 @@
+// Heavy-Nosed Plane: a short dart whose nose weight is set by how far the
+// point is folded back and forth. A very heavy nose makes it fly loops.
+// Paper: US Letter, portrait. Fold'N Fly allows Letter or A4 and lists its
+// measurements under "Letter Paper"; it measures its planes on 75 g/m²
+// printer paper.
+// Source: Fold'N Fly, "Heavy-Nosed Plane" <https://www.foldnfly.com/7.html>.
+// Uncertain: the point sticks out "about 5.5 cm" in step 6. The wing fold
+// (steps 9, 10) is not given as a number in the words. Fold'N Fly's
+// printable template <https://www.foldnfly.com/data/7/print_sample_1.png>
+// draws it at a slant, so that the keel is deeper at the tail than at the
+// nose: about 34 mm from the centre fold at the top edge of the packet and
+// 60 to 61 mm at the tail (read from the preview picture, ±2 mm). Folded so,
+// the plane spans only 10 cm with 110 cm² of wing. We keep the template's
+// 34 mm at the nose and fold to 44 mm at the tail (our choice): the level
+// plane then has the measurements Fold'N Fly lists for Letter within 3 mm,
+// a span of 132.5 mm (13 cm), a length of 153.4 mm (15.6 cm) and 132.3 cm²
+// of wing (132.3 cm²). The dihedral of the shape is our choice, and so is the
+// size of the bend of the rear edges, see there.
+//
+// Paper coordinates in metres: x along the 215.9 mm width, y along the
+// 279.4 mm height. The nose is the top centre (0.10795, 0.2794). After the
+// point is folded down in step 5, the top edge of the packet is the line
+// y = 0.1397.
+(
+    paper: (
+        size: (width: 0.2159, height: 0.2794),
+        grammage: 75.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the centre line.
+        Crease(Through(((0.10795, 0.0)), ((0.10795, 0.2794)))),
+        // 1, 2: Fold both top corners to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.10795, 0.2794)), ((0.0, 0.2794))),
+                target: (((0.10795, 0.2794)), ((0.10795, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.10795, 0.2794)), ((0.2159, 0.2794))),
+                target: (((0.10795, 0.2794)), ((0.10795, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3, 4: Fold both slanted edges to the centre line. Each slanted
+        // edge runs from the nose to where the corner fold meets the side of
+        // the sheet, 107.95 mm below the top.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.10795, 0.2794)), ((0.0, 0.17145))),
+                target: (((0.10795, 0.2794)), ((0.10795, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.10795, 0.2794)), ((0.2159, 0.17145))),
+                target: (((0.10795, 0.2794)), ((0.10795, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 5: Fold the point down so that it reaches the bottom edge.
+        Fold(
+            line: PointOnto(moving: ((0.10795, 0.2794)), target: ((0.10795, 0.0))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 6: Fold the point back up so that it sticks out 5.5 cm above the
+        // top edge, to y = 0.1947. The fold line lies halfway, at
+        // y = 0.09735. Flap 0 is the point, on top; flap 1 the bottom of
+        // the sheet, which stays.
+        Fold(
+            line: Through(((0.15, 0.09735)), ((0.06, 0.09735))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 7: Fold the point back down onto the crease of step 6. The fold
+        // line lies 6.3 mm above the top edge, so a narrow band of the point
+        // stays above the packet.
+        Fold(
+            line: PointOnto(moving: ((0.10795, 0.2794)), target: ((0.10795, 0.09735))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 8: Fold in half along the centre line, the left half behind.
+        Fold(
+            line: Through(((0.10795, 0.0)), ((0.10795, 0.05))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 9: Fold the upper wing over, 34 mm from the centre fold at the top
+        // edge of the packet and 44 mm at the tail. The upper half has two
+        // flaps there: the outer layer (0) and the side flap of step 4 on
+        // it, which the point fold of step 5 cut loose from the rest near
+        // the wing tip (1).
+        Fold(
+            line: Through(((0.144792, 0.1)), ((0.15195, 0.0))),
+            direction: Valley,
+            flaps: Only([0, 1]),
+        ),
+        // 10: Fold the lower wing the other way, behind the packet.
+        Fold(
+            line: Through(((0.144792, 0.1)), ((0.15195, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Open both wings to 5° of dihedral.
+        hinges: [
+            (step: 9, angle: 85.0),
+            (step: 10, angle: 85.0),
+        ],
+        // The rear edge of each wing is bent up by 8°: the triangle behind
+        // the line from the rear end of the wing fold to the point 20 mm
+        // ahead of the rear corner of the wing tip. The edge rises by 3 mm
+        // at the tip and by nothing at the fold. The page of the plane gives
+        // no trim. Blackburn does for planes of this kind: "Most 'square'
+        // paper airplanes have plenty of weight in the nose, and require
+        // some up elevator", and a paper plane gets it "by bending the back
+        // edge of the wing up to fly slower"
+        // (http://www.paperplane.org/paero.htm, archived 2013-01-03). No
+        // source gives an angle or a width. Both are our choice: the plane
+        // then glides at the speed of an easy throw and stays up as long as
+        // Fold'N Fly measured (7.4 m in 2.4 s, "thrown by a 10yr old"). The
+        // numbers of the flight model are in
+        // docs/flight/README.md, "The trim of the presets".
+        // On the packet the keel lies between the two wings, so the left
+        // half is flap 2 and bends as a mountain.
+        bends: [
+            (
+                line: Through(((0.06395, 0.0)), ((0.0, 0.02))),
+                direction: Mountain,
+                angle: 8.0,
+                flaps: Only([2]),
+            ),
+            (
+                line: Through(((0.15195, 0.0)), ((0.2159, 0.02))),
+                direction: Valley,
+                angle: 8.0,
+                flaps: Only([0]),
+            ),
+        ],
+        // The axis runs along the wing fold of the right half toward the
+        // nose. The keel lies left of it on the packet and hangs below the
+        // wings, so up points to the right.
+        orientation: (
+            axis: Through(((0.15195, 0.0)), ((0.144792, 0.1))),
+            up: RightOfAxis,
+        ),
+    ),
+)

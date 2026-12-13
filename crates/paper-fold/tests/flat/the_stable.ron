@@ -1,0 +1,141 @@
+// The Stable: a simple glider with a locked, blunt nose and wide wings.
+// Fold'N Fly lists it for time aloft and acrobatics; its flight is loopy.
+// Paper: US Letter, portrait. Fold'N Fly measures its planes on 75 g/m²
+// printer paper.
+// Source: Fold'N Fly, "The Stable" <https://www.foldnfly.com/2.html>.
+// Uncertain: the corners meet "about 1 inch" above the point (steps 4, 5).
+// The wing fold (steps 8, 9) is not given as a number in the words. Fold'N
+// Fly's printable template <https://www.foldnfly.com/data/2/print_sample_1.png>
+// draws it parallel to the centre fold, 41.6 mm from it (measured on the
+// template's preview picture, ±1 mm). The keel is therefore a strip of
+// constant depth behind the blunt nose. Folded so, the level plane is
+// 171 mm long (Fold'N Fly: 17 cm), spans 133 mm (12.5 cm) and has 136 cm²
+// of wing (129.2 cm²). The lock fold (step 6) lies 5.5 mm below the point
+// where the corners meet, see there. The dihedral of the shape is our
+// choice; Fold'N Fly suggests a Y-shaped wing if the plane flips over. The
+// bend of the rear edges is our choice, see there.
+//
+// Paper coordinates in metres: x along the 215.9 mm width, y along the
+// 279.4 mm height. The nose is the top edge. Landmarks: the corners first
+// meet the centre line at y = 0.2794 - 0.10795 = 0.17145; the point folded
+// down in step 3 lands at y = 0.0635.
+(
+    paper: (
+        size: (width: 0.2159, height: 0.2794),
+        grammage: 75.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the centre line.
+        Crease(Through(((0.10795, 0.0)), ((0.10795, 0.2794)))),
+        // 1, 2: Fold both top corners to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.10795, 0.2794)), ((0.0, 0.2794))),
+                target: (((0.10795, 0.2794)), ((0.10795, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.10795, 0.2794)), ((0.2159, 0.2794))),
+                target: (((0.10795, 0.2794)), ((0.10795, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the point down along the bottom of the triangle.
+        Fold(
+            line: Through(((0.0, 0.17145)), ((0.2159, 0.17145))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 4, 5: Fold each top corner of the packet to the centre line, one
+        // inch above the point, at y = 0.0889. The two folds leave a
+        // triangle on top and a diamond below.
+        Fold(
+            line: PointOnto(moving: ((0.0, 0.17145)), target: ((0.10795, 0.0889))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: PointOnto(moving: ((0.2159, 0.17145)), target: ((0.10795, 0.0889))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 6: Fold the point up over the corners to lock them. The corner
+        // flaps cover the point right below the place where they meet, and
+        // our flat model cannot slide paper out from under them, so the line
+        // sits where the point's edges leave the corner flaps, at y = 0.0834.
+        // Flap 0 is the rest of the sheet below the line, flap 1 the point.
+        Fold(
+            line: Through(((0.15, 0.0834)), ((0.06, 0.0834))),
+            direction: Valley,
+            flaps: Only([1]),
+        ),
+        // 7: Fold in half along the centre line, the left half behind.
+        Fold(
+            line: Through(((0.10795, 0.0)), ((0.10795, 0.05))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 8: Fold the upper wing over, parallel to the centre fold and
+        // 41.6 mm from it. The upper half has two flaps there: the outer
+        // layer (0) and the folded-down top with the corner flaps on it (1).
+        Fold(
+            line: Through(((0.14955, 0.1)), ((0.14955, 0.0))),
+            direction: Valley,
+            flaps: Only([0, 1]),
+        ),
+        // 9: Fold the lower wing the other way, behind the packet.
+        Fold(
+            line: Through(((0.14955, 0.1)), ((0.14955, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Open both wings to 5° of dihedral.
+        hinges: [
+            (step: 8, angle: 85.0),
+            (step: 9, angle: 85.0),
+        ],
+        // The rear edge of each wing is bent up by 8°: the triangle behind
+        // the line from the rear end of the wing fold to the point 20 mm
+        // ahead of the rear corner of the wing tip. The edge rises by 3 mm
+        // at the tip and by nothing at the fold. Fold'N Fly's page of The
+        // Stable bends "some flaps at the rear edge" up for flips and
+        // tricks, and Blackburn writes of planes of this kind: "Most
+        // 'square' paper airplanes have plenty of weight in the nose, and
+        // require some up elevator" (http://www.paperplane.org/paero.htm,
+        // archived 2013-01-03). No source gives an angle or a width. Both
+        // are our choice, the same as on the Heavy-Nosed Plane: the plane
+        // then glides at the speed of an easy throw. The numbers of the
+        // flight model are in
+        // docs/flight/README.md, "The trim of the presets".
+        // On the packet the keel lies between the two wings, so the left
+        // half is flap 2 and bends as a mountain.
+        bends: [
+            (
+                line: Through(((0.06635, 0.0)), ((0.0, 0.02))),
+                direction: Mountain,
+                angle: 8.0,
+                flaps: Only([2]),
+            ),
+            (
+                line: Through(((0.14955, 0.0)), ((0.2159, 0.02))),
+                direction: Valley,
+                angle: 8.0,
+                flaps: Only([0]),
+            ),
+        ],
+        // The axis runs along the wing fold of the right half toward the
+        // nose. The keel lies left of it on the packet and hangs below the
+        // wings, so up points to the right.
+        orientation: (
+            axis: Through(((0.14955, 0.0)), ((0.14955, 0.1))),
+            up: RightOfAxis,
+        ),
+    ),
+)

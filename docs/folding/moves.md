@@ -1,6 +1,9 @@
 # Folding: the moves of a program
 
-**A design that is not built.** Written 2026-12-13 for [request 194](../REQUESTS.md#r194) and [request 195](../REQUESTS.md#r195). Step [B2](../ROADMAP.md#step-b2) of the roadmap builds it. Until then the program stores a flat list of steps, as [the folding page](README.md#d6-the-fold-program-is-the-only-stored-state) and [model.md](model.md#41-the-parts-of-a-program) describe it.
+**A design that is partly built.** Written 2026-12-13 for [request 194](../REQUESTS.md#r194) and [request 195](../REQUESTS.md#r195). Step [B2](../ROADMAP.md#step-b2) of the roadmap builds it.
+
+- **Built (2026-12-13), beside the flat list:** the types of [section 1](#1-the-types) and their derivation in the module `moves` of `paper-fold` (`Move`, `Unit`, `Squash`, `fold_move`, `with_mirror`, `MoveError`, the counts, `run`), `regrouped` and `ungrouped` over a list of steps, and the copies in `crates/paper-fold/tests/flat/`. The [crate README](../../crates/paper-fold/README.md) describes them. `squash` gives the Zero Fighter's stored step 19 exactly, and step 18 only up to its last digits: the free line through (0.07400000000000002, 0.09375000000000001) at 225.00000000000003°, where the file has (0.074, 0.09375) at 225.0°. The paper after both is the same within a nanometre. Grouping is exact, so `regrouped` leaves these two steps single.
+- **Not built:** `FoldProgram` still stores `steps: Vec<Step>`, as [the folding page](README.md#d6-the-fold-program-is-the-only-stored-state) and [model.md](model.md#41-the-parts-of-a-program) describe it. `FoldFailure::Move`, the four edit functions, the file version 2, the rewritten presets, the fold screen and the journal are not built.
 
 Today a fold program is a flat list of steps. Some things that the player makes in one act are several steps in that list, and nothing in the program says that they belong together:
 
@@ -220,6 +223,9 @@ pub enum MoveError {
     Squash(SquashError<FoldError>),
     /// `Mirrored(Squash)`: the same places; a step is refused as a pair.
     SquashPair(SquashError<PairError>),
+    /// `with_mirror` of a squash: made once, one step has a partner and the
+    /// other is its own mirror image, so it is neither mirrored nor single.
+    PartlyMirrored { paired: SquashStep, steps: Box<[Step; 2]> },
 }
 
 impl MoveError {
@@ -321,6 +327,17 @@ The other order would be the squash of one side (two steps) and then the squash 
 **Why this order.** It needs no new search. A partner is defined for a step on paper that lies symmetric before that step ([D19](README.md#d19-mirrored-folds-are-defined-on-the-sheet)). In the chosen order that holds twice: before the reverse fold, and again after both reverse folds. In the other order the second squash would start on paper that is not symmetric, and the engine would need a new function "the partner of a squash" with its own search and its own failures. The chosen rule also serves every unit that may come later: a unit is a recipe that builds steps one after the other, and a mirrored move folds each of them as a pair. And it is the order of the four steps that the fold screen makes today, so squashes made with "Mirror" on in older files can be recognised.
 
 **When it is refused.** Where a step of the squash has no partner. The nose lock of the Zero Fighter shows it: its squash opens the nose at the keel, which lies on the mirror line. The engine's answers for the two stored steps (from `engine_dump`): the reverse fold is its own mirror image, and the fold over the hinge has none (`NotAMirrorImage`), because it folds one side of the nose only. A squash at the keel is lopsided on the sheet. It is a single move, and the paper is not symmetric after it.
+
+### A mirrored squash is folded as a pair, not as a single squash plus partners
+
+**Rule.** `Mirrored(Squash(q))` runs `squash` once, and folds each of its two steps together with its partner as it goes. It is not `Single(Squash(q))` with a partner added after each step. Two things follow:
+
+- The fold over the hinge is built on the packet after the reverse fold *and its partner*.
+- Where the flap opens in several ways ([D110](tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers)), a way counts only if both of its steps fold *with their partners*. So the mirrored squash can fold where `Single(Squash(q))` is refused as ambiguous, and its steps on one side can differ from those of `Single(Squash(q))`.
+
+**Why.** A partner is defined on paper that lies symmetric before the step ([D19](README.md#d19-mirrored-folds-are-defined-on-the-sheet)). After one reverse fold alone the paper is not symmetric, so the fold over the hinge must be found after both reverse folds. And a move folds all of its steps or none, so a way of opening whose partners do not fold is no way of this move.
+
+**For stored files.** A stored `Mirrored(Squash)` derives its steps from the paired fold. A reader must not derive one side from `Single` of the same squash. `regrouped` compares the paired derivation with the stored four steps, value for value, so an older file keeps exactly its steps either way.
 
 ### A step that needs no partner
 
@@ -738,6 +755,12 @@ Step [B2](../ROADMAP.md#step-b2) runs alone in `paper-app` (the roadmap says so)
 | 4, main session | The pages: [D6](README.md#d6-the-fold-program-is-the-only-stored-state), [D19](README.md#d19-mirrored-folds-are-defined-on-the-sheet), [D27](README.md#d27-what-the-fold-screen-decides-for-the-player), [D50](../interface/saving.md#d50-a-plane-file-is-a-versioned-envelope-around-the-fold-program), [D109](fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has), [D113](../interface/README.md#d113-the-squash-fold-is-a-move-of-the-list-and-a-tip-that-opens-at-several-folds-asks-which) and the crate READMEs describe the program as it is; this page's text moves into them and the page goes to the archive; [weakness 129](../WEAKNESSES.md#w129) leaves its list | `jumanji check`; the README tests | `docs/`, the `CLAUDE.md` and `README.md` of `paper-fold` and `paper-app` |
 
 **Frozen files.** No frozen source file is touched by the moves: not `crates/paper-geom/src/`, not `geometry.rs`, not `fixtures.rs`; `program.rs` is not frozen. `paper.rs` is touched by the other half of step [B2](../ROADMAP.md#step-b2), the paper's new values, not by this design. The workspace `Cargo.toml` needs no change: no new dependency. `docs/` and `crates/paper-fold/CLAUDE.md` (its lines on the only stored state and on undo) are frozen and belong to rounds 0 and 4 of the main session.
+
+**Left for the round that changes the file format** (named by the review of the move types):
+
+- `FlapChoice::Only` becomes a checked, sorted set without duplicates, so that one squash has one written form; today `All`, `Only([0])` and `Only([0, 0])` can give the same steps, and `regrouped` always picks `All`.
+- `FoldFailure::Move { at, error: MoveError }` replaces `RefusedMove` and `MoveFailure`; the two do not stay beside it.
+- `with_mirror` folds a squash up to three times (paired, alone, then `partner` per step); before the fold screen calls it on every pointer move, it reuses the single fold or the screen keeps the result.
 
 **The order inside round 1.** Removing the field `steps` breaks every reader at once. So the round is one branch by one agent: first the engine with a method that gives the single steps, then the readers, then the method goes.
 

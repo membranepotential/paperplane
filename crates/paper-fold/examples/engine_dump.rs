@@ -7,13 +7,15 @@
 //! For each, every public query is printed with `{:?}`, which writes floats
 //! exactly: the line of each step, its flaps, partner and preview, the
 //! landmarks, creases and layers of the packet, its FOLD file, the shape at
-//! several hinge angles, the partner of each bend, and the symmetry.
+//! several hinge angles, the partner of each bend, and the symmetry. The
+//! squash fold (`squash`) is tried at the line of every fold step and on
+//! every reverse fold followed by a fold, as a stored squash is written.
 //!
 //! ```text
 //! cargo run --release -p paper-fold --example engine_dump -- <out-file> [random programs, default 400]
 //! ```
 //!
-//! With 400 random programs the file is about 80 MB and takes a minute or two.
+//! With 400 random programs the file is about 95 MB and takes about two minutes.
 
 use std::error::Error;
 use std::fmt::Debug;
@@ -24,7 +26,7 @@ use std::path::{Path, PathBuf};
 use paper_fold::{
     Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineSpec, MirrorLine, Packet, Paper, PaperPoint, ReverseWay,
     Shape, SheetSize, Step, ViewFrom, flaps, fold, fold_pair, parse_program, partner, partner_bend, preview_step,
-    resolve_line, shape, symmetry,
+    resolve_line, shape, squash, symmetry,
 };
 use paper_geom::{Angle, DVec2, Grammage, Thickness};
 
@@ -41,11 +43,13 @@ impl Out {
 
 fn dump_steps(out: &mut Out, program: &FoldProgram, extra: &[Step]) -> Result<Packet> {
     let mut packet = Packet::unfolded(program.paper)?;
-    for (i, step) in program.steps.iter().chain(extra).enumerate() {
+    let all: Vec<&Step> = program.steps.iter().chain(extra).collect();
+    for (i, step) in all.iter().copied().enumerate() {
         out.put(&format!("step {i} resolve"), resolve_line(&packet, step.line()))?;
         out.put(&format!("step {i} flaps"), flaps(&packet, step.line()))?;
         out.put(&format!("step {i} partner"), partner(&packet, &program.mirror, step))?;
         out.put(&format!("step {i} pair"), fold_pair(&packet, &program.mirror, step))?;
+        dump_squashes(out, i, &packet, step, all.get(i + 1))?;
         let preview = preview_step(&packet, step);
         out.put(&format!("step {i} preview"), &preview)?;
         if let Ok(preview) = preview
@@ -55,6 +59,27 @@ fn dump_steps(out: &mut Out, program: &FoldProgram, extra: &[Step]) -> Result<Pa
         }
     }
     Ok(packet)
+}
+
+/// The squashes that `squash` folds on the packet before `step`: at the line
+/// of every fold, and where a reverse fold is followed by a fold, the squash
+/// whose two steps they may be (the hinge and direction of the fold, the
+/// spine of the reverse fold).
+fn dump_squashes(out: &mut Out, i: usize, packet: &Packet, step: &Step, next: Option<&&Step>) -> Result<()> {
+    if let Step::Fold { line, direction, flaps: chosen } = step {
+        out.put(&format!("step {i} squash at the fold"), squash(packet, line, chosen, *direction, None))?;
+    }
+    if let (Step::Reverse { spine, .. }, Some(Step::Fold { line, direction, .. })) = (step, next) {
+        out.put(
+            &format!("step {i} squash of reverse and fold"),
+            squash(packet, line, &FlapChoice::All, *direction, *spine),
+        )?;
+        out.put(
+            &format!("step {i} squash of reverse and fold, no spine"),
+            squash(packet, line, &FlapChoice::All, *direction, None),
+        )?;
+    }
+    Ok(())
 }
 
 /// The rectangle of the packet on the table.

@@ -1,0 +1,151 @@
+// Nakamura lock: a glider with a blunt, locked nose.
+// Paper: A4 copy paper, 80 g/m², portrait.
+// Sources: Exploratorium, "Paper Airplanes"
+// <https://annex.exploratorium.edu/exploring/paper/airplanes.html> for the
+// order of the steps, and CSIRO Double Helix, "Nakamura lock plane"
+// <https://blog.doublehelix.csiro.au/nakamura-lock-plane/> for the A4
+// distances (3 cm for the tip mark).
+// Uncertain: the tip distance is "about" in the sources; the Exploratorium
+// marks the tip at about 2.5 cm instead of 3 cm. The wing fold (steps 9, 10)
+// is not given as a line: the Exploratorium's step 8 picture draws it at a
+// slant, from near the top of the blunt nose to the trailing edge about
+// halfway between the centre fold and the open edge; Origami Way
+// <https://www.origamiway.com/plane-nakamura-lock-2.shtml> folds it from
+// the nose, so that the keel widens toward the tail; CSIRO only says the
+// creases lie "about two centimetres from the centre line". We fold it
+// 23 mm from the centre fold at the nose and 50 mm at the tail, our
+// reading of the Exploratorium picture. The lock fold (step 7) lies 7.7 mm
+// below the point where the corners meet, see there. The dihedral of the
+// shape is our choice; Origami Way tilts the wings "upwards a little". The
+// size of the bend of the rear corners is our choice, see there.
+//
+// Paper coordinates in metres: x along the 210 mm width, y along the 297 mm
+// height. The nose is the top edge. Landmarks: the corners first meet the
+// centre line at y = 0.297 - 0.105 = 0.192.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the centre line.
+        Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+        // 1, 2: Lay the top edge on the centre line on each side, so that
+        // each top corner lands on the centre line at y = 0.192. The sheet
+        // now looks like a house.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the roof down onto the walls, along the line where the
+        // two meet. The tip lands on the centre line at y = 0.087.
+        Fold(
+            line: Through(((0.0, 0.192)), ((0.21, 0.192))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 4: Mark the centre line 3 cm above the tip, at y = 0.117, with a
+        // crease across the packet.
+        Crease(Through(((0.0, 0.117)), ((0.21, 0.117)))),
+        // 5, 6: Fold each top corner of the packet down onto the mark. A
+        // short piece of the top edge stays flat between the two folds.
+        Fold(
+            line: PointOnto(moving: ((0.0, 0.192)), target: ((0.105, 0.117))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: PointOnto(moving: ((0.21, 0.192)), target: ((0.105, 0.117))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 7: Fold the tip that sticks out below the corners up over them:
+        // this locks the corners. The corner flaps cover the tip right below
+        // the point where they meet, so a fold there would have to pass
+        // through them. Real paper slides out from under them; our flat
+        // model cannot, so the fold line sits where the tip's edges leave
+        // the corner flaps: 7.7 mm lower, at y = 0.1093.
+        Fold(
+            line: Through(((0.15, 0.1093)), ((0.06, 0.1093))),
+            direction: Valley,
+            flaps: Only([1]),
+        ),
+        // 8: Fold in half along the centre line, the left half behind, so
+        // that all folded paper is on the outside.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 9: Fold the upper wing over, 23 mm from the centre fold at the
+        // nose and 50 mm at the tail.
+        Fold(
+            line: Through(((0.140937, 0.1)), ((0.155, 0.0))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 10: Fold the lower wing the other way, behind the packet.
+        Fold(
+            line: Through(((0.140937, 0.1)), ((0.155, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Open both wings to 5° of dihedral: 90° would be level.
+        hinges: [
+            (step: 9, angle: 85.0),
+            (step: 10, angle: 85.0),
+        ],
+        // Both rear corners of the wings are bent up by 10°, each a triangle
+        // of 40 mm along the trailing edge and 15 mm along the wing tip. The
+        // corner rises by 2.4 mm. The Exploratorium gives the advice: "If
+        // the nose drops and the plane dives into the ground, bend up the
+        // back of the wings. A little bend goes a long way." The angle is
+        // our choice. Without the bend the plane is nose-heavy and comes
+        // down like a dart; with it the plane balances at 5.8° and glides
+        // at 5.4 m/s, the speed of an easy throw. The Exploratorium says to
+        // toss it gently first. Until 2026-12 the angle was 2°: the fold
+        // engine then set the bent corner a step of several layers off the
+        // wing, and in the flight model that worked like a larger bend.
+        // Without that step, 10° gives the balance the plane had with it
+        // (6.0°). The numbers of the flight model are in
+        // docs/flight/README.md, "The trim of the presets". The
+        // right half lies on top of the packet, so the corner of the left
+        // half is flap 1 and bends as a mountain.
+        bends: [
+            (
+                line: Through(((0.04, 0.0)), ((0.0, 0.015))),
+                direction: Mountain,
+                angle: 10.0,
+                flaps: Only([1]),
+            ),
+            (
+                line: Through(((0.17, 0.0)), ((0.21, 0.015))),
+                direction: Valley,
+                angle: 10.0,
+                flaps: Only([0]),
+            ),
+        ],
+        // The axis runs along the wing fold of the right half toward the
+        // nose. The keel lies left of it on the packet and hangs below the
+        // wings, so up points to the right.
+        orientation: (
+            axis: Through(((0.155, 0.0)), ((0.140937, 0.1))),
+            up: RightOfAxis,
+        ),
+    ),
+)

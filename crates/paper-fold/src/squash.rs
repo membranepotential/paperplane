@@ -22,9 +22,10 @@ use crate::cut::{Cut, Part, cut_for, flaps_holding, settle};
 use crate::guide::GuideLine;
 use crate::joined::{Joined, joined_pairs};
 use crate::motion::{Opening, Tip, same_line};
+use crate::moves::Folded;
 use crate::rules::require_a_fold;
 use crate::step::no_spine;
-use crate::{Direction, Facet, FlapChoice, FoldError, LineSpec, Packet, PaperPoint, ReverseWay, Step, fold_step};
+use crate::{Direction, Facet, FlapChoice, FoldError, LineSpec, Packet, PaperPoint, ReverseWay, Step};
 
 /// A squash fold as the two steps that make it, see [`squash`].
 #[derive(Debug, Clone, PartialEq)]
@@ -36,9 +37,11 @@ pub struct SquashFold {
     pub after: Packet,
 }
 
-/// Why one of the two steps of a squash fold cannot be made.
+/// Why one of the two steps of a squash fold cannot be made. `E` is the
+/// refusal of a step: a [`FoldError`] for a squash made once, a
+/// [`crate::PairError`] for a squash made with its mirror image (D130).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum StepRefused {
+pub enum StepRefused<E = FoldError> {
     /// No choice of flaps on the line of the step moves the paper that the
     /// squash fold must move there, and nothing else: other paper is joined
     /// to it.
@@ -46,12 +49,12 @@ pub enum StepRefused {
     NoSuchFlaps,
     /// The engine refuses the step.
     #[error("{error}")]
-    Refused { step: Box<Step>, error: FoldError },
+    Refused { step: Box<Step>, error: E },
 }
 
-/// Why a flap cannot be squashed.
+/// Why a flap cannot be squashed. `E` as for [`StepRefused`].
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum SquashError {
+pub enum SquashError<E = FoldError> {
     /// The paper chosen at the hinge is no flap to squash: the hinge line
     /// cannot be built, the flaps are not there, or the flap does not open
     /// at one spine that runs to the hinge ([`FoldError::NoSpine`], with
@@ -62,11 +65,11 @@ pub enum SquashError {
     /// The reverse fold that opens the flap. Places are named on the packet
     /// that was passed in.
     #[error("the reverse fold that opens the flap: {0}")]
-    Open(StepRefused),
+    Open(StepRefused<E>),
     /// The fold that lays one side over the hinge. Places are named on the
     /// packet after `open`.
     #[error("the fold over the hinge: {refused}")]
-    Flatten { open: Box<Step>, refused: StepRefused },
+    Flatten { open: Box<Step>, refused: StepRefused<E> },
 }
 
 /// The packet cut for a fold of the chosen flaps along a line, as the rules
@@ -174,17 +177,24 @@ impl FlapAtHinge {
     /// fold. If that fold moved paper that the construction of the hinge
     /// stands on, the construction gives another line there, or none. The
     /// fold then states the hinge as a free line where it lay.
-    fn squash(&self, packet: &Packet, hinge: &LineSpec, direction: Direction) -> Result<SquashFold, SquashError> {
+    fn squash<E>(
+        &self,
+        packet: &Packet,
+        hinge: &LineSpec,
+        direction: Direction,
+        fold: &impl Fn(&Packet, &Step) -> Result<Folded, E>,
+    ) -> Result<[Folded; 2], SquashError<E>> {
         let reverse =
             |flaps| Step::Reverse { line: self.halfway(), way: ReverseWay::Inside, flaps, spine: Some(self.spine) };
-        let (open, opened) = make(packet, &self.halfway(), &self.flap, reverse).map_err(SquashError::Open)?;
+        let open = make(packet, &self.halfway(), &self.flap, reverse, fold).map_err(SquashError::Open)?;
+        let opened = open.after();
         let still_there = constructed_line(opened.paper(), opened.facets(), hinge);
         let hinge =
             if still_there.is_ok_and(|line| same_line(&line, &self.hinge)) { *hinge } else { self.hinge_as_it_lay() };
         let over = |flaps| Step::Fold { line: hinge, direction, flaps };
-        match make(&opened, &hinge, &self.side, over) {
-            Ok((flatten, after)) => Ok(SquashFold { steps: [open, flatten], after }),
-            Err(refused) => Err(SquashError::Flatten { open: Box::new(open), refused }),
+        match make(opened, &hinge, &self.side, over, fold) {
+            Ok(flatten) => Ok([open, flatten]),
+            Err(refused) => Err(SquashError::Flatten { open: Box::new(open.first.0), refused }),
         }
     }
 }
@@ -199,15 +209,15 @@ fn holds(paper: &[ConvexPolygon], outline: &ConvexPolygon) -> bool {
     paper.iter().any(|part| part.contains(outline.centroid()))
 }
 
-/// Builds one step of a squash fold and folds it. `paper` is what it must
-/// move, on the sheet.
-fn make(
+/// Builds one step of a squash fold and folds it with `fold`. `paper` is
+/// what it must move, on the sheet.
+fn make<E>(
     packet: &Packet,
     line: &LineSpec,
     paper: &[ConvexPolygon],
     step: impl FnOnce(FlapChoice) -> Step,
-) -> Result<(Step, Packet), StepRefused> {
-    let refused = |step: &Step, error| StepRefused::Refused { step: Box::new(step.clone()), error };
+    fold: &impl Fn(&Packet, &Step) -> Result<Folded, E>,
+) -> Result<Folded, StepRefused<E>> {
     let constructed = constructed_line(packet.paper(), packet.facets(), line);
     // A line that cannot be built is refused by the step itself.
     let flaps = match constructed {
@@ -216,8 +226,7 @@ fn make(
         Err(_) => FlapChoice::All,
     };
     let step = step(flaps);
-    let after = fold_step(packet, &step).map_err(|error| refused(&step, error))?;
-    Ok((step, after))
+    fold(packet, &step).map_err(|error| StepRefused::Refused { step: Box::new(step), error })
 }
 
 /// Squashes a flap: the two steps that do it, and the packet after them.
@@ -245,10 +254,31 @@ pub fn squash(
     direction: Direction,
     spine: Option<PaperPoint>,
 ) -> Result<SquashFold, SquashError> {
+    let alone = |packet: &Packet, step: &Step| Folded::alone(packet, step);
+    let [open, flatten] = squash_with(packet, hinge, flaps, direction, spine, &alone)?;
+    let after = flatten.after().clone();
+    Ok(SquashFold { steps: [open.first.0, flatten.first.0], after })
+}
+
+/// [`squash`], with each of its two steps folded by `fold`: alone, or
+/// together with its partner for a mirrored squash (D130). Where the flap
+/// opens in several ways, a way counts if every step that `fold` makes
+/// folds.
+pub(crate) fn squash_with<E>(
+    packet: &Packet,
+    hinge: &LineSpec,
+    flaps: &FlapChoice,
+    direction: Direction,
+    spine: Option<PaperPoint>,
+    fold: &impl Fn(&Packet, &Step) -> Result<Folded, E>,
+) -> Result<[Folded; 2], SquashError<E>> {
     let cut = FoldCut::of(packet, hinge, flaps).map_err(SquashError::Flap)?;
     let (pieces, moving) = cut.pieces();
     let no_flap = |none| SquashError::Flap(no_spine(&cut.parts, none));
     let named = spine.map(|PaperPoint(point)| point);
     let ways = Tip::of(&pieces, &cut.joined, &cut.line, &moving).opening(named).map_err(no_flap)?;
-    ways.fold(|opening| FlapAtHinge::of(&cut, opening, direction, spine).squash(packet, hinge, direction), no_flap)
+    ways.fold(
+        |opening| FlapAtHinge::of(&cut, opening, direction, spine).squash(packet, hinge, direction, fold),
+        no_flap,
+    )
 }
