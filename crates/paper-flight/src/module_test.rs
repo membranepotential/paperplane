@@ -4,7 +4,7 @@
 //!
 //! Inside a folder, the modules add to the types of their `mod.rs` and use
 //! its items (`impl FlightModel` in `handling/steady.rs`, `Strip` in
-//! `lattice/strips.rs`), so they name it; only the siblings must not form a
+//! `air/lattice/strips.rs`), so they name it; only the siblings must not form a
 //! cycle, as in `core/`, `window/` and `state/` of `paper-app`.
 //!
 //! Between the top-level modules, two cycles stay, [`KNOWN_CYCLES`]: they
@@ -27,7 +27,7 @@ type Graph = BTreeMap<String, BTreeSet<String>>;
 const KNOWN_CYCLES: [&[&str]; 2] = [&["flex", "structure", "sim"], &["sim", "structure"]];
 
 /// The folders of `src` that hold modules.
-const FOLDERS: [&str; 7] = ["air", "flex", "flex/targets", "handling", "lattice", "sim", "structure"];
+const FOLDERS: [&str; 7] = ["air", "air/lattice", "flex", "flex/targets", "handling", "sim", "structure"];
 
 fn src() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")

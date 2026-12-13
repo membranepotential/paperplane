@@ -6,7 +6,7 @@
 use paper_geom::DVec3;
 
 use super::{Flow, ForceTorque, air_load_and_kept, kept, power};
-use crate::lattice::Lattice;
+use crate::air::lattice::Lattice;
 use crate::linalg::{Mat6, apply};
 
 /// The shares of the air loads that the guard on their power kept in one

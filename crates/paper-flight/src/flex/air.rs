@@ -32,10 +32,10 @@ use super::COORDINATE_ROOM;
 use super::mesh::Mesh;
 use super::modes::Mode;
 use super::motion::{RigidMotion, Weighted, fit};
+use crate::air::lattice::{KeptVortex, Lattice, PaperMotion, PieceVortices, Strip};
 use crate::air::{
     EnergyGuard, Flow, Pose, StripLoad, StripParts, lattice_changes, lattice_weights, power, strip_parts,
 };
-use crate::lattice::{KeptVortex, Lattice, PaperMotion, PieceVortices, Strip};
 
 /// A triangle of the mesh can lie under a strip only if its
 /// normal is within 37° of theirs: `|n · n'|` at least this. The flat parts

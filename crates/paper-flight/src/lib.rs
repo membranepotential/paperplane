@@ -4,7 +4,6 @@ mod added_mass;
 mod air;
 pub mod flex;
 mod handling;
-mod lattice;
 mod linalg;
 mod mass;
 mod model;

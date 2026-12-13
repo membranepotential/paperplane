@@ -6,6 +6,8 @@
 //! This file names the terms of a strip's load ([`AirLoad`]), blends the
 //! six lattices and sums the loads of their strips.
 //!
+//! - [`lattice`]: the vortex lattice of attached flow, solved once per
+//!   plane and direction of the air, with its sheets and strips.
 //! - [`strip`]: the terms of the load on one strip ([`strip_load`]) and
 //!   their two groups ([`AirLoad::groups`]).
 //! - [`guard`]: the guard that keeps the air from adding energy to the
@@ -15,13 +17,14 @@
 //!   plane, [`PlaneAirLoad::of_strips`] for strip loads summed elsewhere.
 
 pub(crate) mod guard;
+pub(crate) mod lattice;
 mod plane;
 mod strip;
 
 use paper_geom::DVec3;
 
 use crate::AeroParams;
-use crate::lattice::{DIRECTIONS, KeptVortex, Lattice, PaperMotion, PieceVortices, Strip, motion, products};
+use crate::air::lattice::{DIRECTIONS, KeptVortex, Lattice, PaperMotion, PieceVortices, Strip, motion, products};
 use crate::surface::Surface;
 
 pub(crate) use guard::{EnergyGuard, kept, power};
@@ -280,7 +283,7 @@ impl Pose {
 /// loads of its vortices on the bent paper against the stored load of the
 /// stiff strip. Fills `changes`, one entry per strip. `bent` gives, for each
 /// piece of the band in turn, the loads of
-/// [`PieceVortices::bent_loads`](crate::lattice::PieceVortices::bent_loads)
+/// [`PieceVortices::bent_loads`](crate::air::lattice::PieceVortices::bent_loads)
 /// at the motion of `flow`.
 pub(crate) fn lattice_changes(
     lattice: &Lattice,
@@ -458,7 +461,7 @@ impl StripLoad {
 mod tests {
     use super::*;
     use crate::FlightModel;
-    use crate::lattice::tests::{air, lattice, rectangle, turned};
+    use crate::air::lattice::tests::{air, lattice, rectangle, turned};
     use paper_geom::DMat3;
 
     fn loads(lattices: &[Lattice; 6], air: DVec3, omega: DVec3, params: &AeroParams) -> (DVec3, DVec3) {
