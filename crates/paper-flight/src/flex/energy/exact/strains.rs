@@ -1,6 +1,6 @@
 //! Green's strain of the mesh's triangles split by its order in the
 //! displacement from the stiff shape: what the coupled modes of the
-//! experiments E2 and E3 are built from (`flex::probe::coupled`).
+//! experiments E2 and E3 are built from (`paper-lab`, `bending/coupled.rs`).
 
 use paper_geom::DVec3;
 

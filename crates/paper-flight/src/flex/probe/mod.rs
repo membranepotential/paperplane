@@ -27,8 +27,6 @@
 //!   experiment (D106).
 //! - [`release_load`]: the owner's dart under the air's load at release,
 //!   with exact angles and with the bending shapes (experiment E3).
-//! - [`candidate`]: candidate 1 of D106 against the test set for a method
-//!   (experiment E2).
 //! - [`coupling`]: three couplings of the air to the modes, and the hinge
 //!   moment of the tab.
 //! - [`chordwise`]: corrections by thin aerofoil theory for the bending
@@ -36,7 +34,6 @@
 //! - [`thrown_sheet`]: the owner's throws of a blank sheet on 2026-12-12,
 //!   in numbers (`docs/flight/blank-sheet.md`).
 
-mod candidate;
 mod chordwise;
 mod coin;
 mod coupled;
@@ -60,7 +57,7 @@ use super::model::MeshModel;
 use super::motion::Weighted;
 use super::run::balance;
 use super::*;
-use crate::aero::{Flow, Terms};
+use crate::aero::Flow;
 use crate::lattice::PaperMotion;
 use crate::linalg::symmetric_eigen;
 use crate::structure::{MemberState, StiffnessParams, Structure};
@@ -107,7 +104,6 @@ fn flow_at(params: &AeroParams, speed: f64, alpha: f64) -> Flow<'_> {
         density: 1.225,
         viscosity: 1.4607e-5,
         params,
-        terms: Terms::ALL,
     }
 }
 

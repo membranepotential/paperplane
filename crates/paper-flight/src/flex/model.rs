@@ -164,25 +164,6 @@ impl FlexModel {
         Ok(FlexModel::of_shapes(plane, structure, &built, modes))
     }
 
-    /// As [`FlexModel::on_mesh`], with the bending shapes `shapes` in place
-    /// of the mesh's lowest modes: the experiments of D106
-    /// (`docs/flight/next-model.md`) fly other sets of shapes. Each shape
-    /// has a pattern per point of the mesh, and they are orthogonal in the
-    /// mass and in the stiffness.
-    #[cfg(test)]
-    pub(crate) fn with_shapes(
-        plane: &PlaneGeometry,
-        structure: Structure,
-        layers: Layers,
-        edge: f64,
-        shapes: Vec<Mode>,
-    ) -> Result<FlexModel, FlexError> {
-        assert!(shapes.len() <= COORDINATE_ROOM, "room for at most {COORDINATE_ROOM} shape coordinates");
-        let built = FlexModel::mesh_of(plane, &structure, layers, edge)?;
-        assert!(shapes.iter().all(|s| s.pattern.len() == built.mesh.points.len()), "shapes of another mesh");
-        Ok(FlexModel::of_shapes(plane, structure, &built, shapes))
-    }
-
     /// The mesh of `plane`, checked against the mass and inertia of the
     /// flight model.
     fn mesh_of(

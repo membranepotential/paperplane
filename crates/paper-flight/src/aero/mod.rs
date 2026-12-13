@@ -13,14 +13,9 @@
 //! - [`plane`]: the whole load of the air on the plane in one state, with
 //!   the force of the turning air (D103): [`plane_air_load`] for the stiff
 //!   plane, [`PlaneAirLoad::of_strips`] for strip loads summed elsewhere.
-//! - `probe`, in tests only: experiment E4, the moment of Andersen and
-//!   others in place of the model's own, and the terms that the probe of
-//!   the thrown sheet leaves out one at a time.
 
 mod guard;
 mod plane;
-#[cfg(test)]
-pub(crate) mod probe;
 mod strip;
 
 use paper_geom::DVec3;
@@ -69,34 +64,6 @@ pub(crate) struct Flow<'a> {
     pub density: f64,
     pub viscosity: f64,
     pub params: &'a AeroParams,
-    /// Which terms of the load are summed: [`Terms::ALL`] in every flight.
-    pub terms: Terms,
-}
-
-/// Which terms of the air's load are summed. The program sums every one,
-/// [`Terms::ALL`]; an investigation leaves one out by passing another value
-/// with the [`Flow`] (the probe of the thrown sheet,
-/// `docs/flight/blank-sheet.md`, "One term at a time"). The other terms of
-/// the strip model (D10, D11) cannot be left out: no investigation needed
-/// that.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Terms {
-    /// The lattice sees the turning of the plane, so attached flow damps or
-    /// drives a turn (D10). Without it the lattice sees the air of a plane
-    /// that does not turn.
-    pub lattice_turning: bool,
-    /// The force of the turning air (D103).
-    pub turning_air: bool,
-    /// The guard on the power of the air loads (D11, "The blend"; D103): on
-    /// the strip loads of the stiff plane and on the force of the turning
-    /// air. The strip loads of a bent plane keep theirs (`flex/air.rs`), and
-    /// so do the loads per surface and the polar.
-    pub guard: bool,
-}
-
-impl Terms {
-    /// Every term: the model as the program flies it.
-    pub(crate) const ALL: Terms = Terms { lattice_turning: true, turning_air: true, guard: true };
 }
 
 /// The air load on one strip.
@@ -244,8 +211,7 @@ pub(crate) fn strip_air_loads<'a>(
     flow: &'a Flow,
     pose: impl Fn(usize, usize) -> Option<Pose> + Copy + 'a,
 ) -> impl Iterator<Item = WeightedAirLoad> + 'a {
-    let seen = if flow.terms.lattice_turning { flow.omega } else { DVec3::ZERO };
-    let products = products(&motion(flow.air, seen));
+    let products = products(&motion(flow.air, flow.omega));
     let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
     lattices.iter().zip(weights).enumerate().filter(|(_, (_, weight))| *weight > 0.0).flat_map(
         move |(index, (lattice, weight))| {
@@ -363,10 +329,6 @@ pub(crate) struct ForceParts {
 /// ([`SurfaceLoad::per_surface`]), the parts of the force for the polar.
 /// The flight itself sums the strips without keeping them
 /// ([`air_load_and_kept`]), to the same bits.
-///
-/// The guard acts whatever the flow's [`Terms`] say, as the read-outs have
-/// always had it: a probe that leaves the guard out of the flight still
-/// reads guarded loads per surface.
 pub(crate) struct StripAirLoads {
     loads: Vec<WeightedAirLoad>,
     /// The sums of the attached loads and of the other loads over all
@@ -433,7 +395,7 @@ pub(crate) fn air_load(lattices: &[Lattice; 6], flow: &Flow) -> (DVec3, DVec3) {
 /// of loads down (the smaller factor of the two groups).
 pub(crate) fn air_load_and_kept(lattices: &[Lattice; 6], flow: &Flow) -> ((DVec3, DVec3), f64) {
     let sums = group_sums(strip_parts(lattices, flow, stiff));
-    let guard = if flow.terms.guard { energy_guard(sums, flow) } else { EnergyGuard::OFF };
+    let guard = energy_guard(sums, flow);
     let [attached, rest] = sums;
     let load = (attached.0 * guard.attached + rest.0 * guard.rest, attached.1 * guard.attached + rest.1 * guard.rest);
     (load, guard.attached.min(guard.rest))
@@ -500,7 +462,7 @@ mod tests {
     use paper_geom::DMat3;
 
     fn loads(lattices: &[Lattice; 6], air: DVec3, omega: DVec3, params: &AeroParams) -> (DVec3, DVec3) {
-        let flow = Flow { air, omega, density: 1.225, viscosity: 1.46e-5, params, terms: Terms::ALL };
+        let flow = Flow { air, omega, density: 1.225, viscosity: 1.46e-5, params };
         StripAirLoads::new(lattices, &flow)
             .strips()
             .fold((DVec3::ZERO, DVec3::ZERO), |sum, load| (sum.0 + load.force, sum.1 + load.torque))
@@ -584,7 +546,6 @@ mod tests {
             density: 1.225,
             viscosity: 1.46e-5,
             params: &params,
-            terms: Terms::ALL,
         };
         let guard = |share: f64| StripAirLoads::new(&lattices, &flow(share)).guard;
         let steps = 3000;
@@ -687,7 +648,6 @@ mod tests {
             density: 1.225,
             viscosity: 1.4607e-5,
             params,
-            terms: Terms::ALL,
         }
     }
 

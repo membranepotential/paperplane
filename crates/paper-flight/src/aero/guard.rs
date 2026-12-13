@@ -40,12 +40,6 @@ pub(crate) struct EnergyGuard {
 }
 
 impl EnergyGuard {
-    /// A guard that keeps every load: for a flow whose [`Terms`] leave the
-    /// guard out.
-    ///
-    /// [`Terms`]: super::Terms
-    pub(crate) const OFF: EnergyGuard = EnergyGuard { attached: 1.0, rest: 1.0 };
-
     /// `attached` and `rest` are the powers that the two groups of loads put
     /// into the motion, in watts; negative while they take energy out.
     pub(crate) fn new(attached: f64, rest: f64) -> EnergyGuard {

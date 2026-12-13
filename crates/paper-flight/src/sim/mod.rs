@@ -16,8 +16,6 @@
 //! - [`record`]: a whole flight as a [`Trajectory`].
 //! - [`paper`]: the one place that chooses how a throw of stiff or
 //!   bending paper flies ([`PaperFlight::new`], D68, D73).
-//! - `probe`, in tests only: experiment E4, the plates of Andersen and
-//!   others and the presets with the paper's moment.
 
 mod checked;
 mod fold_up;
@@ -25,8 +23,6 @@ mod hall;
 mod input;
 mod integrator;
 mod paper;
-#[cfg(test)]
-mod probe;
 mod record;
 
 use std::sync::Arc;
@@ -35,7 +31,7 @@ use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
 use crate::aero::{
-    Flow, ForceTorque, Kept, PlaneAirLoad, StripAirLoads, SurfaceLoad, Terms, air_load_and_kept, plane_air_load,
+    Flow, ForceTorque, Kept, PlaneAirLoad, StripAirLoads, SurfaceLoad, air_load_and_kept, plane_air_load,
 };
 use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};
 use crate::linalg::{Mat6, apply, inverse};
@@ -125,9 +121,6 @@ struct Equations {
     /// Inverse of the mass matrix of plane and added mass. It acts on force
     /// and torque about the centre of mass, both in the body frame.
     inverse_inertia: Mat6,
-    /// The terms of the air's load that the flight sums: all of them, but
-    /// in a probe that leaves one out.
-    terms: Terms,
 }
 
 /// The kind of a flight (D68): what its step advances, which plane the air
@@ -204,23 +197,12 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
     ) -> Result<Self, SimulationError> {
-        Simulation::new_with_terms(model, throw, environment, params, Terms::ALL)
-    }
-
-    /// [`Simulation::new`], with the air summing the terms `terms`.
-    pub(crate) fn new_with_terms(
-        model: FlightModel,
-        throw: ThrowParams,
-        environment: Environment,
-        params: AeroParams,
-        terms: Terms,
-    ) -> Result<Self, SimulationError> {
         check_input(&throw, &environment, &params)?;
         let state = throw.release();
         check_start(&model, &environment.hall, &state)?;
         let inverse_inertia = inverse(&total_inertia(&model, environment.air_density));
         Ok(Simulation {
-            equations: Equations { model, environment, params, inverse_inertia, terms },
+            equations: Equations { model, environment, params, inverse_inertia },
             state,
             time: 0.0,
             ending: None,
@@ -244,19 +226,7 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
     ) -> Result<Self, SimulationError> {
-        Simulation::bending(flex, throw, environment, params, Kind::Flexible, Terms::ALL)
-    }
-
-    /// [`Simulation::flexible`], with the air summing the terms `terms`.
-    #[cfg(test)]
-    pub(crate) fn flexible_with_terms(
-        flex: Arc<FlexModel>,
-        throw: ThrowParams,
-        environment: Environment,
-        params: AeroParams,
-        terms: Terms,
-    ) -> Result<Self, SimulationError> {
-        Simulation::bending(flex, throw, environment, params, Kind::Flexible, terms)
+        Simulation::bending(flex, throw, environment, params, Kind::Flexible)
     }
 
     /// A flight of the stiff plane that ends by folding up as a flexible
@@ -278,7 +248,7 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
     ) -> Result<Self, SimulationError> {
-        Simulation::bending(flex, throw, environment, params, Kind::Watched, Terms::ALL)
+        Simulation::bending(flex, throw, environment, params, Kind::Watched)
     }
 
     /// A flight of `kind` with the bending of `flex`, or a stiff one if
@@ -289,10 +259,9 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
         kind: fn(Bending) -> Kind,
-        terms: Terms,
     ) -> Result<Self, SimulationError> {
         let model = flex.structure().model().clone();
-        let mut simulation = Simulation::new_with_terms(model, throw, environment, params, terms)?;
+        let mut simulation = Simulation::new(model, throw, environment, params)?;
         if flex.coordinates() > 0 {
             let folding = FoldWatch::new(flex.structure().parts().len());
             let flexing = Flexing::new(flex, &simulation.equations.flow(&simulation.state));
@@ -530,7 +499,6 @@ impl Equations {
             density: self.environment.air_density,
             viscosity: self.environment.kinematic_viscosity,
             params: &self.params,
-            terms: self.terms,
         }
     }
 
@@ -617,13 +585,6 @@ impl Equations {
         // the flight has always made.
         let force = air.strips.force + gravity - omega.cross(v * self.model.mass() + air.air_momentum);
         let torque = air.strips.torque - omega.cross(self.model.inertia() * omega);
-        // Experiment E4, in tests only (`aero/probe.rs`): Munk's moment and
-        // the braking torque of Andersen and others, if the switch asks.
-        #[cfg(test)]
-        let torque = match crate::aero::probe::moment().plane_torque(&self.model, flow, self.environment.gravity) {
-            Some(added) => torque + added,
-            None => torque,
-        };
         let change = apply(&self.inverse_inertia, &[force.x, force.y, force.z, torque.x, torque.y, torque.z]);
         // `change` holds the rates of the body-frame components. The world
         // sees the velocity turn with the body as well.

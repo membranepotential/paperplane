@@ -411,7 +411,6 @@ fn groups(air: BentAir, parts: impl Iterator<Item = StripParts>) -> [Load; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::aero::Terms;
 
     #[test]
     fn the_closest_point_of_a_triangle_is_found_inside_and_on_its_edges() {
@@ -454,7 +453,6 @@ mod tests {
             density: 1.225,
             viscosity: 1.4607e-5,
             params: &params,
-            terms: Terms::ALL,
         };
         let sizes = [0.0; 3];
         let rates = [0.3, -0.7, 0.4];
