@@ -47,7 +47,7 @@ simulate(...) runs the same steps until the landing and records them ──▶ T
 inside a step, four times (RK4):
   state ── Flow (with the Terms summed, all of them) ── plane_air_load (stiff)
            or bent_load + PlaneAirLoad::of_strips (bending)
-        ──▶ PlaneAirLoad ── Simulation::motion_rate adds gravity and the body's turning ──▶ rates
+        ──▶ PlaneAirLoad ── Equations::motion_rate adds gravity and the body's turning ──▶ rates
 
 FlightModel ── handling() ──▶ Handling          once per plane: balance, trim, glide, stall, yaw
 FlightModel ── Structure::new ──▶ Structure     once per plane: the members that can bend

@@ -546,7 +546,7 @@ The attitude is built in this order: pitch offset, yaw offset, then bank. The ba
 
 **Input checks.** A flight starts only if every number is finite and in its range (speed 0 to 60 m/s, spin up to 100 rad/s, the back wall behind the throw line and the far wall in front of it, walls and roof deeper than the arches, and so on) and if every corner of the plane lies inside the hall at release. Otherwise the simulation returns an error that names the quantity or the side of the hall. A recorded flight lasts at most 600 s.
 
-**Wind.** There is none. The air is at rest in the hall, and the code has no term for moving air (`Simulation::flow`). A wind would be a function from position and time to air velocity that enters the air velocity of each strip; it is not built.
+**Wind.** There is none. The air is at rest in the hall, and the code has no term for moving air (`Equations::flow` in `sim/mod.rs`). A wind would be a function from position and time to air velocity that enters the air velocity of each strip; it is not built.
 
 **Landing.** The flight ends when any corner of the plane touches the floor, a wall, the roof or a beam under it ([D93](#d93-one-hall-for-the-flight-and-the-picture)). While the centre of mass is farther from every surface than the farthest corner is from the centre of mass, the corners are not looked at. The result is the horizontal distance from the throw line to the first point of contact, and the time aloft. Sliding and bouncing are not simulated.
 

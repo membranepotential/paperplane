@@ -5,6 +5,7 @@
 use paper_geom::{DQuat, DVec3};
 
 use crate::RigidState;
+use crate::aero::Kept;
 use crate::flex::Coordinates;
 
 /// Time derivative of a [`RigidState`].
@@ -117,12 +118,15 @@ impl Integrated for Bent {
 }
 
 /// Classic fourth-order Runge–Kutta, then the quaternion back to unit length
-/// (D12).
-pub(super) fn rk4_step<S: Integrated>(state: &S, h: f64, rate: impl Fn(&S) -> S::Rate) -> S {
-    let k1 = rate(state);
-    let k2 = rate(&state.advance(&k1, h / 2.0));
-    let k3 = rate(&state.advance(&k2, h / 2.0));
-    let k4 = rate(&state.advance(&k3, h));
+/// (D12). `rate` gives the time derivative of a state and the shares of the
+/// air loads that the guard on their power kept in it; the step returns the
+/// smallest shares of its four evaluations beside the state.
+pub(super) fn rk4_step<S: Integrated>(state: &S, h: f64, rate: impl Fn(&S) -> (S::Rate, Kept)) -> (S, Kept) {
+    let (k1, kept1) = rate(state);
+    let (k2, kept2) = rate(&state.advance(&k1, h / 2.0));
+    let (k3, kept3) = rate(&state.advance(&k2, h / 2.0));
+    let (k4, kept4) = rate(&state.advance(&k3, h));
     let sum = S::weighted([(1.0, k1), (2.0, k2), (2.0, k3), (1.0, k4)]);
-    state.advance(&sum, h / 6.0).finished()
+    let kept = [kept1, kept2, kept3, kept4].into_iter().fold(Kept::ALL, Kept::min);
+    (state.advance(&sum, h / 6.0).finished(), kept)
 }

@@ -29,7 +29,6 @@ mod paper;
 mod probe;
 mod record;
 
-use std::cell::Cell;
 use std::sync::Arc;
 
 use paper_geom::{DQuat, DVec3};
@@ -101,18 +100,31 @@ impl Ending {
 /// ([`Simulation::stiff_watched`]).
 #[derive(Debug, Clone)]
 pub struct Simulation {
-    model: FlightModel,
-    environment: Environment,
-    params: AeroParams,
-    /// Inverse of the mass matrix of plane and added mass. It acts on force
-    /// and torque about the centre of mass, both in the body frame.
-    inverse_inertia: Mat6,
+    /// What the rates of the state are computed from: the same in every
+    /// step of the flight.
+    equations: Equations,
     state: RigidState,
     time: f64,
     landing: Option<Landing>,
     guard: EnergyGuardActivity,
     /// The bending of a flexible or watched flight; `None` for a stiff one.
     flex: Option<Bending>,
+}
+
+/// The equations of motion of one flight (D10, D12, D46): the plane, the
+/// air, the parameters of the force model and the mass matrix, fixed from
+/// release to landing. The rates of a state are pure functions of these and
+/// the state. What an evaluation finds on the way, the shares the guard on
+/// the power of the air loads kept, it returns beside the rate; the step
+/// counts them ([`Simulation::energy_guard`]).
+#[derive(Debug, Clone)]
+struct Equations {
+    model: FlightModel,
+    environment: Environment,
+    params: AeroParams,
+    /// Inverse of the mass matrix of plane and added mass. It acts on force
+    /// and torque about the centre of mass, both in the body frame.
+    inverse_inertia: Mat6,
     /// The terms of the air's load that the flight sums: all of them, but
     /// in a probe that leaves one out.
     terms: Terms,
@@ -204,16 +216,12 @@ impl Simulation {
         check_start(&model, &environment.hall, &state)?;
         let inverse_inertia = inverse(&total_inertia(&model, environment.air_density));
         Ok(Simulation {
-            model,
-            environment,
-            params,
-            inverse_inertia,
+            equations: Equations { model, environment, params, inverse_inertia, terms },
             state,
             time: 0.0,
             landing: None,
             guard: EnergyGuardActivity { strips: GuardActivity::NONE, turning: GuardActivity::NONE },
             flex: None,
-            terms,
         })
     }
 
@@ -281,7 +289,7 @@ impl Simulation {
         let mut simulation = Simulation::new_with_terms(model, throw, environment, params, terms)?;
         if flex.coordinates() > 0 {
             let folding = FoldWatch::new(flex.structure().parts().len());
-            let flexing = Flexing::new(flex, &simulation.flow(&simulation.state));
+            let flexing = Flexing::new(flex, &simulation.equations.flow(&simulation.state));
             simulation.flex = Some(Bending { flexing, air, folding, fold_up: None });
         }
         Ok(simulation)
@@ -361,14 +369,10 @@ impl Simulation {
         if self.landing.is_some() {
             return self.landing;
         }
-        let kept = Cell::new(Kept::ALL);
-        let next = rk4_step(&self.state, dt, |state| {
-            let (rate, share) = self.rate(state);
-            kept.set(kept.get().min(share));
-            rate
-        });
-        self.count_guard(kept.get());
-        self.landing = self.stiff_contact(&next).map(|contact| contact.at(self.time, dt));
+        let equations = &self.equations;
+        let (next, kept) = rk4_step(&self.state, dt, |state| equations.rate(state));
+        self.guard = self.guard.counted(kept);
+        self.landing = self.equations.stiff_contact(&self.state, &next).map(|contact| contact.at(self.time, dt));
         self.state = next;
         self.time += dt;
         self.landing
@@ -380,23 +384,22 @@ impl Simulation {
     /// a part that has turned beyond the fold limit and for one that has
     /// folded up.
     fn step_flexible(&mut self, dt: f64) {
-        let Some(mut bending) = self.flex.take() else { return };
-        bending.flexing.renew(&self.flow(&self.state));
+        let Some(bending) = self.flex.as_mut() else { return };
+        let equations = &self.equations;
+        bending.flexing.renew(&equations.flow(&self.state));
         let (sizes, rates) = bending.flexing.shape().coordinates();
         let start = Bent { rigid: self.state, sizes, rates };
-        let kept = Cell::new(Kept::ALL);
-        let next = rk4_step(&start, dt, |state| {
-            let (rate, share) = match bending.air {
-                Coupling::Flown => self.flexible_rate(&bending.flexing, state),
-                Coupling::Watched => self.watched_rate(&bending.flexing, state),
-            };
-            kept.set(kept.get().min(share));
-            rate
+        let (flexing, air) = (&bending.flexing, bending.air);
+        let (next, kept) = rk4_step(&start, dt, |state| match air {
+            Coupling::Flown => equations.flexible_rate(flexing, state),
+            Coupling::Watched => equations.watched_rate(flexing, state),
         });
-        self.count_guard(kept.get());
-        let contact = match bending.air {
-            Coupling::Flown => self.bent_contact(bending.flexing.model(), (&start.sizes, &next.sizes), &next.rigid),
-            Coupling::Watched => self.stiff_contact(&next.rigid),
+        self.guard = self.guard.counted(kept);
+        let contact = match air {
+            Coupling::Flown => {
+                equations.bent_contact(&self.state, flexing.model(), (&start.sizes, &next.sizes), &next.rigid)
+            }
+            Coupling::Watched => equations.stiff_contact(&self.state, &next.rigid),
         };
         self.landing = contact.map(|contact| contact.at(self.time, dt));
         self.state = next.rigid;
@@ -410,64 +413,15 @@ impl Simulation {
             let furthest = |parts: &mut dyn Iterator<Item = usize>| {
                 parts.max_by(|&a, &b| turn(a).total_cmp(&turn(b))).map(Member::Part)
             };
-            let load_factor = || self.load_factor(&bending.flexing, bending.air);
+            let load_factor = || equations.load_factor(&self.state, &bending.flexing, bending.air);
             let beyond = (0..flex.structure().parts().len()).map(|part| turn(part) > FOLD_LIMIT.radians());
             let strain = |parts: &mut dyn Iterator<Item = usize>| Some((furthest(parts)?, load_factor()));
             let folded = furthest(&mut bending.folding.look(self.time, beyond, strain));
             if let Some(member) = folded {
-                let load_factor = self.load_factor(&bending.flexing, bending.air);
+                let load_factor = equations.load_factor(&self.state, &bending.flexing, bending.air);
                 bending.fold_up = Some(FoldUp { time: self.time, position: self.state.position, member, load_factor });
             }
         }
-        self.flex = Some(bending);
-    }
-
-    /// The air force on the plane now divided by its weight: on the bent
-    /// plane in a flexible flight, on the stiff one in a watched flight.
-    /// Infinite without gravity.
-    fn load_factor(&self, flexing: &Flexing, air: Coupling) -> f64 {
-        let flow = self.flow(&self.state);
-        let force = match air {
-            Coupling::Flown => {
-                let shape = flexing.shape();
-                flexing.load(&flow, shape.sizes(), shape.rates()).0.force
-            }
-            Coupling::Watched => air_load_and_kept(self.model.lattices(), &flow).0.0,
-        };
-        load_factor(force, self.weight())
-    }
-
-    /// Newtons.
-    fn weight(&self) -> f64 {
-        self.model.mass() * self.environment.gravity
-    }
-
-    /// The first contact with the hall of the stiff plane in the step to
-    /// `next`.
-    fn stiff_contact(&self, next: &RigidState) -> Option<Contact> {
-        let (hall, corners) = (&self.environment.hall, self.model.corners());
-        near_hall(hall, next, self.model.reach())
-            .then(|| first_contact(hall, (&self.state, corners.iter().copied()), (next, corners.iter().copied())))
-            .flatten()
-    }
-
-    /// The first contact with the hall of the plane bent by the mode sizes
-    /// `sizes` at the start and the end of the step to `next`.
-    fn bent_contact(&self, flex: &FlexModel, sizes: (&[f64], &[f64]), next: &RigidState) -> Option<Contact> {
-        let hall = &self.environment.hall;
-        if !near_hall(hall, next, BENT_REACH * self.model.reach()) {
-            return None;
-        }
-        first_contact(hall, (&self.state, flex.corners(sizes.0)), (next, flex.corners(sizes.1)))
-    }
-
-    /// Counts a step in which the guard on the power of the air loads kept
-    /// `kept` of the loads: the smallest shares of its evaluations.
-    fn count_guard(&mut self, kept: Kept) {
-        self.guard = EnergyGuardActivity {
-            strips: self.guard.strips.counted(kept.strips),
-            turning: self.guard.turning.counted(kept.turning_air),
-        };
     }
 
     /// Seconds since release.
@@ -492,16 +446,22 @@ impl Simulation {
     }
 
     pub fn model(&self) -> &FlightModel {
-        &self.model
+        &self.equations.model
+    }
+
+    /// Newtons.
+    fn weight(&self) -> f64 {
+        self.equations.weight()
     }
 
     /// The air load on each aerodynamic surface in the current state. For
     /// a flexible flight: on the bent plane, with the change of the lattice
     /// loads as last renewed.
     pub fn surface_loads(&self) -> Vec<SurfaceLoad> {
+        let model = &self.equations.model;
         // Per surface: force, torque, sum of the sizes of the normal forces,
         // and sum of the points where they act, weighted by size.
-        let mut sums = vec![(DVec3::ZERO, DVec3::ZERO, 0.0, DVec3::ZERO); self.model.surfaces().len()];
+        let mut sums = vec![(DVec3::ZERO, DVec3::ZERO, 0.0, DVec3::ZERO); model.surfaces().len()];
         let add = |load: StripLoad| {
             let sum = &mut sums[load.surface];
             *sum = (
@@ -511,12 +471,12 @@ impl Simulation {
                 sum.3 + load.lever * load.normal_force.signum(),
             );
         };
-        let flow = self.flow(&self.state);
+        let flow = self.equations.flow(&self.state);
         match &self.flex {
             Some(bending) if bending.air == Coupling::Flown => bending.flexing.strip_loads(&flow, add),
-            _ => air_loads(self.model.lattices(), &flow, add),
+            _ => air_loads(model.lattices(), &flow, add),
         }
-        let loads = sums.into_iter().zip(self.model.surfaces());
+        let loads = sums.into_iter().zip(model.surfaces());
         loads
             .map(|((force, torque, size, lever), surface)| SurfaceLoad {
                 force,
@@ -524,6 +484,24 @@ impl Simulation {
                 centre_of_pressure: if size > 0.0 { lever / size } else { surface.centre() },
             })
             .collect()
+    }
+}
+
+impl EnergyGuardActivity {
+    /// This activity and a step in which the guard kept `kept`: the
+    /// smallest shares of the step's evaluations.
+    fn counted(self, kept: Kept) -> EnergyGuardActivity {
+        EnergyGuardActivity {
+            strips: self.strips.counted(kept.strips),
+            turning: self.turning.counted(kept.turning_air),
+        }
+    }
+}
+
+impl Equations {
+    /// Newtons.
+    fn weight(&self) -> f64 {
+        self.model.mass() * self.environment.gravity
     }
 
     /// The air as the plane meets it in `state`. There is no wind yet.
@@ -541,9 +519,49 @@ impl Simulation {
         }
     }
 
+    /// The air force on the plane in `state` divided by its weight: on the
+    /// bent plane in a flexible flight, on the stiff one in a watched
+    /// flight. Infinite without gravity.
+    fn load_factor(&self, state: &RigidState, flexing: &Flexing, air: Coupling) -> f64 {
+        let flow = self.flow(state);
+        let force = match air {
+            Coupling::Flown => {
+                let shape = flexing.shape();
+                flexing.load(&flow, shape.sizes(), shape.rates()).0.force
+            }
+            Coupling::Watched => air_load_and_kept(self.model.lattices(), &flow).0.0,
+        };
+        load_factor(force, self.weight())
+    }
+
+    /// The first contact with the hall of the stiff plane in the step from
+    /// `from` to `next`.
+    fn stiff_contact(&self, from: &RigidState, next: &RigidState) -> Option<Contact> {
+        let (hall, corners) = (&self.environment.hall, self.model.corners());
+        near_hall(hall, next, self.model.reach())
+            .then(|| first_contact(hall, (from, corners.iter().copied()), (next, corners.iter().copied())))
+            .flatten()
+    }
+
+    /// The first contact with the hall of the plane bent by the mode sizes
+    /// `sizes` at the start and the end of the step from `from` to `next`.
+    fn bent_contact(
+        &self,
+        from: &RigidState,
+        flex: &FlexModel,
+        sizes: (&[f64], &[f64]),
+        next: &RigidState,
+    ) -> Option<Contact> {
+        let hall = &self.environment.hall;
+        if !near_hall(hall, next, BENT_REACH * self.model.reach()) {
+            return None;
+        }
+        first_contact(hall, (from, flex.corners(sizes.0)), (next, flex.corners(sizes.1)))
+    }
+
     /// The right-hand side of a watched flight (D68): the rigid body as in
-    /// [`Simulation::rate`], the shape coordinates under the air load of the
-    /// bent plane as in [`Simulation::flexible_rate`]. The shares the guard
+    /// [`Equations::rate`], the shape coordinates under the air load of the
+    /// bent plane as in [`Equations::flexible_rate`]. The shares the guard
     /// kept are the rigid body's.
     fn watched_rate(&self, flexing: &Flexing, state: &Bent) -> (BentRate, Kept) {
         let (rigid, kept) = self.rate(&state.rigid);
@@ -562,7 +580,7 @@ impl Simulation {
     }
 
     /// The right-hand side of the equations of a flexible flight: those of
-    /// [`Simulation::rate`] with the air load of the bent plane, and those
+    /// [`Equations::rate`] with the air load of the bent plane, and those
     /// of the shape coordinates (D46). Also the shares the guard kept.
     fn flexible_rate(&self, flexing: &Flexing, state: &Bent) -> (BentRate, Kept) {
         let flow = self.flow(&state.rigid);
