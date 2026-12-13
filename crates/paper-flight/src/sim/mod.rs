@@ -36,7 +36,7 @@ use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
 use crate::aero::{
-    Flow, ForceTorque, Kept, PlaneAirLoad, StripLoad, SurfaceLoad, air_load_and_kept, air_loads, plane_air_load,
+    Flow, ForceTorque, Kept, PlaneAirLoad, StripLoad, SurfaceLoad, Terms, air_load_and_kept, air_loads, plane_air_load,
 };
 use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};
 use crate::linalg::{Mat6, apply, inverse};
@@ -113,6 +113,9 @@ pub struct Simulation {
     guard: EnergyGuardActivity,
     /// The bending of a flexible or watched flight; `None` for a stiff one.
     flex: Option<Bending>,
+    /// The terms of the air's load that the flight sums: all of them, but
+    /// in a probe that leaves one out.
+    terms: Terms,
 }
 
 /// The bending of a flexible or watched flight, the moments it came close
@@ -185,6 +188,17 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
     ) -> Result<Self, SimulationError> {
+        Simulation::new_with_terms(model, throw, environment, params, Terms::ALL)
+    }
+
+    /// [`Simulation::new`], with the air summing the terms `terms`.
+    pub(crate) fn new_with_terms(
+        model: FlightModel,
+        throw: ThrowParams,
+        environment: Environment,
+        params: AeroParams,
+        terms: Terms,
+    ) -> Result<Self, SimulationError> {
         check_input(&throw, &environment, &params)?;
         let state = throw.release();
         check_start(&model, &environment.hall, &state)?;
@@ -199,6 +213,7 @@ impl Simulation {
             landing: None,
             guard: EnergyGuardActivity { strips: GuardActivity::NONE, turning: GuardActivity::NONE },
             flex: None,
+            terms,
         })
     }
 
@@ -217,7 +232,19 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
     ) -> Result<Self, SimulationError> {
-        Simulation::bending(flex, throw, environment, params, Coupling::Flown)
+        Simulation::bending(flex, throw, environment, params, Coupling::Flown, Terms::ALL)
+    }
+
+    /// [`Simulation::flexible`], with the air summing the terms `terms`.
+    #[cfg(test)]
+    pub(crate) fn flexible_with_terms(
+        flex: Arc<FlexModel>,
+        throw: ThrowParams,
+        environment: Environment,
+        params: AeroParams,
+        terms: Terms,
+    ) -> Result<Self, SimulationError> {
+        Simulation::bending(flex, throw, environment, params, Coupling::Flown, terms)
     }
 
     /// A flight of the stiff plane that ends by folding up as a flexible
@@ -239,7 +266,7 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
     ) -> Result<Self, SimulationError> {
-        Simulation::bending(flex, throw, environment, params, Coupling::Watched)
+        Simulation::bending(flex, throw, environment, params, Coupling::Watched, Terms::ALL)
     }
 
     fn bending(
@@ -248,8 +275,10 @@ impl Simulation {
         environment: Environment,
         params: AeroParams,
         air: Coupling,
+        terms: Terms,
     ) -> Result<Self, SimulationError> {
-        let mut simulation = Simulation::new(flex.structure().model().clone(), throw, environment, params)?;
+        let model = flex.structure().model().clone();
+        let mut simulation = Simulation::new_with_terms(model, throw, environment, params, terms)?;
         if flex.coordinates() > 0 {
             let folding = FoldWatch::new(flex.structure().parts().len());
             let flexing = Flexing::new(flex, &simulation.flow(&simulation.state));
@@ -508,6 +537,7 @@ impl Simulation {
             density: self.environment.air_density,
             viscosity: self.environment.kinematic_viscosity,
             params: &self.params,
+            terms: self.terms,
         }
     }
 

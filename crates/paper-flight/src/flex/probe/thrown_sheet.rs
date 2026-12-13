@@ -11,7 +11,8 @@
 //! ```
 //!
 //! and once more for each term that `SHEET_TERMS` takes out of the model
-//! (`aero/probe.rs`), and with `E4_MOMENT=munk` for Munk's moment:
+//! (`aero/probe.rs`; the probes pass the `Terms` it names with their
+//! flights and flows), and with `E4_MOMENT=munk` for Munk's moment:
 //!
 //! ```text
 //! SHEET_TERMS=no-lattice-turning cargo test -p paper-flight --lib flex::probe::thrown_sheet::the_throws_with -- --ignored --nocapture
@@ -27,7 +28,7 @@ use paper_geom::{Grammage, HALL, Hall, Thickness};
 
 use super::*;
 use crate::aero::probe::{moment, terms};
-use crate::aero::{EnergyGuard, power, strip_parts};
+use crate::aero::{EnergyGuard, WeightedAirLoad, power, strip_air_loads};
 use crate::{Ending, EnergyGuardActivity, PHYSICS_DT, RigidState};
 
 /// What every exact throw of the session's sheet shared: the heading and
@@ -135,10 +136,11 @@ impl Sheet {
     /// The flight of `throw` as the throw screen flies it: bending paper as
     /// `Simulation::flexible`, stiff paper as the rigid body (a sheet has no
     /// part that could fold up, so the watched flight of D68 is the same).
+    /// The air sums the terms of this test process, `SHEET_TERMS`.
     fn flight(&self, throw: ThrowParams, bends: bool, environment: Environment, params: AeroParams) -> Simulation {
         match bends {
-            true => Simulation::flexible(Arc::clone(&self.flex), throw, environment, params),
-            false => Simulation::new(self.model.clone(), throw, environment, params),
+            true => Simulation::flexible_with_terms(Arc::clone(&self.flex), throw, environment, params, terms()),
+            false => Simulation::new_with_terms(self.model.clone(), throw, environment, params, terms()),
         }
         .expect("a throw inside the hall")
     }
@@ -189,7 +191,8 @@ fn open_air() -> Environment {
     Environment { hall, ..Environment::default() }
 }
 
-/// The air as the sheet meets it in `state`, as `Simulation::flow` has it.
+/// The air as the sheet meets it in `state`, as `Simulation::flow` has it,
+/// with the terms of this test process.
 fn flow_in<'a>(state: &RigidState, environment: &Environment, params: &'a AeroParams) -> Flow<'a> {
     Flow {
         air: state.orientation.inverse() * -state.velocity,
@@ -197,6 +200,7 @@ fn flow_in<'a>(state: &RigidState, environment: &Environment, params: &'a AeroPa
         density: environment.air_density,
         viscosity: environment.kinematic_viscosity,
         params,
+        terms: terms(),
     }
 }
 
@@ -288,16 +292,20 @@ struct Sums {
 
 fn sums(model: &FlightModel, flow: &Flow) -> Sums {
     let lattices = model.lattices();
-    strip_parts(lattices, flow, |_, _| None).fold(Sums::default(), |sum, parts| {
-        let strip = &lattices[parts.lattice].strips[parts.strip];
-        Sums {
-            attached: (sum.attached.0 + parts.attached.force, sum.attached.1 + parts.attached.torque),
-            rest: (sum.rest.0 + parts.rest.force, sum.rest.1 + parts.rest.torque),
-            separated: sum.separated + parts.rest.lever.cross(strip.normal),
-            rotational_lift: sum.rotational_lift + strip.centre.cross(parts.terms.rotational_lift * parts.weight),
-            friction: sum.friction + strip.centre.cross(parts.terms.friction * parts.weight),
-        }
-    })
+    strip_air_loads(lattices, flow, |_, _| None).fold(
+        Sums::default(),
+        |sum, WeightedAirLoad { lattice, strip, weight, load }| {
+            let strip = &lattices[lattice].strips[strip];
+            let [attached, rest] = load.groups().map(|group| group.scaled(weight));
+            Sums {
+                attached: (sum.attached.0 + attached.force, sum.attached.1 + attached.torque),
+                rest: (sum.rest.0 + rest.force, sum.rest.1 + rest.torque),
+                separated: sum.separated + rest.lever.cross(strip.normal),
+                rotational_lift: sum.rotational_lift + strip.centre.cross(load.rotational_lift * weight),
+                friction: sum.friction + strip.centre.cross(load.friction * weight),
+            }
+        },
+    )
 }
 
 /// The torque about the span of the stiff sheet in `flow`, by cause, the
@@ -305,7 +313,7 @@ fn sums(model: &FlightModel, flow: &Flow) -> Sums {
 fn pitch_torque(model: &FlightModel, flow: &Flow) -> (PitchTorque, f64, EnergyGuard) {
     let moving = sums(model, flow);
     let still = sums(model, &Flow { omega: DVec3::ZERO, ..*flow });
-    let guard = match terms().guard {
+    let guard = match flow.terms.guard {
         true => EnergyGuard::new(power(moving.attached, flow), power(moving.rest, flow)),
         false => EnergyGuard { attached: 1.0, rest: 1.0 },
     };
@@ -537,7 +545,7 @@ fn attached_flow_turns_the_path_of_the_stiff_sheet_with_the_sheet() {
     let params = AeroParams::default();
     let speed = 5.0;
     let held = |attack: f64, rate: f64| {
-        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), ..flow_at(&params, speed, attack) };
+        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), terms: terms(), ..flow_at(&params, speed, attack) };
         let (torque, normal, _) = pitch_torque(&sheet.model, &flow);
         (torque.sum(), normal)
     };
@@ -600,7 +608,7 @@ fn the_dive_of_the_hard_throw_comes_from_the_size_of_the_bend() {
     // less than a quarter of the stiff sheet's load, turning or not. The
     // lift of turning shrinks with it and no longer turns the path.
     for rate in [0.0, 5.0] {
-        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), ..flow_at(&params, DIVE.speed, 5.0) };
+        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), terms: terms(), ..flow_at(&params, DIVE.speed, 5.0) };
         let lift = |sizes: &[f64]| load_at(&sheet.flex, &flow, sizes).force.y;
         let (bent, flat) = (lift(&bending.moments[0].sizes), lift(&[0.0; MAX_SHAPE_COORDINATES]));
         assert!(bent > 0.0 && bent < 0.25 * flat, "{bent} N bent, {flat} N flat, turning at {rate} rad/s");
@@ -834,7 +842,7 @@ fn the_torque_of_the_held_sheet_by_angle_and_turning() {
     let params = AeroParams::default();
     let speed = 5.0;
     let at = |attack: f64, rate: f64| {
-        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), ..flow_at(&params, speed, attack) };
+        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), terms: terms(), ..flow_at(&params, speed, attack) };
         pitch_torque(&sheet.model, &flow)
     };
     println!("air at 5 m/s; torque in mN·m, the force along the normal in weights");
@@ -1057,7 +1065,7 @@ fn the_load_of_the_bent_sheet_by_bend_and_turning() {
     let released = flight.shape().expect("a bending flight").sizes().to_vec();
     let weight = sheet.model.mass() * GRAVITY;
     let load = |sizes: &[f64], rate: f64| {
-        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), ..flow_at(&params, DIVE.speed, 5.0) };
+        let flow = Flow { omega: DVec3::new(0.0, 0.0, rate), terms: terms(), ..flow_at(&params, DIVE.speed, 5.0) };
         let load = load_at(&sheet.flex, &flow, sizes);
         (load.force.y / weight, load.torque.z * 1e3)
     };

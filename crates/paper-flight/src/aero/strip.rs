@@ -159,7 +159,11 @@ impl AirLoad {
     /// attached flow, and all other loads. The terms are summed in the
     /// order the flight has always summed them, so that the groups stay
     /// the same to the last bit; floating-point addition is not
-    /// associative.
+    /// associative. Always inlined: it runs once per strip in every
+    /// evaluation, and as a call of its own, which the compiler chose even
+    /// with `#[inline]`, the stiff dart's flight took 6 % more instructions
+    /// (round RF-B, measured with `perf stat`).
+    #[inline(always)]
     pub(crate) fn groups(&self) -> [StripLoad; 2] {
         let (normal, centre, fraction) = (self.normal, self.centre, self.attached_fraction);
         let mut attached = StripLoad::none(self.surface);
