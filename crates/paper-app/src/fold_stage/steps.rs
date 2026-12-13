@@ -243,6 +243,14 @@ impl History {
         }
     }
 
+    /// Takes back the drag under way as if it had not been made: the state
+    /// before its first frame, which leaves the history. `None` while no
+    /// drag has changed anything.
+    pub fn take_back_drag(&mut self) -> Option<Snapshot> {
+        self.dragging.take()?;
+        self.past.pop()
+    }
+
     /// The drag is over: the next one is an edit of its own.
     pub fn settle(&mut self) {
         self.dragging = None;

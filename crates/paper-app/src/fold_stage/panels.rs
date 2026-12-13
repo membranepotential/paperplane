@@ -30,18 +30,18 @@ pub struct Walk {
     pub lone: Option<usize>,
 }
 
-/// The list of entries. With `walk`, the Fold step: choosing a row shows
-/// the paper after it, row 0 being the unfolded sheet, and the entry shown
-/// last has its buttons under its row: delete it, or fold it the other
-/// way. Without, the Shape step: the list only lists. The folds are named
-/// as the player sees them from the side the paper is turned to.
-pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) -> Option<Command> {
+/// The list of entries of the Fold step: choosing a row shows the paper
+/// after it, row 0 being the unfolded sheet, and the entry shown last has
+/// its buttons under its row: delete it, or fold it the other way. The
+/// folds are named as the player sees them from the side the paper is
+/// turned to. The Shape step has no list (request 164).
+pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Walk) -> Option<Command> {
     let entries = &state.insight.entries;
     let folded = plane.folded_steps();
     // The walk buttons show on a blank sheet too: the paper may be turned
     // over, and "Turn over" turns it back.
-    let mut command = walk.and_then(|walk| walk_buttons(ui, state, walk.shown, folded));
-    let side = state.list_side(walk.is_some());
+    let mut command = walk_buttons(ui, state, walk.shown, folded);
+    let side = state.side;
     if side == ViewFrom::Below {
         widgets::note(ui, text::LIST_TURNED_OVER);
     }
@@ -49,17 +49,15 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) 
         widgets::note(ui, text::BLANK_SHEET);
         return command;
     }
-    let shown = walk.map(|walk| walk.shown);
-    if let Some(shown) = shown
-        && widgets::list_row(ui, TestId::indexed("fold-step", 0), 0, text::UNFOLDED, shown == 0).clicked()
-    {
+    let shown = walk.shown;
+    if widgets::list_row(ui, TestId::indexed("fold-step", 0), 0, text::UNFOLDED, shown == 0).clicked() {
         command = Some(Command::Show(0));
     }
     let failed = plane.fold_failure().and_then(|failure| match failure {
         FoldFailure::Step { step, error } => Some((*step, error)),
         FoldFailure::Paper(_) => None,
     });
-    let lone = walk.and_then(|walk| walk.lone);
+    let lone = walk.lone;
     for (index, entry) in entries.iter().enumerate() {
         let name = text::entry(entry.what, side);
         let fails = failed.filter(|(step, _)| entry.steps.contains(step));
@@ -71,13 +69,13 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) 
             (false, false, true) => format!("{name} {}", text::NO_MIRROR_IMAGE),
             (false, false, false) => name.to_owned(),
         };
-        let selected = shown.is_some_and(|shown| entry.steps.start < shown && shown <= entry.steps.end);
+        let selected = entry.steps.start < shown && shown <= entry.steps.end;
         let id = TestId::indexed("fold-step", entry.steps.end);
         // The paper after a step that is not folded cannot be shown: a
         // press on its row does nothing, and a press on the row of the
         // step that stops it shows the paper before that step.
         let reachable = entry.steps.end.min(failed.map_or(usize::MAX, |(step, _)| step));
-        if widgets::list_row(ui, id, index + 1, &label, selected).clicked() && shown.is_some() && !waits {
+        if widgets::list_row(ui, id, index + 1, &label, selected).clicked() && !waits {
             command = Some(Command::Show(reachable));
         }
         if selected && fails.is_none() {
@@ -88,8 +86,7 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) 
             widgets::verdict(ui, &text::stale_step(error, opener), Tone::Problem);
             // An aligned line whose landing moved is chosen again (D112).
             let again = matches!(error, FoldError::Unaligned(Unaligned::NoneNear { .. } | Unaligned::TwoNear));
-            if shown.is_some()
-                && again
+            if again
                 && widgets::tool_button(ui, TestId::new("step-choose-again"), text::CHOOSE_AGAIN, false, true).clicked()
             {
                 command = Some(Command::Again(step));
@@ -97,18 +94,14 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) 
             // A reverse fold or squash whose place is gone opens again at a
             // place chosen on the paper (D113).
             let places = reopen::places_now(plane, entry).filter(|places| *places > 0);
-            if shown.is_some()
-                && opener.is_some()
+            if opener.is_some()
                 && places.is_some()
                 && widgets::tool_button(ui, TestId::new("step-choose-place"), text::CHOOSE_PLACE_AGAIN, false, true)
                     .clicked()
             {
                 command = Some(Command::Reopen(entry.steps.start));
             }
-            if shown.is_some()
-                && widgets::tool_button(ui, TestId::new("step-delete-failed"), text::DELETE_FAILED, false, true)
-                    .clicked()
-            {
+            if widgets::tool_button(ui, TestId::new("step-delete-failed"), text::DELETE_FAILED, false, true).clicked() {
                 command = Some(Command::Delete(entry.steps.clone()));
             }
         }
@@ -480,6 +473,7 @@ pub fn balance(ui: &mut Ui, state: &FoldState, plane: &Plane) {
             }
         }
         None if current => widgets::note(ui, text::BALANCE_NO_FLIGHT),
+        None if matches!(state.action, super::Action::Holding(_)) => widgets::note(ui, text::BALANCE_WAITS_FOR_THE_DOT),
         None => widgets::note(ui, text::BALANCE_WAITS),
     }
 }

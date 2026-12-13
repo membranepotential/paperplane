@@ -62,6 +62,8 @@ pub const BALANCE_LEGEND: &str = "The plane from the side, nose to the left. The
      the tick where the lift acts in the glide.";
 pub const BALANCE_NO_FLIGHT: &str = "This shape has no lift, so it has no balance.";
 pub const BALANCE_WAITS: &str = "Let go of the slider to see the balance of this shape.";
+/// The same while a dot on the plane is held (D128).
+pub const BALANCE_WAITS_FOR_THE_DOT: &str = "Let go to see the balance of this shape.";
 pub const MASS_FROM_NOSE: &str = "Behind the nose";
 
 pub const UNDO: &str = "Undo. Key: Ctrl+Z.";
@@ -158,11 +160,18 @@ pub const DISCARD: &str = "Fold here";
 pub const KEEP: &str = "Keep them";
 
 pub const NOTHING_OPENS: &str = "No fold of this plane opens.";
-/// The line under the tools of the Shape step (rows 102, 103). The sliders
-/// stand under the title "Shape", of the left panel or of the sheet's tab,
-/// and a finger cannot point: the fold shows in yellow while its slider is
-/// held, too.
-pub const SHAPE_ACTION: &str = "Drag a slider under Shape to open a fold: the fold shows in yellow on the plane.";
+/// The line under the tools of the Shape step (rows 102, 103, request
+/// 162). The sliders stand under the title "Shape", of the left panel or of
+/// the sheet's tab. A mouse brings the dot of a fold out by pointing near
+/// it; a finger cannot point, so the dots show all the time (D128).
+pub fn shape_action(touch: bool) -> String {
+    if touch {
+        "Drag a dot on the plane, or a slider under Shape, to open a fold: the fold shows in yellow.".to_owned()
+    } else {
+        "Point at a fold of the plane and drag the dot that shows, or a slider under Shape: the fold shows in yellow."
+            .to_owned()
+    }
+}
 pub fn bend_action(touch: bool) -> String {
     format!("{} two points on the edges of the plane: the corner beyond the line bends.", press(touch))
 }
@@ -170,7 +179,7 @@ pub const ANGLE_NOTE: &str = "180° is pressed flat, as folded.";
 pub const BOTH_SIDES: &str = "Both sides alike";
 pub const BOTH_SIDES_TIP: &str = "Off: each side has its own slider, for a plane that is bent on purpose.";
 pub const ADD_BEND: &str = "Bend a corner";
-pub const ADD_BEND_TIP: &str = "Mark a line on the plane. The paper beyond the line bends up or down a little.";
+pub const ADD_BEND_TIP: &str = "Mark a line on the plane. The paper beyond the line bends up or down a little. Key: B.";
 pub const BEND_IT: &str = "Bend";
 /// "Flaps" of a bend line, and the title of the list it opens.
 pub const BEND_FLAPS_TIP: &str = "Several flaps lie on each other here. Choose which of them the bend moves.";
@@ -202,11 +211,30 @@ pub fn progress(shown: usize, total: usize, one_side: bool) -> String {
     format!("{place}. A fold made here replaces the later steps.")
 }
 
+/// Where the player finds the step list that numbers the steps a text
+/// names: beside it in the Fold step, or there while in the Shape step,
+/// which lists no steps (request 164).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepsListed {
+    Here,
+    InTheFoldStep,
+}
+
+impl StepsListed {
+    /// Step `row`, in words that say where its number comes from.
+    fn step(self, row: usize) -> String {
+        match self {
+            StepsListed::Here => format!("Step {row}"),
+            StepsListed::InTheFoldStep => format!("Step {row} of the Fold step"),
+        }
+    }
+}
+
 /// The hint line for a program with a step that the engine refuses. `row`
-/// is the step's row in the step list; `opener` says what the step opens,
-/// if it opens a tip.
-pub fn cannot_fold(row: usize, error: &FoldError, opener: Option<Opener>) -> String {
-    format!("Step {row} cannot be folded. {}", stale_step(error, opener))
+/// is the step's row in the step list, found as `listed` says; `opener`
+/// says what the step opens, if it opens a tip.
+pub fn cannot_fold(row: usize, listed: StepsListed, error: &FoldError, opener: Option<Opener>) -> String {
+    format!("{} cannot be folded. {}", listed.step(row), stale_step(error, opener))
 }
 
 /// Why a step of the list does not fold: after a change to an earlier
@@ -734,25 +762,32 @@ pub fn measured(length: f64) -> String {
 /// The folds that cannot open, by their rows in the step list, with why:
 /// one sentence for those that later folds hold, and one for each reverse
 /// fold and each fold a reverse fold holds. `row` gives the row of a step.
+/// The Shape step says them, which lists no steps: the numbers are those
+/// of the Fold step's list (request 164).
 pub fn stay_shut(shut: &[(usize, Held)], row: impl Fn(usize) -> usize) -> Vec<String> {
     let later: Vec<String> =
         shut.iter().filter(|(_, held)| *held == Held::Later).map(|(row, _)| row.to_string()).collect();
     let later = match later.as_slice() {
         [] => None,
-        [one] => Some(format!("The fold of step {one} stays shut: a later fold holds it.")),
-        [first @ .., last] => {
-            Some(format!("The folds of steps {} and {last} stay shut: later folds hold them.", first.join(", ")))
-        }
+        [one] => Some(format!("The fold of step {one} of the Fold step stays shut: a later fold holds it.")),
+        [first @ .., last] => Some(format!(
+            "The folds of steps {} and {last} of the Fold step stay shut: later folds hold them.",
+            first.join(", ")
+        )),
     };
+    let step = |row: usize| StepsListed::InTheFoldStep.step(row);
     let reverse = shut.iter().filter_map(|&(at, held)| match held {
         Held::Later => None,
         Held::Reverse(ReverseWay::Inside) => Some(format!(
-            "Step {at} is an inside reverse fold: its tip is caught between the layers, so it stays shut."
+            "{} is an inside reverse fold: its tip is caught between the layers, so it stays shut.",
+            step(at)
         )),
         Held::Reverse(ReverseWay::Outside) => {
-            Some(format!("Step {at} is an outside reverse fold: its tip wraps around the layers, so it stays shut."))
+            Some(format!("{} is an outside reverse fold: its tip wraps around the layers, so it stays shut.", step(at)))
         }
-        Held::ByReverse(by) => Some(format!("The reverse fold of step {} holds the fold of step {at} shut.", row(by))),
+        Held::ByReverse(by) => {
+            Some(format!("In the Fold step, the reverse fold of step {} holds the fold of step {at} shut.", row(by)))
+        }
     });
     later.into_iter().chain(reverse).collect()
 }

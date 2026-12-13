@@ -25,6 +25,7 @@ use paper_render::Pose;
 use super::aim::{self, Aim};
 use super::folding::{self, MIRROR_PEN, read_pointer};
 use super::gesture::{Gesture, Grip, Reach};
+use super::handles::{self, Handle, Holding, Sets};
 use super::orient::{Folded, SAME_ANGLE, on_plane, orientation_of};
 use super::panels::Measured;
 use super::pattern_view::{self, PatternView};
@@ -32,6 +33,7 @@ use super::pick::Ticks;
 use super::propose::{Draft, FlapPick, FlapRun, Flaps, every_run, halves_lie_on_each_other};
 use super::sight::{self, AskedBend};
 use super::steps::{Drag, Held, Opening, other_way};
+use super::text::StepsListed;
 use super::tools::{self, Glyph, Pressed, Rows, Tool};
 use super::{
     Action, Bending, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Record, ShapeControl, ShapeRefusal, panels,
@@ -98,10 +100,20 @@ pub fn with_hinges(
     steps: &[usize],
     degrees: f64,
 ) -> FoldProgram {
+    let changed = FoldProgram { shape: opened(&program.shape, steps, degrees), ..program.clone() };
+    if changed.shape.hinges == program.shape.hinges {
+        return changed;
+    }
+    with_its_nose_found(changed, folded, written)
+}
+
+/// `shape` with the folds at `steps` opened to `degrees`, in whole degrees,
+/// and its nose as it is written: see [`with_hinges`].
+fn opened(shape: &Shape, steps: &[usize], degrees: f64) -> Shape {
     let degrees = degrees.round().clamp(0.0, SHUT);
     let angle = Angle::from_degrees(degrees);
-    let mut changed = program.clone();
-    let hinges = &mut changed.shape.hinges;
+    let mut changed = shape.clone();
+    let hinges = &mut changed.hinges;
     for &step in steps {
         match hinges.iter().position(|hinge| hinge.step == step) {
             Some(at) if hinges[at].angle == angle => {}
@@ -113,10 +125,7 @@ pub fn with_hinges(
             None => {}
         }
     }
-    if changed.shape.hinges == program.shape.hinges {
-        return changed;
-    }
-    with_its_nose_found(changed, folded, written)
+    changed
 }
 
 /// The angle of a bend with its direction as a sign: a valley bend, which
@@ -342,6 +351,16 @@ impl FoldState {
         self.changed(before, drag.map_or(Record::Edit, Record::Drag));
     }
 
+    /// Escape during a hold on a handle (D128): the shape goes back to how
+    /// it was at the press, on both sides of a pair, and leaves no step in
+    /// the history. The rest of the drag does nothing.
+    fn let_go(&mut self, plane: &mut Plane) {
+        if let Some(before) = self.history.take_back_drag() {
+            self.change(plane, before, Record::Kept);
+        }
+        self.action = Action::HoldEnded;
+    }
+
     /// The commands of the Shape step.
     pub(super) fn apply_to_shape(&mut self, plane: &mut Plane, command: Command) {
         let program = plane.program();
@@ -391,9 +410,10 @@ impl FoldState {
 pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState, plane: &mut Plane) -> ScreenOutput {
     // As in the Fold step, the keys are the screen's only while no control
     // has the focus: Enter in an angle's field ends the field (row 96).
-    let folding::Keys { cancel, commit, .. } = folding::Keys::read(ui, state.pattern);
+    let folding::Keys { cancel, commit, bend, .. } = folding::Keys::read(ui, state.pattern);
     if cancel {
         match (state.pattern, &state.action) {
+            (_, Action::Holding(_)) => state.let_go(plane),
             (PatternView::Large { .. }, _) => state.pattern = PatternView::InPanel,
             (_, Action::Choosing(_)) => state.close_the_list(),
             _ => state.action = Action::default(),
@@ -401,8 +421,8 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
     }
     state.sight.refresh(plane, &state.insight, plane.folded_steps(), Ticks::On, ViewFrom::Above);
     let (mut output, command) = match state.action {
-        Action::Bending(_) | Action::Choosing(Menu::BendFlaps { .. }) => bending(ui, frame, state, plane, commit),
-        _ => shaped(ui, frame, state, plane),
+        Action::Bending(_) | Action::Choosing(Menu::BendFlaps { .. }) => bending(ui, frame, state, plane, commit, bend),
+        _ => shaped(ui, frame, state, plane, bend),
     };
     if let Some(command) = command {
         let before = state.refused.as_ref().map(|refusal| refusal.control);
@@ -443,13 +463,17 @@ fn shown_paper(plane: &Plane) -> Option<&Arc<PlaneGeometry>> {
     plane.flight_ready().ok().map(FlightReady::geometry).or(plane.flat())
 }
 
-/// The camera of the Shape step on the paper `shown`, with the top rows
+/// What the camera of the Shape step frames of the paper `shown`.
+fn subject_of(shown: Option<&PlaneGeometry>) -> Bounds {
+    shown
+        .and_then(|geometry| Bounds::of(geometry, Pose::at(SHAPE_SPOT)))
+        .unwrap_or(Bounds { centre: SHAPE_SPOT, radius: SHEET_RADIUS })
+}
+
+/// The camera of the Shape step on `subject`, with the top rows
 /// `rows_height` high over the view. The same at rest and while a bend line
 /// is marked, so that nothing moves when one starts (D92, D114).
-fn camera(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>, shown: Option<&PlaneGeometry>, rows_height: f32) -> CameraRequest {
-    let subject = shown
-        .and_then(|geometry| Bounds::of(geometry, Pose::at(SHAPE_SPOT)))
-        .unwrap_or(Bounds { centre: SHAPE_SPOT, radius: SHEET_RADIUS });
+fn camera(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>, subject: Bounds, rows_height: f32) -> CameraRequest {
     let orbit = Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM };
     CameraRequest::Orbit(tools::framed_between(
         orbit,
@@ -471,7 +495,7 @@ fn bend_button(folds: bool, bending: bool) -> Tool<'static> {
         id: TestId::new("bend-add"),
         label: text::ADD_BEND,
         other_labels: &[],
-        key: None,
+        key: Some(tools::BEND_KEY_NAME),
         glyph: Glyph::Bend,
         look,
         opens: false,
@@ -554,22 +578,25 @@ fn bend_line_row(offer: Option<&BendOffer>, refused: bool, list_open: bool) -> V
     ]
 }
 
-/// The Shape step at rest: the shaped plane and its sliders.
+/// The Shape step at rest: the shaped plane, its sliders and the handles on
+/// it (D128). `bend_key`: the key of "Bend a corner" went down.
 fn shaped(
     ui: &mut Ui,
     frame: &ScreenFrame<'_, FoldTab>,
-    state: &FoldState,
+    state: &mut FoldState,
     plane: &Plane,
+    bend_key: bool,
 ) -> (ScreenOutput, Option<Command>) {
     let FromPanels { mut command, pointed } = side_panels(ui, frame, state, plane);
     let folds = plane.fold_failure().is_none();
-    let touch = widgets::metrics(ui).touch;
-    let notes = [text::SHAPE_ACTION, &text::bend_action(touch)];
+    let metrics = widgets::metrics(ui);
+    let action = text::shape_action(metrics.touch);
+    let notes = [action.as_str(), &text::bend_action(metrics.touch)];
     let mut told = None;
     let (rows_height, note) = if state.pattern == PatternView::InPanel {
         let rows = Rows {
             top: vec![bend_button(folds, false), mirror_button(state)],
-            note: text::SHAPE_ACTION,
+            note: &action,
             notes: &notes,
             line: bend_line_row(None, false, false),
             waits: false,
@@ -582,28 +609,73 @@ fn shaped(
             Some(Pressed::Top(_)) => Some(Command::Mirror(!state.mirror)),
             Some(Pressed::Line(_)) | None => None,
         };
-        command = command.or(pressed);
+        // The key does what a press on the button does, while it is on.
+        let keyed = (bend_key && folds).then_some(Command::BendStart);
+        command = command.or(pressed).or(keyed);
         told = drawn.told;
         (drawn.places.free.top() - frame.view.rect.top(), Some(drawn.places.note))
     } else {
         command = command.or(pattern_view::show(ui, frame.view.rect, state, plane));
         (0.0, None)
     };
-    let problem = folding::fold_problem(state, plane)
+
+    let geometry = shown_paper(plane).cloned();
+    let subject = subject_of(geometry.as_deref());
+    let to_window = |at: DVec3| frame.view.to_screen(SHAPE_SPOT + at);
+    // The handles: a press on one takes it, a press beside it turns the
+    // view (request 162).
+    let input = read_pointer(ui, frame.view);
+    let hover = frame.view.response.hover_pos().filter(|_| !metrics.touch);
+    let grab = metrics.control_height / 2.0;
+    let down = ui.input(|input| input.pointer.any_down());
+    let rest = matches!(state.action, Action::Line(_)) && state.pattern == PatternView::InPanel;
+    let wanted = metrics.touch || hover.is_some() || pointed.is_some() || input.pressed.is_some();
+    let found =
+        if rest && wanted && plane.flight_ready().is_ok() { handles(state, plane, down) } else { Arc::default() };
+    // Neighbouring dots stand a target's size apart where their lines allow.
+    let handles = handles::spread(&found, to_window, metrics.control_height);
+    let mut pointer = Pointer::Camera;
+    let over = input.released || input.cancelled || !down;
+    match &state.action {
+        Action::Holding(_) | Action::HoldEnded if over => state.action = Action::default(),
+        // The rest of a drag whose hold Escape or undo ended is nobody's:
+        // the camera does not take it (D128).
+        Action::HoldEnded => pointer = Pointer::Screen,
+        Action::Holding(holding) => {
+            pointer = Pointer::Screen;
+            let held = &holding.handle;
+            let now = value_of(plane.program(), &held.sets);
+            let at = ui.input(|input| input.pointer.interact_pos());
+            let wanted = at.and_then(|at| handles::value_at(&held.swing, range_of(&held.sets), to_window, at));
+            if let Some(degrees) = wanted.filter(|&wanted| Some(wanted) != now) {
+                command = command.or(Some(set(&held.sets, degrees)));
+            }
+        }
+        _ if rest => {
+            let taken = input.pressed.and_then(|at| handles::taken_at(&handles, to_window, at, grab));
+            if let Some(handle) = taken {
+                state.action = Action::Holding(Holding { handle: handle.clone(), framed: subject });
+                pointer = Pointer::Screen;
+            }
+        }
+        _ => {}
+    }
+    let state = &*state;
+
+    let problem = folding::fold_problem(state, plane, StepsListed::InTheFoldStep)
         .or_else(|| shell_text::plane_problem(plane, |step| state.row_of_step(step)));
     let refused =
         state.refused.as_ref().map(|refusal| (text::shape_refusal(&refusal.error, row_of(state)), Tone::Problem));
     let refused = tools::with_told(refused, told);
     // Where folds open, the note says what to do with the sliders.
     let rest = || state.insight.openings.is_empty().then(|| (text::NOTHING_OPENS.to_owned(), Tone::Guide));
-    tools::hint(ui, frame, note, problem, refused, rest, text::SHAPE_ACTION);
+    tools::hint(ui, frame, note, problem, refused, rest, &action);
 
-    let geometry = shown_paper(plane);
     let pose = Pose::at(SHAPE_SPOT);
     let mut scene = SceneContent::default();
     // A cross on the paper that is in the way of the refused change.
     let place = state.refused.as_ref().and_then(|refusal| place_of(&refusal.error));
-    if let Some((geometry, place)) = geometry.zip(place)
+    if let Some((geometry, place)) = geometry.as_ref().zip(place)
         && let Some(at) = on_plane(geometry.panels(), place.on_sheet.middle())
     {
         let at = pose.transform_point(at);
@@ -612,24 +684,173 @@ fn shaped(
         }
     }
     // The fold of the slider under the pointer, in yellow on the plane.
-    if let Some((geometry, steps)) = geometry.zip(pointed) {
-        for crease in pointed_creases(plane, &steps) {
+    if let Some((geometry, Sets::Hinge(steps))) = geometry.as_ref().zip(pointed.as_ref()) {
+        for crease in pointed_creases(plane, steps) {
             draw_on_plane(&mut scene, geometry, pose, crease.from, crease.to, Pen::MARKER);
         }
     }
-    scene.paper = geometry.map(|geometry| Placed { geometry: Arc::clone(geometry), pose });
-    let camera = camera(ui, frame, geometry.map(Arc::as_ref), rows_height);
-    (ScreenOutput::new(scene, camera), command)
+    let held = match &state.action {
+        Action::Holding(holding) => Some(&holding.handle),
+        _ => None,
+    };
+    // With a mouse the handle nearest to the pointer shows; with a finger,
+    // which cannot point without pressing, the dots show all the time.
+    // The same functions say which handle shows and which a press takes.
+    let near = hover.and_then(|at| handles::shown_at(&handles, to_window, at, grab));
+    let under = hover.and_then(|at| handles::taken_at(&handles, to_window, at, grab));
+    let painter = ui.painter().with_clip_rect(frame.view.rect);
+    for handle in held.into_iter().chain(handles.iter()) {
+        let whole = held.is_some() || near == Some(handle) || pointed.as_ref() == Some(&handle.sets);
+        if !whole && !metrics.touch {
+            continue;
+        }
+        let value = value_of(plane.program(), &handle.sets).unwrap_or(handle.swing.value());
+        let dot = handle.swing.at(value);
+        let lit = held.is_some() || under == Some(handle);
+        let kind = if lit { MarkKind::SnapTarget } else { MarkKind::Landmark };
+        scene.marks.push(Mark { at: SHAPE_SPOT + dot, kind });
+        if whole {
+            draw_handle(&mut scene, &painter, &to_window, handle, value);
+        }
+    }
+    scene.paper = geometry.map(|geometry| Placed { geometry, pose });
+    let subject = match &state.action {
+        Action::Holding(holding) => holding.framed,
+        _ => subject,
+    };
+    let camera = camera(ui, frame, subject, rows_height);
+    (ScreenOutput { scene, camera, pointer, animating: pointer == Pointer::Screen, request: None }, command)
 }
 
+/// The handles of the plane in work: one per fold of each slider and per
+/// bend (D128). A slider of a pair shaped alike has a handle on each side,
+/// and both drive the pair. Found once per shape of the plane. While a
+/// button is `down`, as while a slider is dragged, the handles found before
+/// stay: their dots turn with the value all the same, and finding them in
+/// every frame would shape the plane once more per slider.
+fn handles(state: &mut FoldState, plane: &Plane, down: bool) -> Arc<Vec<Handle>> {
+    if down && let Some(kept) = state.sight.handles.value() {
+        return Arc::clone(kept);
+    }
+    let key = (plane.program().shape.clone(), state.apart.clone());
+    let mut kept = std::mem::take(&mut state.sight.handles);
+    let handles = Arc::clone(kept.get(key, || Arc::new(handles_of(state, plane))));
+    state.sight.handles = kept;
+    handles
+}
+
+/// See [`handles`]. For each slider the plane is shaped once more with its
+/// value [`handles::PROBE`] degrees away, inside its range: the paper
+/// that moves between the two shapes carries the handle.
+fn handles_of(state: &FoldState, plane: &Plane) -> Vec<Handle> {
+    let Ok(ready) = plane.flight_ready() else { return Vec::new() };
+    let (now, program, packet) = (ready.geometry(), plane.program(), plane.packet());
+    let sliders = state.insight.openings.iter().flat_map(|opening| opening_sliders(state, program, opening).1);
+    let hinges = sliders.map(|(_, steps)| Sets::Hinge(steps));
+    let bends = bend_sliders(state, program).into_iter().map(|(_, bends)| Sets::Bend(bends));
+    let mut handles = Vec::new();
+    for sets in hinges.chain(bends) {
+        let Some(value) = value_of(program, &sets) else { continue };
+        let range = range_of(&sets);
+        let tries = [value - handles::PROBE, value + handles::PROBE].map(f64::round);
+        let tried = tries.into_iter().filter(|probe| range.contains(probe)).find_map(|probe| {
+            let changed = match &sets {
+                Sets::Hinge(steps) => opened(&program.shape, steps, probe),
+                Sets::Bend(bends) => with_bend_angle(program, bends, probe).shape,
+            };
+            Some((probe, shape(packet, &changed).ok()?))
+        });
+        let Some((probe, tried)) = tried else { continue };
+        let lines: Vec<Vec<(DVec2, DVec2)>> = match &sets {
+            Sets::Hinge(steps) => steps
+                .iter()
+                .map(|&step| sight::creases_made(plane, step, step + 1).iter().map(|c| (c.from, c.to)).collect())
+                .collect(),
+            Sets::Bend(bends) => bends
+                .iter()
+                .filter_map(|&bend| resolve_line(packet, &program.shape.bends.get(bend)?.line).ok())
+                .map(|line| aim::on_sheet(packet, &line.line))
+                .collect(),
+        };
+        // The two bends of a mirrored pair lie on one line of the packet,
+        // whose segments cross both wings: each handle stands on a segment
+        // that no handle of the pair stands on yet, so one on each wing.
+        // Two lines resolved apart may differ by rounding.
+        let mut taken: Vec<(DVec2, DVec2)> = Vec::new();
+        let same = |a: &(DVec2, DVec2), b: &(DVec2, DVec2)| {
+            let near = |a: DVec2, b: DVec2| a.distance(b) < handles::ON_LINE;
+            (near(a.0, b.0) && near(a.1, b.1)) || (near(a.0, b.1) && near(a.1, b.0))
+        };
+        for segments in lines {
+            let free: Vec<(DVec2, DVec2)> =
+                segments.into_iter().filter(|segment| !taken.iter().any(|done| same(done, segment))).collect();
+            if let Some((swing, line, places, segment)) = handles::swing(now, &tried, &free, value, probe) {
+                taken.push(segment);
+                handles.push(Handle { sets: sets.clone(), line, swing, places });
+            }
+        }
+    }
+    handles
+}
+
+/// The value the slider of `sets` shows, in degrees.
+fn value_of(program: &FoldProgram, sets: &Sets) -> Option<f64> {
+    match sets {
+        Sets::Hinge(steps) => steps.first().map(|&step| angle_of(program, step)),
+        Sets::Bend(bends) => bends.first().and_then(|&bend| program.shape.bends.get(bend)).map(signed_angle),
+    }
+}
+
+/// The range of the slider of `sets`, in degrees.
+fn range_of(sets: &Sets) -> std::ops::RangeInclusive<f64> {
+    match sets {
+        Sets::Hinge(_) => 0.0..=SHUT,
+        Sets::Bend(_) => -BEND_LIMIT..=BEND_LIMIT,
+    }
+}
+
+/// The command of the slider of `sets` set to `degrees`.
+fn set(sets: &Sets, degrees: f64) -> Command {
+    match sets {
+        Sets::Hinge(steps) => Command::Hinge { steps: steps.clone(), degrees },
+        Sets::Bend(bends) => Command::BendAngle { bends: bends.clone(), degrees },
+    }
+}
+
+/// A handle in full, its value at `value` (D128): its line in yellow, the
+/// arc from where the paper lies flat, at 0°, to the dot, two spokes from
+/// the line to their ends, and the value beside the dot.
+fn draw_handle(
+    scene: &mut SceneContent,
+    painter: &egui::Painter,
+    to_window: &impl Fn(DVec3) -> Option<Pos2>,
+    handle: &Handle,
+    value: f64,
+) {
+    let world = |points: Vec<DVec3>| points.into_iter().map(|at| SHAPE_SPOT + at).collect::<Vec<_>>();
+    let swing = &handle.swing;
+    scene.polyline(&world(handle.line.to_vec()), Pen::MARKER);
+    scene.polyline(&world(vec![swing.centre(), swing.at(0.0)]), Pen::PENCIL);
+    scene.polyline(&world(swing.arc(0.0, value)), Pen::INK);
+    scene.polyline(&world(vec![swing.centre(), swing.at(value)]), Pen::INK);
+    if let Some(dot) = to_window(swing.at(value)) {
+        widgets::paint_tag(painter, dot + egui::vec2(LABEL_GAP, -LABEL_GAP), &Unit::Degrees.format(value));
+    }
+}
+
+/// How far the value stands from its dot, right and up, in points.
+const LABEL_GAP: f32 = 10.0;
+
 /// The Shape step while the player marks a bend line: on the shaped plane,
-/// with a point every five millimetres along its edges (D114).
+/// with a point every five millimetres along its edges (D114). `bend_key`:
+/// the key of "Bend a corner" went down, which stops marking the line.
 fn bending(
     ui: &mut Ui,
     frame: &ScreenFrame<'_, FoldTab>,
     state: &mut FoldState,
     plane: &Plane,
     commit: bool,
+    bend_key: bool,
 ) -> (ScreenOutput, Option<Command>) {
     let packet = plane.packet();
     let paper = shown_paper(plane);
@@ -687,7 +908,8 @@ fn bending(
     let mut command = side_panels(ui, frame, state, plane).command;
     let offer = proposal.as_ref().and_then(|proposal| proposal.as_ref().ok()).filter(|_| waits);
     let refused = waits && matches!(proposal, Some(Err(_)));
-    let notes = [text::SHAPE_ACTION, &text::bend_action(metrics.touch)];
+    let action = text::shape_action(metrics.touch);
+    let notes = [action.as_str(), &text::bend_action(metrics.touch)];
     let rows = Rows {
         top: vec![bend_button(true, true), mirror_button(state)],
         note: notes[1],
@@ -735,6 +957,11 @@ fn bending(
         let picked = listed.chosen.and_then(|index| runs.get(index)).map(|&run| Command::Flaps(run));
         command = command.or(picked).or(listed.beside.then_some(Command::Menu(None)));
     }
+    // The key of "Bend a corner" stops, as its button does; behind an open
+    // list the button is off, and so is its key (D88).
+    if bend_key && !list_open {
+        command = command.or(Some(Command::Cancel));
+    }
     // Enter bends the line that waits, not behind the open list.
     if let (true, true, false, Some(Ok(offer))) = (commit, waits, list_open, &proposal) {
         command = Some(Command::Bend(offer.bends.clone()));
@@ -757,7 +984,8 @@ fn bending(
     let told = drawn.as_ref().and_then(|drawn| drawn.told.clone());
     let doing = tools::with_told(doing, told);
     let note = drawn.as_ref().map(|drawn| drawn.places.note);
-    tools::hint(ui, frame, note, folding::fold_problem(state, plane), doing, || None, rows.note);
+    let problem = folding::fold_problem(state, plane, StepsListed::InTheFoldStep);
+    tools::hint(ui, frame, note, problem, doing, || None, rows.note);
 
     let hover = frame.view.response.hover_pos().filter(|_| !metrics.touch && !gesture.holds_the_pointer());
     let aimed = match gesture {
@@ -822,7 +1050,7 @@ fn bending(
         _ => paper,
     };
     scene.paper = shown.map(|shown| Placed { geometry: Arc::clone(shown), pose });
-    let camera = camera(ui, frame, paper.map(Arc::as_ref), rows_height);
+    let camera = camera(ui, frame, subject_of(paper.map(Arc::as_ref)), rows_height);
     (ScreenOutput { scene, camera, pointer, animating: false, request: None }, command)
 }
 
@@ -857,17 +1085,15 @@ fn bending_ghost(now: &PlaneGeometry, bent: &PlaneGeometry, pose: Pose) -> Ghost
 }
 
 /// The panels beside the view, or the open tab of the sheet on a phone.
+/// The left panel holds the sliders and no list of the fold steps: the
+/// Fold step has it (request 164).
 fn side_panels(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState, plane: &Plane) -> FromPanels {
     let only = |command: Option<Command>| FromPanels { command, pointed: None };
     match frame.areas.panels {
         PanelAreas::Sides { left, right } => {
             let from_left = widgets::panel(ui, "fold-left", left, |ui| {
                 widgets::panel_title(ui, text::SHAPE);
-                let from = controls(ui, state, plane);
-                widgets::separator(ui);
-                widgets::panel_title(ui, text::STEPS);
-                panels::steps(ui, state, plane, None);
-                from
+                controls(ui, state, plane)
             });
             let from_right = widgets::panel(ui, "fold-right", right, |ui| {
                 widgets::panel_title(ui, text::SHEET);
@@ -880,12 +1106,7 @@ fn side_panels(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState,
             FromPanels { command: from_left.command.or(from_right), ..from_left }
         }
         PanelAreas::Sheet { tab, body: Some(body) } => widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
-            FoldTab::Steps => {
-                let from = controls(ui, state, plane);
-                widgets::separator(ui);
-                panels::steps(ui, state, plane, None);
-                from
-            }
+            FoldTab::Steps => controls(ui, state, plane),
             FoldTab::Pattern => only(panels::crease_pattern(ui, state, plane)),
             FoldTab::Balance => {
                 let command = panels::sheet(ui, state, plane, Measured::ShapedPlane);
@@ -972,13 +1193,13 @@ pub fn sliders(state: &FoldState, plane: &Plane, shape: &Shape) -> Vec<Slider> {
     folds.chain(bends).collect()
 }
 
-/// What the panels of the Shape step ask for in a frame, and the steps of
-/// the slider under the pointer or in the hand: the plane shows their fold
-/// (row 102).
+/// What the panels of the Shape step ask for in a frame, and what the
+/// slider under the pointer or in the hand sets: the plane shows its fold
+/// (row 102) and its handles (D128).
 #[derive(Debug, Clone, Default)]
 struct FromPanels {
     command: Option<Command>,
-    pointed: Option<Vec<usize>>,
+    pointed: Option<Sets>,
 }
 
 /// The sliders of the folds that open and of the bends.
@@ -1011,7 +1232,7 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> FromPanels {
             let id = TestId::indexed("hinge", steps[0]);
             let response = widgets::labelled_slider(ui, id, &label, &mut degrees, 0.0..=SHUT, Unit::Degrees);
             if response.hovered() || response.dragged() || response.has_focus() {
-                pointed = Some(steps.clone());
+                pointed = Some(Sets::Hinge(steps.clone()));
             }
             if response.changed() {
                 command = Some(Command::Hinge { steps, degrees });
@@ -1036,9 +1257,12 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> FromPanels {
         let at = bends[0];
         let mut degrees = signed_angle(&program.shape.bends[at]);
         let range = -BEND_LIMIT..=BEND_LIMIT;
-        if widgets::labelled_slider(ui, TestId::indexed("bend", at), &label, &mut degrees, range, Unit::Degrees)
-            .changed()
-        {
+        let response =
+            widgets::labelled_slider(ui, TestId::indexed("bend", at), &label, &mut degrees, range, Unit::Degrees);
+        if response.hovered() || response.dragged() || response.has_focus() {
+            pointed = Some(Sets::Bend(bends.clone()));
+        }
+        if response.changed() {
             command = Some(Command::BendAngle { bends: bends.clone(), degrees });
         }
         if widgets::tool_button(ui, TestId::indexed("bend-remove", at), text::REMOVE_BEND, false, true).clicked() {

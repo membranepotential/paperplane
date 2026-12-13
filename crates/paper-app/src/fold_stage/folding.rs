@@ -142,7 +142,7 @@ fn line_shown(action: &Action) -> Gesture<Pick> {
         Action::Line(gesture) => *gesture,
         Action::Choosing(menu) => menu.waiting().map_or(Gesture::Idle, waiting),
         Action::Confirming { draft, pick, .. } => Gesture::Proposed { draft: *draft, pick: *pick },
-        Action::Bending(_) | Action::Aligning(_) => Gesture::Idle,
+        Action::Bending(_) | Action::Aligning(_) | Action::Holding(_) | Action::HoldEnded => Gesture::Idle,
     }
 }
 
@@ -402,7 +402,7 @@ fn draw(
         ui,
         frame,
         note,
-        fold_problem(state, plane).filter(|_| !mending),
+        fold_problem(state, plane, text::StepsListed::Here).filter(|_| !mending),
         doing,
         || at_rest(state, plane, aimed, shown),
         text::tool_action(state.tool, state.kind),
@@ -565,7 +565,7 @@ fn side_panels(
             // what the player presses. The drawing scrolls out below it.
             let from_left = widgets::panel(ui, "fold-left", left, |ui| {
                 widgets::panel_title(ui, text::STEPS);
-                let command = panels::steps(ui, state, plane, Some(Walk { shown, lone }));
+                let command = panels::steps(ui, state, plane, Walk { shown, lone });
                 widgets::separator(ui);
                 widgets::panel_title(ui, text::CREASE_PATTERN);
                 command.or(panels::crease_pattern(ui, state, plane))
@@ -581,7 +581,7 @@ fn side_panels(
             from_left.or(from_right)
         }
         PanelAreas::Sheet { tab, body: Some(body) } => widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
-            FoldTab::Steps => panels::steps(ui, state, plane, Some(Walk { shown, lone })),
+            FoldTab::Steps => panels::steps(ui, state, plane, Walk { shown, lone }),
             FoldTab::Pattern => panels::crease_pattern(ui, state, plane),
             FoldTab::Balance => {
                 let command = panels::sheet(ui, state, plane, Measured::Packet(shown));

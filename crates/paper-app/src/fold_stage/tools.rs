@@ -548,6 +548,11 @@ pub fn kind_key(kind: Kind) -> Key {
 pub const MOVES_KEY: Key = Key::T;
 pub const MOVES_KEY_NAME: &str = "T";
 
+/// The key of "Bend a corner" in the Shape step (request 163). B is free in
+/// both steps: the tools have 1 to 5, the kinds V, M and C, the moves T.
+pub const BEND_KEY: Key = Key::B;
+pub const BEND_KEY_NAME: &str = "B";
+
 /// Paints `glyph` into the square `rect` in `colour`, with the theme's line
 /// weight: simple shapes in one style for every tool.
 pub fn paint(glyph: Glyph, painter: &Painter, rect: Rect, colour: Color32) {

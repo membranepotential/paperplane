@@ -41,7 +41,7 @@ pub use dialogs::{
     Answer, NameQuestion, Named, NoticeAnswer, NoticeText, Replies, Reply, confirm_dialog, info_dialog, name_dialog,
     notice, notice_height, question_dialog,
 };
-pub use drawings::{Canvas, axis_labels, graph_paper, paint_ghost, paint_mark};
+pub use drawings::{Canvas, axis_labels, graph_paper, paint_ghost, paint_mark, paint_tag};
 pub use free::{
     FreeLook, Labels, free_button, free_button_size, free_icon_side, free_note, free_note_fits, free_note_height,
     free_note_rows,

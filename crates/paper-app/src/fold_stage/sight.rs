@@ -62,7 +62,6 @@ impl<K: PartialEq, V> Memo<K, V> {
     }
 
     /// The value kept, whatever its key.
-    #[cfg(test)]
     pub fn value(&self) -> Option<&V> {
         self.0.as_ref().map(|(_, value)| value)
     }
@@ -123,6 +122,9 @@ pub struct Sight {
     /// The first fold of the paper shown that has no mirror image, see
     /// [`Sight::lone_fold`].
     lone_fold: Memo<(), Option<usize>>,
+    /// The handles of the shaped plane (D128), for its shape and the pairs
+    /// shaped apart: finding them shapes the plane once per slider.
+    pub handles: Memo<(Shape, super::steps::Apart), Arc<Vec<super::handles::Handle>>>,
 }
 
 impl Sight {
@@ -156,6 +158,7 @@ impl Sight {
             bend: Memo::default(),
             landings: Memo::default(),
             lone_fold: Memo::default(),
+            handles: Memo::default(),
         };
     }
 

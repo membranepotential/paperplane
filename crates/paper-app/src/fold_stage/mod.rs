@@ -46,6 +46,8 @@
 //! - `bench`: where the flat packet lies in the world.
 //! - `aim`: where the pointer falls on the shaped plane, and where a place
 //!   of the packet shows on it: a bend line is marked there (D114).
+//! - `handles`: the dots by the folds and bends of the shaped plane, a
+//!   second hold on the values of the sliders (D128).
 //! - `folding` draws the Fold step, `shaping` the Shape step, `panels` the
 //!   lists and drawings both share.
 //!
@@ -69,6 +71,7 @@ mod bench;
 mod carry;
 mod folding;
 mod gesture;
+mod handles;
 mod hint;
 mod move_list;
 mod orient;
@@ -368,6 +371,12 @@ enum Action {
     /// Fold step: a line of "Align" under way, not yet a line that waits
     /// (D112). Once it is one, it waits as `Line(Gesture::Proposed)`.
     Aligning(Aligning),
+    /// Shape step: a handle on the plane is held and dragged (D128).
+    Holding(handles::Holding),
+    /// Shape step: Escape, undo or redo ended the hold on a handle while
+    /// the button is still down. The rest of that drag does nothing, and
+    /// the camera does not take it (D128).
+    HoldEnded,
 }
 
 /// A bend line under way in the Shape step (D114). A bend has no move:
@@ -403,7 +412,12 @@ impl Action {
         match self {
             Action::Line(Gesture::Proposed { draft, pick }) => Some(Waiting { draft: *draft, pick: *pick }),
             Action::Choosing(menu) => menu.waiting(),
-            Action::Line(_) | Action::Confirming { .. } | Action::Bending(_) | Action::Aligning(_) => None,
+            Action::Line(_)
+            | Action::Confirming { .. }
+            | Action::Bending(_)
+            | Action::Aligning(_)
+            | Action::Holding(_)
+            | Action::HoldEnded => None,
         }
     }
 
@@ -412,7 +426,7 @@ impl Action {
             Action::Line(gesture) => !matches!(gesture, Gesture::Idle | Gesture::Lost),
             Action::Choosing(menu) => menu.waiting().is_some(),
             Action::Confirming { .. } => true,
-            Action::Bending(_) => false,
+            Action::Bending(_) | Action::Holding(_) | Action::HoldEnded => false,
             Action::Aligning(aligning) => *aligning != Aligning::default(),
         }
     }
@@ -420,7 +434,10 @@ impl Action {
     /// The action as it goes on in `view`: what belongs to the other step
     /// ends when the player leaves it.
     fn in_view(self, view: FoldView) -> Action {
-        let shaping = matches!(self, Action::Bending(_) | Action::Choosing(Menu::BendFlaps { .. }));
+        let shaping = matches!(
+            self,
+            Action::Bending(_) | Action::Holding(_) | Action::HoldEnded | Action::Choosing(Menu::BendFlaps { .. })
+        );
         if shaping == (view == FoldView::Shaped) { self } else { Action::default() }
     }
 }
@@ -930,11 +947,19 @@ pub fn show(
         FoldView::Flat => folding::show(ui, frame, state, plane),
         FoldView::Shaped => shaping::show(ui, frame, state, plane),
     };
+    let holding = matches!(state.action, Action::Holding(_));
     let noted = match history {
         Some(Way::Back) => state.undo(plane).then_some(Noted::FoldUndone),
         Some(Way::Forward) => state.redo(plane).then_some(Noted::FoldRedone),
         None => None,
     };
+    // Undo or redo during a hold on a handle acts on the history as it
+    // stands, in which the drag so far is the last edit: undo takes it back
+    // and redo brings it again. The hold ends, and the rest of the drag
+    // does nothing (D128).
+    if holding && noted.is_some() {
+        state.action = Action::HoldEnded;
+    }
     if let Some(noted) = noted {
         crate::journal::note::note(ui.ctx(), noted);
     }

@@ -25,7 +25,7 @@ fn players() -> [Player; 2] {
 
 /// The classic dart with its slanted edges deleted, as "Delete this step"
 /// leaves it: its first wing fold no longer folds.
-fn break_the_dart(player: &mut Player) {
+pub(super) fn break_the_dart(player: &mut Player) {
     let mut dart = Preset::ClassicDart.program();
     for slanted in [4, 3] {
         dart.remove_step(slanted).expect("the dart has its slanted edges");

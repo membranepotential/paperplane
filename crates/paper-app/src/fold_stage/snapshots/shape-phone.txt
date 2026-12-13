@@ -21,4 +21,4 @@ text "Pattern" at 173.1 814.0 size 13 Proportional colour #5e6a6bff
 text "Balance" at 293.0 814.0 size 13 Proportional colour #5e6a6bff
 text "Bend a corner" at 127.8 108.0 size 11 Proportional colour #1f2a2eff
 text "Mirror" at 229.5 108.0 size 11 Proportional colour #edf1e7ff
-text "Drag a slider under Shape to open a fold: the fold shows in yellow on the plane." at 195.0 133.0 size 13 Proportional colour #1f2a2eff
+text "Drag a dot on the plane, or a slider under Shape, to open a fold: the fold shows in yellow." at 195.0 133.0 size 13 Proportional colour #1f2a2eff
