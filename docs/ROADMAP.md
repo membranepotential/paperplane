@@ -96,7 +96,7 @@ Three rules set the order:
 | A. Interface | Every control the owner asked for in his test of 2026-12-12 is built: the throw is set on the plane, the shape is dragged on the plane, the flight shows why the plane flies as it does | The owner has tested all three screens once more and his remarks from that test are rows of a later phase or of the weakness list |
 | B. The fold program | A program stores moves (a mirrored pair, a squash) as groups that cannot contradict themselves; one fold gesture replaces the line tools; folds and the turn-over are animated with bending paper | A first-time player folds the classic dart without reading; every stored plane and session of before still opens |
 | C. The flight model | One model that a reader can see on one page and in the code's modules, held against the owner's measurements, and realistic for all kinds of folded shapes, the blank sheet among them; the bend is drawn and bending is the default | The validation table and the corpus pass with bending on, and the owner's measurements are rows of that table |
-| D. Quality and release | The program can be given to others: CI is green, the web build is hosted, saving is safe, the known weaknesses of rank 1 and 2 are gone or accepted | The owner says it may be shown |
+| D. Quality | The program is sound: CI is green, saving is safe, the known weaknesses of rank 1 and 2 are gone or accepted | No weakness of rank 1 or 2 is without a step or the owner's acceptance; a crash loses no fold; a run on GitHub passes |
 | E. Aesthetics | The hall is a cozy place with sound; the interface has its look | The owner's target pictures are met |
 
 **Lanes.** A lane is a set of folders that one builder may change at a time. Inside a lane the steps run one after the other; the lanes run side by side, with at most four builders at once.
@@ -108,7 +108,7 @@ Three rules set the order:
 | Fold engine | `crates/paper-fold/` | B2 (it changes the stored program, so it runs alone in `paper-app` too), B5 |
 | Flight | `crates/paper-flight/`, later `crates/paper-lab/` | C1, C4, C5 |
 | Designs and docs | `docs/` | B1, C2, C3, the design of B4 |
-| Tools and release | `.github/`, `tools/`, `web-tests/` | D1 to D4 |
+| Tools | `.github/`, `tools/`, `web-tests/` | D1, D3 |
 
 **The steps.** A step starts when its lane is free and the steps it names are done. The names in brackets are the rounds of [STATUS.md](../STATUS.md).
 
@@ -128,12 +128,13 @@ Three rules set the order:
 | C3 | The owner's measurements, read and used: the coin, the hanging sheet, the drop on edge, the glide of a real plane | Requests 177, 111; [measurements](flight/measurements.md) 1 to 7; weaknesses 133, 134 | The owner's results | Each measurement is a row of the validation table with the model's number beside it |
 | C4 | What can check the model without the owner: tests for the ten gaps of the flight mutation run; the flow simulation repaired, then used where nobody measured (stiff shapes at fixed angles, a plate with a folded front edge) | Requests 126, 127, 149, 67, 131 | The flow simulation waits for the owner's word on a rented machine | The tool passes the three checks of its review; its first use against the model is reported |
 | C5 | The model refined for all kinds of folded shapes: the blank sheet, the trim rule that most book planes miss, how paper bends inside a part (D106), thick folded fronts, hard throws. At its end the bend is drawn in the flight (a change of `PlaneGeometry`, D9) and bending is on by default | Requests 187, 186, 170, 171, 172, 74, 75, 128, 71, 65, 80, 19; weaknesses 27, 138, 160, 161 | C1, C3; C4 where it applies | The validation table and the corpus pass with bending on; the owner's blank-sheet throws look right to him |
-| D1 | CI green, then switched on again: the four snapshot tests that fail without a graphics adapter, the three tests that fail on Windows | Request 193 | Nothing; small | A run passes on GitHub; the owner says it may run |
+| D1 | CI green, then switched on again: the four snapshot tests that fail without a graphics adapter, the three tests that fail on Windows | Requests 193, 66 | Nothing; small | A run passes on GitHub; the owner says it may run |
 | D2 | Saving made safe: autosave, and what a version of a plane is | Request 94 | B2 | A crash loses no fold |
 | D3 | The weakness list worked down: every row of rank 1 and 2 fixed, planned in a step, or accepted by the owner; the docs audit's rest | Requests 125, 124, 69 | Runs beside everything | No row of rank 1 or 2 without a step |
-| D4 | Release: hosting of the web build, the Steam paperwork, the tools pinned | Requests 29, 30, 8, 66 | The owner's decisions | The owner says it may be shown |
 | E1 | The hall as a cozy place, and sound: the home end at the throw line, low warm sun, a coarse outside, planes that stay, traces of use; a soft whoosh and a thud | Requests 182, 183, 11, 4, 12 | The owner's target pictures and example sounds ([aesthetics](aesthetics/README.md)) | The renders match the targets to the owner's eye |
 | E2 | The look of the interface, the camera's views and slow motion, the fold tools as plain buttons | Requests 136, 99, 129 | A4, D | The owner's review |
+
+**A release is not a phase** (owner, 2026-12-13, [request 198](REQUESTS.md)): quality comes before aesthetics, and a release comes after both, if ever. It needs no planning now: hosting of the web build, the Steam paperwork and the store's services are added as steps when the owner wants them ([step 7](#step-7-quality-and-release) keeps the list). The plan orders the build steps, because those are the ones that depend on each other.
 
 Ideas with no step: a story mode (request 28), a flick to throw on a touch screen (request 54), wind and an outdoor scene, the wind tunnel view, the FOLD import; see [Later](#later-wanted-but-in-no-step-yet).
 
@@ -145,7 +146,7 @@ Ideas with no step: a story mode (request 28), a flick to throw on a touch scree
 | 2 | A3 | B2 (alone in `paper-app`: it starts when A1 to A3 are on `main`) | C1, round D; C4's tests | The design of B4; C3 when the measurements are in |
 | 3 | A4 (the review, then the owner's test) | B3, then B5 | C5 | D1, D3 |
 
-**Where the rows of 2026-12-12 went.** 1, 1a and 2: done (bundles 12 and 13). 3: A2. 3a: B1 and B3. 3b: B1 and B2. 4: A3, and the drawn bend to C5. 5: A4. 6: C5. 6a: rounds A and B done (bundles 14 and 15), the rest is C1 and C2. 7: C3. 8: B4. 9: B5. 10 and 11: C4. 12: D. 12a: E1. 13: E2.
+**Where the rows of 2026-12-12 went.** 1, 1a and 2: done (bundles 12 and 13). 3: A2. 3a: B1 and B3. 3b: B1 and B2. 4: A3, and the drawn bend to C5. 5: A4. 6: C5. 6a: rounds A and B done (bundles 14 and 15), the rest is C1 and C2. 7: C3. 8: B4. 9: B5. 10 and 11: C4. 12: D, without the release. 12a: E1. 13: E2.
 
 ### How the plan chooses its work
 
@@ -263,7 +264,7 @@ Claude's recommendation: tape after the squash fold, because the record planes n
 
 ### Step 7: quality and release
 
-Since 2026-12-13 this is phase D of [the order](#the-order-from-here). The remote exists and `main` is pushed; CI is step D1.
+Since 2026-12-13 the quality items of this list are phase D of [the order](#the-order-from-here); the release items (hosting, Steam) have no step and come after the aesthetics, if ever (request 198). The remote exists and `main` is pushed; CI is step D1.
 
 - Reviews still owed: G3, P2, A4, E4, B6, D3.
 - The owner tests in the browser; the interface's share of a browser frame (request 62).
