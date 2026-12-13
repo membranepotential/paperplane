@@ -1,6 +1,6 @@
-//! What floats over the 3D view while a throw is charged (D18 "Aim and
-//! hold"): the charge gauge beside the pointer, and the field that cancels
-//! the throw. The gauge shows the three marked strengths and the speeds
+//! What floats over the 3D view: the handles of the throw arrow (D118),
+//! and while a throw is charged (D18 "Aim and hold") the charge gauge
+//! beside the pointer and the field that cancels the throw. The gauge shows the three marked strengths and the speeds
 //! this plane takes (D20). All of it is specific to throwing, so it is
 //! built here from the theme's tokens; the kit's `gauge` is a row of a
 //! panel with one mark. The speed slider of the exact fields shows the
@@ -11,6 +11,7 @@ use egui::{
 };
 use paper_flight::SpeedRange;
 
+use super::arrow::{Grip, Targets};
 use super::settings::{Charge, Gauge, Strength};
 use super::text;
 use crate::ui::registry::{self, TestId};
@@ -53,12 +54,12 @@ pub enum By {
 /// right of a mouse pointer, above a finger, which would hide it (D18), and
 /// always inside `view`. It never covers the pointer or the finger.
 ///
-/// `avoid` is the plane in the hand with the start of its arc. If the gauge
-/// would cover some of it, it stands on another side of the pointer, or
-/// beside the plane. Where every place covers some of it, as in the view of
-/// a phone on its side, it takes the place that covers least and leaves the
+/// `avoid` is the plane in the hand and its arrow (D118). If the gauge
+/// would cover some of them, it stands on another side of the pointer, or
+/// beside the plane. Where every place covers some, as in the view of a
+/// phone on its side, it takes the place that covers least and leaves the
 /// middle of the plane free.
-pub fn gauge_rect(at: Pos2, by: By, view: Rect, avoid: Option<Rect>) -> Rect {
+pub fn gauge_rect(at: Pos2, by: By, view: Rect, avoid: Option<Avoid>) -> Rect {
     let rail = if view.height() < LOW_VIEW { SHORT_RAIL } else { RAIL_HEIGHT };
     let size = Vec2::new(CARD_WIDTH, rail + theme::TEXT_BODY + 3.0 * theme::SPACE_2);
     let right = Rect::from_min_size(at + Vec2::new(BESIDE_POINTER, -size.y / 2.0), size);
@@ -69,7 +70,7 @@ pub fn gauge_rect(at: Pos2, by: By, view: Rect, avoid: Option<Rect>) -> Rect {
     // hides what is below it.
     let by_pointer: &[Rect] = if by == By::Finger { &[above, left, right] } else { &[right, left, above, below] };
     let by_plane = avoid.into_iter().flat_map(|avoid| {
-        let (middle, top) = (avoid.center().x, at.y - size.y / 2.0);
+        let (middle, top) = (avoid.plane.center().x, at.y - size.y / 2.0);
         [
             Rect::from_min_size(Pos2::new(middle + theme::SPACE_4, top), size),
             Rect::from_min_size(Pos2::new(middle - theme::SPACE_4 - size.x, top), size),
@@ -84,17 +85,42 @@ pub fn gauge_rect(at: Pos2, by: By, view: Rect, avoid: Option<Rect>) -> Rect {
         wanted.translate(shift)
     };
     let places: Vec<Rect> = by_pointer.iter().copied().chain(by_plane).map(inside).collect();
-    // Neither a finger nor the pointer hides the gauge, wherever it stands.
+    // Neither a finger nor the pointer hides the gauge, wherever it stands:
+    // it keeps a margin from it, and in a view too small for that, as a
+    // phone's on its side with the press on the plane, it only leaves the
+    // point itself free.
     let pointer = by != By::Key;
-    let usable = || places.iter().copied().filter(|place| !(pointer && place.expand(theme::SPACE_2).contains(at)));
-    let covered = |place: &Rect| avoid.map_or(0.0, |avoid| place.intersect(avoid).area().max(0.0));
-    let over_the_plane = |place: &Rect| avoid.is_some_and(|avoid| place.contains(avoid.center()));
+    let clear = |margin: f32| {
+        move |place: &Rect| !(pointer && place.expand(margin).contains(at))
+    };
+    let overlap = |place: &Rect, other: Rect| place.intersect(other).area().max(0.0);
+    let covered = |place: &Rect| {
+        avoid.map_or(0.0, |avoid| overlap(place, avoid.plane) + avoid.arrow.map_or(0.0, |arrow| overlap(place, arrow)))
+    };
+    let over_the_plane = |place: &Rect| avoid.is_some_and(|avoid| place.contains(avoid.plane.center()));
     let least = |places: &mut dyn Iterator<Item = Rect>| places.min_by(|a, b| covered(a).total_cmp(&covered(b)));
-    usable()
+    let usable = |margin: f32| places.iter().copied().filter(clear(margin));
+    usable(theme::SPACE_2)
         .find(|place| covered(place) == 0.0)
-        .or_else(|| least(&mut usable().filter(|place| !over_the_plane(place))))
-        .or_else(|| least(&mut usable()))
+        .or_else(|| least(&mut usable(theme::SPACE_2).filter(|place| !over_the_plane(place))))
+        .or_else(|| least(&mut usable(0.0).filter(|place| !over_the_plane(place))))
+        .or_else(|| least(&mut usable(theme::SPACE_2)))
         .unwrap_or(places[0])
+}
+
+/// What the charge gauge keeps clear of ([`gauge_rect`]): the plane in the
+/// hand, and the arrow at it, if it shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Avoid {
+    pub plane: Rect,
+    pub arrow: Option<Rect>,
+}
+
+impl Avoid {
+    /// The plane alone.
+    pub fn plane(plane: Rect) -> Avoid {
+        Avoid { plane, arrow: None }
+    }
 }
 
 /// The part of the rail that is filled at `charge`, from the bottom.
@@ -238,6 +264,102 @@ pub fn cancel_field(ui: &Ui, rect: Rect, armed: bool) {
     registry::record_rect(ui, TestId::new("throw-cancel"), rect);
 }
 
+/// The throw arrow and the handles of the plane and the arrow (D117,
+/// D118), in `view`. The arrow is drawn on the view, a shaft and a filled
+/// head in ink with a paper edge, so that it reads as an arrow on the floor
+/// and the walls at any length. A ring marks the head of the arrow, where
+/// it can be taken (`arrow_free`), while the pointer is `near` it or a
+/// press `holds` it, and always on a touch screen, which has no pointer
+/// that comes near; a ring on the shaft while the pointer is near it. The
+/// pointer turns into a hand over what a press takes. Drawn on the view,
+/// under the panels and cards; a handle under the `card` takes no press and
+/// is not recorded. Test names: `throw-plane`, `throw-arrow-head`,
+/// `throw-arrow-shaft`.
+pub fn handles(
+    ui: &Ui,
+    view: Rect,
+    card: Option<Rect>,
+    targets: &Targets,
+    arrow_free: bool,
+    near: Option<Grip>,
+    holds: Option<Grip>,
+    touch: bool,
+) {
+    let painter = ui.painter().with_clip_rect(view);
+    let free = |at: Pos2| view.contains(at) && !card.is_some_and(|card| card.contains(at));
+    let shown = |grip: Grip| targets.target(grip).filter(|target| free(target.center()));
+    let grips: &[Grip] = if arrow_free { &[Grip::Plane, Grip::Head, Grip::Shaft] } else { &[Grip::Plane] };
+    for &grip in grips {
+        let Some(target) = shown(grip) else { continue };
+        registry::record_rect(ui, TestId::new(handle_name(grip)), target);
+        let ring = match grip {
+            Grip::Plane => false,
+            Grip::Head => touch || near == Some(grip) || holds == Some(grip),
+            Grip::Shaft => near == Some(grip) || holds == Some(grip),
+        };
+        if ring {
+            let fill = if holds == Some(grip) { theme::MARKER } else { Color32::TRANSPARENT };
+            painter.circle(target.center(), HANDLE_RING, fill, Stroke::new(theme::CREASE_WIDTH, theme::INK));
+        }
+    }
+    // Over the rings, so that a held head shows on its marker.
+    if let Some((start, tip)) = targets.arrow {
+        arrow(&painter, start, tip);
+    }
+    let cursor = match (holds, near) {
+        (Some(Grip::Head | Grip::Shaft), _) if arrow_free => Some(egui::CursorIcon::Grabbing),
+        (None, Some(Grip::Head | Grip::Shaft)) if arrow_free => Some(egui::CursorIcon::Grab),
+        (None, Some(Grip::Plane)) => Some(egui::CursorIcon::PointingHand),
+        _ => None,
+    };
+    if let Some(cursor) = cursor {
+        ui.ctx().set_cursor_icon(cursor);
+    }
+}
+
+/// The test name of a handle.
+fn handle_name(grip: Grip) -> &'static str {
+    match grip {
+        Grip::Plane => "throw-plane",
+        Grip::Head => "throw-arrow-head",
+        Grip::Shaft => "throw-arrow-shaft",
+    }
+}
+
+/// The radius of the ring that marks a handle of the arrow, in points: a
+/// fingertip's size, smaller than the place a press takes.
+const HANDLE_RING: f32 = 14.0;
+/// The width of the arrow's shaft, and of the paper edge around the arrow,
+/// in points.
+const ARROW_WIDTH: f32 = 3.0;
+const ARROW_EDGE: f32 = 1.5;
+/// The length of the arrow's head, in points; at most this share of the
+/// arrow on screen.
+const ARROW_HEAD: f32 = 18.0;
+const ARROW_HEAD_SHARE: f32 = 0.6;
+
+/// The arrow from `start` to `tip`.
+fn arrow(painter: &egui::Painter, start: Pos2, tip: Pos2) {
+    let length = start.distance(tip);
+    if length < 1.0 {
+        return;
+    }
+    let along = (tip - start) / length;
+    let head = ARROW_HEAD.min(length * ARROW_HEAD_SHARE);
+    let base = tip - along * head;
+    let side = along.rot90() * head * 0.45;
+    let corners = vec![tip, base + side, base - side];
+    let edge = Stroke::new(ARROW_WIDTH + 2.0 * ARROW_EDGE, theme::PAPER);
+    painter.line_segment([start, base], edge);
+    painter.add(egui::Shape::convex_polygon(
+        corners.clone(),
+        theme::PAPER,
+        Stroke::new(2.0 * ARROW_EDGE, theme::PAPER),
+    ));
+    painter.line_segment([start, base], Stroke::new(ARROW_WIDTH, theme::INK));
+    painter.add(egui::Shape::convex_polygon(corners, theme::INK, Stroke::NONE));
+}
+
 #[cfg(test)]
 mod tests {
     use egui::pos2;
@@ -279,29 +401,41 @@ mod tests {
     }
 
     /// A pointer just left of the plane in the hand: the gauge would cover
-    /// the plane and the start of the arc. It stands on the other side.
+    /// the plane and its arrow. It stands on the other side.
     #[test]
-    fn the_gauge_leaves_the_plane_in_the_hand_and_its_arc_free() {
+    fn the_gauge_leaves_the_plane_in_the_hand_and_its_arrow_free() {
         let plane = Rect::from_center_size(VIEW.center(), Vec2::new(160.0, 110.0));
         for touch in [false, true] {
             for at in [plane.left_center() - Vec2::X * 20.0, plane.center(), plane.center_top(), plane.right_bottom()] {
-                let rect = gauge_rect(at, by(touch), VIEW, Some(plane));
+                let rect = gauge_rect(at, by(touch), VIEW, Some(Avoid::plane(plane)));
                 assert!(!rect.intersects(plane), "pointer at {at:?}, touch {touch}: {rect:?}");
                 assert!(VIEW.contains_rect(rect));
             }
+        }
+        // The arrow at the plane is kept free too (D118): where it lies on
+        // the gauge's first place, beside the pointer or above the finger,
+        // the gauge takes the next.
+        let (at, small) = (pos2(500.0, 400.0), Rect::from_center_size(pos2(850.0, 400.0), Vec2::new(60.0, 40.0)));
+        for (touch, arrow) in [
+            (false, Rect::from_min_max(pos2(520.0, 300.0), pos2(720.0, 500.0))),
+            (true, Rect::from_min_max(pos2(440.0, 150.0), pos2(580.0, 315.0))),
+        ] {
+            assert!(gauge_rect(at, by(touch), VIEW, Some(Avoid::plane(small))).intersects(arrow), "touch {touch}");
+            let rect = gauge_rect(at, by(touch), VIEW, Some(Avoid { plane: small, arrow: Some(arrow) }));
+            assert!(!rect.intersects(small) && !rect.intersects(arrow), "touch {touch}: {rect:?}");
         }
         // Where it must cover some of the plane, it leaves the middle free.
         let wide = Rect::from_center_size(VIEW.center(), Vec2::new(520.0, 500.0));
         for touch in [false, true] {
             let at = wide.center() - Vec2::X * 40.0;
-            let rect = gauge_rect(at, by(touch), VIEW, Some(wide));
+            let rect = gauge_rect(at, by(touch), VIEW, Some(Avoid::plane(wide)));
             assert!(!rect.contains(wide.center()), "touch {touch}: {rect:?}");
             assert!(touch || rect != gauge_rect(at, by(touch), VIEW, None), "it moved off the middle of the plane");
         }
         // In a view too small to stand anywhere else it stands where it would.
         let tiny = Rect::from_center_size(VIEW.center(), Vec2::new(200.0, 200.0));
         assert_eq!(
-            gauge_rect(tiny.center(), By::Mouse, tiny, Some(tiny)),
+            gauge_rect(tiny.center(), By::Mouse, tiny, Some(Avoid::plane(tiny))),
             gauge_rect(tiny.center(), By::Mouse, tiny, None)
         );
     }

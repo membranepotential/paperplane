@@ -12,7 +12,10 @@ Back to the [documentation hub](README.md).
 - The lists of the top row open right under their button: [the top row](#the-top-row-and-the-hint).
 - One key press per row of the step list, also in "Fold it step by step": [the step list](#the-step-list-undo-and-the-crease-pattern).
 - "Save to a file" and "Open a file" use the system's file dialog in the native program: [saving](#saving-and-opening-planes).
-- Not in this build yet, and to follow: a press on the plane that throws it, the throw arrow, Shift and drag to move through the replay, handles in the Shape view, and a visible bend of a bending sheet.
+- A press on the plane throws it; a drag anywhere else turns the view, with the plane in the hand too: [the throw arrow](#the-throw-arrow).
+- The blue arc is gone: an arrow at the plane shows the throw, and you drag its shaft for the angle and its head for the strength. The panel shows the same numbers: [the throw arrow](#the-throw-arrow).
+- Shift and a drag sideways in the view move through the replay: [after the landing](#after-the-landing).
+- Not in this build yet, and to follow: handles in the Shape view, and a visible bend of a bending sheet.
 
 ## Start
 
@@ -175,38 +178,48 @@ Known: a typed measure on an outer edge needs a press on the plane itself ([row 
 
 Press "3 Throw". The plane is in the hand at the throw line of the hall. The left panel is the throw panel, the right panel shows the flight and its record. On a phone they are the tabs "Throw" and "Flight" of the sheet.
 
+### The throw arrow
+
+With the plane in the hand an arrow starts at the plane. It points where the throw goes, and its length shows how strong the throw is ([D118](interface/README.md#d118-an-arrow-at-the-plane-sets-the-throw)).
+
+- Drag the arrow's shaft to turn it: up and down set the angle, to the side the direction.
+- Drag the arrow's head along the arrow to make the throw stronger or weaker.
+- The panel shows the same angle, direction and strength at all times; the panel is still the complete way to set the throw.
+
+A ring marks the head when the pointer comes near, and always on a touch screen. The pointer turns into a hand over what you can take. A press anywhere else in the view turns the view, also with the plane in the hand ([D117](interface/README.md#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view)).
+
 ### Aim and hold
 
 This is the way to throw at the start.
 
-1. Press on the hall where the throw should go. Up and down set the angle, left and right the direction.
-2. Hold to charge. A gauge beside the pointer fills from a toss to a hard throw in about a second and shows the speed.
-3. Move to correct the aim while you hold. Let go to throw.
+1. Set the throw with [the arrow](#the-throw-arrow), or leave it as it is.
+2. Click the plane: it flies with the arrow's angle and strength.
+3. Or press the plane and hold: after a quarter of a second a gauge beside the pointer fills from a toss to a hard throw in about a second and shows the speed. Let go to throw. The angle stays the arrow's; nothing about it happens while you hold. Afterwards the arrow keeps the strength you charged, so a click on the plane throws it again.
 
-Escape, the right mouse button, or a drag onto the "Cancel" field calls the throw off. A pointer that only moves over the hall aims nothing. With the keys: hold Space to charge, let go to throw; the arrow keys aim. With a finger: drag to aim, hold to charge, lift to throw.
+Escape, the right mouse button, or letting go over the "Cancel" field calls a charged throw off. With the keys: tap Space to throw with the arrow's strength, hold it to charge, let go to throw; the arrow keys move the aim by a degree. With a finger: drag the arrow, then tap the plane, or hold it to charge and lift to throw.
 
 A throw by hand is never exact: the release gets a small error that grows with the strength, and the result card states what was really thrown.
 
 ### Set the throw by numbers
 
-Switch on "Set the throw by numbers" in the throw panel. Fields with sliders set "Speed", "Angle", "Direction", "Tilt" and "Bank"; "Throw" or Space throws with exactly these values. Type a number and press Enter, for example 7,5 m/s. This is the way for experiments: change one value, throw again, compare.
+Switch on "Set the throw by numbers" in the throw panel. Fields with sliders set "Speed", "Angle", "Direction", "Tilt" and "Bank"; "Throw", Space or a click on the plane throws with exactly these values. [The arrow](#the-throw-arrow) shows speed, angle and direction, and dragging it changes the fields. Type a number and press Enter, for example 7,5 m/s. This is the way for experiments: change one value, throw again, compare.
 
 Under the speed slider a yellow band marks the speeds at which the plane glides, and a line says them in numbers. A red mark "can fold up" shows the slowest speed at which a test throw at the angles set folded the plane up. The program finds it by test throws while you look; meanwhile the panel says "Looking for the speed it can fold up at." and nothing in the panel moves when the mark comes ([D77](interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)).
 
 ### In flight
 
-The camera follows the plane. A click or Space skips to the end. A drag with the right button turns the view, the wheel zooms, and "Follow the plane" (in the panel "Follow") gives the view back to the camera.
+The camera follows the plane. A click on the plane or Space skips to the end; a drag anywhere turns the view. A drag with the right button turns the view, the wheel zooms, and "Follow the plane" (in the panel "Follow") gives the view back to the camera.
 
 ### After the landing
 
 A result card shows distance and time, one sentence of what happened, and one tip. Its buttons:
 
-- "Throw again" puts the plane back into the hand, set up as before, and throws nothing. A still press on the hall does the same.
+- "Throw again" puts the plane back into the hand, set up as before, and throws nothing. A click on the plane does the same.
 - "Slow-motion replay" plays the flight again.
 - "Change the plane" opens the step where the tip can be followed.
 - "Hide" takes the card away; "Show the result" brings it back.
 
-The timeline floats as a card at the bottom of the view: a play button and a slider with a mark for each event of the flight. Drag the slider to any moment. In the replay, "Slow motion" switches the speed and "Back to the result" closes it.
+The timeline floats as a card at the bottom of the view: a play button and a slider with a mark for each event of the flight. Drag the slider to any moment, or hold Shift and drag sideways anywhere in the view: the width of the view is the whole flight ([D119](interface/README.md#d119-shift-and-a-drag-sideways-scrub-the-flight)). The card says so in a short line; on a touch screen it leaves that line out, and the slider is the way. In the replay, "Slow motion" switches the speed and "Back to the result" closes it.
 
 The tools stand at the foot of the throw panel and stay in place while the panel scrolls; on a phone they stand at the top left of the view. "Repeat the throw" ("Repeat") throws the last throw once more, a little different each time, as a hand does. "Throw it 20 times" ("20 throws") throws twenty with small changes and draws all paths; its card gives the range of distances.
 
@@ -283,6 +296,6 @@ Fold the classic dart from a blank sheet by dragging, shape it, throw it, save i
 7. Press 2 ("Edge to edge"). Drag the long slanted edge of the upper wing onto the folded centre edge at the bottom, and press "Fold both sides". One wing folds to the front, the other to the back. The step list now has five rows.
 8. Press "2 Shape". Set "Wing angle" to 90°: the wings stand level.
 9. Press "Bend a corner". Click a point on the rear edge of one wing about 4 cm from its outer corner, then a point on the outer edge about 1.5 cm in front of that corner. Press "Bend", then set "Bend 1, both sides" to 4°. The rear corners of both wings bend up.
-10. Press "3 Throw". Press on the hall a little above the far end, hold for half a second, and let go. The dart flies, and the result card shows distance and time.
+10. Press "3 Throw". Drag the head of the arrow at the plane a little longer, then click the plane. The dart flies, and the result card shows distance and time.
 11. Open the menu and choose "Save to a file". In the system's dialog choose a folder and save. The notice says "Wrote “…” to the folder …".
 12. Open the menu and choose "Choose a plane", then press "Open a file" in the gallery and choose the file you saved. If the program asks about unsaved changes, press "Open". The dart goes onto "My planes" and opens in the Fold step, with its five rows.

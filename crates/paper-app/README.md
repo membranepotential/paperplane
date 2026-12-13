@@ -109,7 +109,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 |---|---|
 | `scene.paper` | The paper in the hall, or in the Fold step on the workbench (see [The workbench](#the-workbench)): `Placed { geometry: Arc<PlaneGeometry>, pose }`. The plane's own geometry (`Plane::flat_after`, `FlightReady::geometry`) is shared without a copy; a geometry the screen computed for this frame, such as one frame of a fold animation, goes in with `Arc::new`. `None` shows the empty hall. |
 | `scene.ghost` | A flap where a fold would put it: convex outlines in the world, `GhostTone::Allowed` or `Refused`. |
-| `scene.lines` | Lines in the world, each with a pen of `ui::pen`: fold lines, the outline of a facet in the way, the throw arc, the trail, force arrows. `SceneContent::polyline`, `outline` and `arrow` add them. The shell draws them in the theme's colours with the renderer's line patterns (`paper_render::LinePattern`): a pen with `Dash::Dashed` (valley) draws dashed, one with `Dash::DashDot` (mountain) dash-dot with round dots; the dashes are as long on screen as the pen's dashes in a drawing, at any distance. |
+| `scene.lines` | Lines in the world, each with a pen of `ui::pen`: fold lines, the outline of a facet in the way, the trail, force arrows. `SceneContent::polyline`, `outline` and `arrow` add them. The shell draws them in the theme's colours with the renderer's line patterns (`paper_render::LinePattern`): a pen with `Dash::Dashed` (valley) draws dashed, one with `Dash::DashDot` (mountain) dash-dot with round dots; the dashes are as long on screen as the pen's dashes in a drawing, at any distance. |
 | `scene.marks` | Dots on world points: `MarkKind::Landmark` and `MarkKind::SnapTarget`. |
 | `camera` | `CameraRequest::Orbit(Orbit { subject, yaw, pitch, room })`: the shell's orbit camera frames `subject` and the player turns, zooms and moves it; the player's changes last while the same step stays open, also when the subject moves, so an orbit around a flying plane is a chase camera. `CameraRequest::OrbitAnew(Orbit)`: the same, but the shell first drops the player's turn, zoom and move; a screen returns it in the one frame in which it cuts to another subject or another view of it, and `Orbit` in the frames after. `CameraRequest::Set(Camera)`: a camera the screen places itself, such as a side view; the shell does not turn it. The throw screen places every camera this way, the player's own view too, and reads the drag, the wheel and the pinch itself (`Pointer::Screen`, [D91](../../docs/interface/README.md#d91-the-throw-screen-turns-and-zooms-its-own-view-the-right-button-in-every-phase)). |
 | `pointer` | `Pointer::Camera` leaves this frame's pointer input on the view to the orbit camera. `Pointer::Screen` says the screen used it, for example to drag a corner of the sheet; the camera then stays still. |
@@ -131,7 +131,8 @@ What D18 asks for, and the part of the contract that carries it:
 | Undo, redo, discarding later steps | `frame.areas.top_bar` with `widgets::icon_button`; `widgets::confirm_dialog`, which owns Enter (confirm) and Escape (cancel): call it before the screen reads the keyboard, and the screen does not see the two keys. |
 | Plane in flight | `scene.paper` with the pose of the moment. |
 | Chase and side cameras | `CameraRequest::Orbit` around the plane's position, or `CameraRequest::Set`. |
-| Trail, throw arc, force arrows | `scene.lines`: `polyline` and `arrow`. |
+| Trail, force arrows | `scene.lines`: `polyline` and `arrow`. |
+| The throw arrow (D118) | Over the view, by the throw screen (`throw_stage::hud::handles`): the scene's lines are too thin for a handle. |
 | Live values | `widgets::live_readout`, `widgets::gauge`, and `widgets::scale_gauge` for a value on a scale with a good range and named marks. |
 | A number the player sets | `widgets::labelled_slider`, or `widgets::number_slider` when the player must also be able to type the exact number. |
 | Replay | `widgets::time_slider` in a `widgets::bottom_strip`. Its answer holds the slider's rectangle (`TimeSlider::slider`), and `widgets::slider_handle_inset` says how far the handle's centre stays from its ends, for marks drawn on the slider. |
@@ -407,17 +408,18 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 
 | `Phase` | What changes it | Next |
 |---|---|---|
-| `Aiming`, hand open | by aim and hold: a press on the view, or Space | `Aiming`, charging; a press that is up again in the same frame throws the gentlest toss (`Flying`) |
-| `Aiming`, hand open | with exact values: Space or "Throw" | `Flying`; before the bending model is there, `Aiming`, waiting |
+| `Aiming`, hand open | a drag of the arrow's head or shaft (`arrow::dragged`) | `Aiming`, hand open, with the strength or the angle the arrow then shows (D118) |
+| `Aiming`, hand open | by aim and hold: a press on the plane (`throw-plane`), or Space | `Aiming`, charging; a press that is up again in the same frame throws with the arrow's strength (`Flying`) |
+| `Aiming`, hand open | with exact values: a click on the plane, Space or "Throw" | `Flying`; before the bending model is there, `Aiming`, waiting |
 | `Aiming`, waiting | the bending model is there / Escape or the right button | `Flying` or `Series` / `Aiming`, hand open |
-| `Aiming`, charging | let go over the hall | `Flying`, with the charge the gauge showed; before the bending model is there, `Aiming`, waiting |
+| `Aiming`, charging | let go over the hall | `Flying`: within `SHORT_PRESS` with the arrow's strength, later with the charge the gauge showed; before the bending model is there, `Aiming`, waiting |
 | `Aiming`, charging | let go on "Cancel" or beside the hall; Escape or the right button; the pointer leaves; the window loses the focus | `Aiming`, hand open |
 | `Flying` | the flight ends | `Landed` |
-| `Flying` | a click, Space, "Throw" or "Skip to the end" | `Flying`, at full speed to the end |
-| `Landed` | "Slow-motion replay", the timeline's play button or slider, or a press on an event | `Replay` |
+| `Flying` | a click on the plane, Space, "Throw" or "Skip to the end" | `Flying`, at full speed to the end |
+| `Landed` | "Slow-motion replay", the timeline's play button or slider, a press on an event, or Shift and a drag sideways in the view (D119) | `Replay` |
 | `Landed` | the card's close (`card-hide`) / "Show the result" (`card-show`) | `Landed` without / with its card |
 | `Replay` | "Back to the result" | `Landed` |
-| `Landed`, `SeriesDone` | a press that comes up again without moving | `Aiming`, hand open |
+| `Landed` | a click on the plane | `Aiming`, hand open |
 | `Landed`, `SeriesDone` | Space | by aim and hold `Aiming`, charging; with exact values `Flying` |
 | `Landed`, `Replay`, `SeriesDone` | "Throw again" | `Aiming`, hand open, set up as the last throw, throwing nothing ([D90](../../docs/interface/README.md#d90-throw-again-puts-the-plane-back-into-the-hand-repeat-the-throw-throws-it-once-more-and-the-timeline-stays)) |
 | `Aiming`, hand open, `Landed`, `Replay`, `SeriesDone`, once a throw was made | "Repeat the throw" | `Flying`, the last throw with the scatter of a series throw (`Phase::to_repeat`) |
@@ -431,7 +433,7 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 
 `ThrowStage::told` reports the phase as `ToldPhase`, with the flight on the card, to the journal, the browser's test interface and the random player.
 
-**One frame** (`Session::show`): read the input once (`Controls::read`); advance the phase with it and the frame's time (`Session::advance`); draw the panels, the tools, the timeline and the cards, which return at most one `Command`; carry it out (`Session::obey`); draw the charge gauge while charging; build the scene and the camera. Then, from the second frame of a visit on, the airframe works out its stiffness and starts its bending model beside the frames, and takes the model in the first frame after 1.0 s of frames, waiting for its thread only if that still runs. In frames without a flight it scans for the mark "can fold up" of the angles that are set ([D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)), one test throw started or 100 physics steps a frame, with the line "Looking for the speed it can fold up at." meanwhile, in a place that keeps its height so that nothing moves when it goes ([D80](../../docs/interface/README.md#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)); a throw of the player's that folds up lowers the mark of its angles. A flight runs at most a fixed number of physics steps per frame, so a slow device shows it in slow motion.
+**One frame** (`Session::show`): read the input once (`Controls::read`); advance the phase with it and the frame's time (`Session::advance`); draw the panels, the tools, the timeline and the cards, which return at most one `Command`; carry it out (`Session::obey`); draw the charge gauge while charging and the handles of the plane and the arrow (`hud::handles`); build the scene and the camera. Then, from the second frame of a visit on, the airframe works out its stiffness and starts its bending model beside the frames, and takes the model in the first frame after 1.0 s of frames, waiting for its thread only if that still runs. In frames without a flight it scans for the mark "can fold up" of the angles that are set ([D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)), one test throw started or 100 physics steps a frame, with the line "Looking for the speed it can fold up at." meanwhile, in a place that keeps its height so that nothing moves when it goes ([D80](../../docs/interface/README.md#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)); a throw of the player's that folds up lowers the mark of its angles. A flight runs at most a fixed number of physics steps per frame, so a slow device shows it in slow motion.
 
 | File | What it holds |
 |---|---|
@@ -439,17 +441,18 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 | `throw_stage/session.rs` | `Session`: the frame in order, the transitions, the throws they start, the guard for presses (`takes_presses`). |
 | `throw_stage/phase.rs` | `Phase` and the data of each state. |
 | `throw_stage/controls.rs` | `Controls`: the input of one frame. |
-| `throw_stage/scene.rs` | The 3D view: the plane, the trail, the arc, earlier throws, the camera. |
+| `throw_stage/scene.rs` | The 3D view: the plane, the trail, earlier throws, the camera. |
+| `throw_stage/arrow.rs` | The throw arrow (D118): its ends in the hall, what a press takes (`Targets`, `Grip`), and the arrow a drag of its head or shaft sets (`dragged`). |
 | `throw_stage/told.rs` | `Told`, `ToldPhase`, `ToldFlight`. |
 | `throw_stage/flight/` | `Airframe` and `Airframes`, the bending model's work, the scan for the mark "can fold up" (`fold_search.rs`), `Flight` in progress, `Flown`. |
 | `throw_stage/settings.rs` | The throw settings, the aim, the charge, the error of the arm, the scatter of a series. |
-| `throw_stage/panels.rs`, `hud.rs`, `balance.rs`, `record.rs` | The panels and cards, the charge gauge and the cancel field, the balance drawing, the flight record. |
+| `throw_stage/panels.rs`, `hud.rs`, `balance.rs`, `record.rs` | The panels and cards, the charge gauge, the cancel field, the throw arrow and its handles, the balance drawing, the flight record. |
 | `throw_stage/camera.rs`, `rest.rs` | The camera that follows the plane, and the player's own view, which the screen turns and zooms itself ([D91](../../docs/interface/README.md#d91-the-throw-screen-turns-and-zooms-its-own-view-the-right-button-in-every-phase)); how a landed plane comes to rest. |
 | `throw_stage/text.rs` | Every word of the Throw step, and the words for the flight report. |
 
 **Tests.** `throw_stage/tests/` holds the two ways to throw, input, flying, landing, the report, bending paper, the mark "can fold up" against the plane's own throws (`fold_mark.rs`, with the sweep of the gallery to run by hand), layout, errors and edges, the repeat of a throw (`repeating.rs`) and the guard for presses (`presses.rs`), snapshots and pictures; `throw_stage/flight/tests.rs` tests the flights themselves. `throw_stage/snapshots/` holds the main states on a desktop and a phone.
 
-**Decisions.** [Throwing](../../docs/interface/README.md#throwing) (D18), [D73](../../docs/interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending) and [D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at); the flight report is [D20](../../docs/flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model), the release shape [D61](../../docs/flight/flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load), the rule of folding up [D68](../../docs/flight/flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending).
+**Decisions.** [Throwing](../../docs/interface/README.md#throwing) (D18), [D73](../../docs/interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending) and [D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at); the flight report is [D20](../../docs/flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model), the release shape [D61](../../docs/flight/flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load), the rule of folding up [D68](../../docs/flight/flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending), [D117](../../docs/interface/README.md#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view), [D118](../../docs/interface/README.md#d118-an-arrow-at-the-plane-sets-the-throw) and [D119](../../docs/interface/README.md#d119-shift-and-a-drag-sideways-scrub-the-flight).
 
 #### The two shells
 
@@ -621,17 +624,18 @@ The page fills the visible part of the window (`100dvh`), keeps controls out of 
 
 | Input | On the 3D view | Elsewhere |
 |---|---|---|
-| Mouse drag | Turns the view around the object, from the first point the pointer moves. In the Throw step the right button turns it in every phase, the main button only where it does not aim: in flight, after a landing, in the replay and with the exact values ([D91](../../docs/interface/README.md#d91-the-throw-screen-turns-and-zooms-its-own-view-the-right-button-in-every-phase)). | Moves a slider. A press that moves less than 6 points on a button still clicks it. |
+| Mouse drag | Turns the view around the object, from the first point the pointer moves. In the Throw step the right button turns it in every phase, the main button wherever its press takes neither the plane nor the throw arrow ([D117](../../docs/interface/README.md#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view)); a drag of the arrow's shaft sets the angle and direction, of its head the strength ([D118](../../docs/interface/README.md#d118-an-arrow-at-the-plane-sets-the-throw)). | Moves a slider. A press that moves less than 6 points on a button still clicks it. |
+| Shift and mouse drag | In the Throw step after a landing and in the replay: a drag sideways moves the moment shown, the width of the view is the whole flight ([D119](../../docs/interface/README.md#d119-shift-and-a-drag-sideways-scrub-the-flight)). It does not turn the view. | |
 | Mouse wheel | Zooms. | Scrolls a panel. Over the large picture of a plane's page it zooms the picture and scrolls nothing. |
-| One finger | Turns the view. In the Throw step with aim and hold and the plane in the hand it aims instead. | Taps a control; drags the sheet's grip up or down. On a plane's page a finger on the large picture turns it, and a finger anywhere else scrolls the page. |
+| One finger | Turns the view. In the Throw step a finger on the plane throws, and one on the arrow sets it, as the mouse does. | Taps a control; drags the sheet's grip up or down. On a plane's page a finger on the large picture turns it, and a finger anywhere else scrolls the page. |
 | Tab, Shift+Tab | | Moves the focus to the next or previous control. In the gallery's grid the arrow keys move between the cards, and Tab leaves the cards for the top bar. |
 | Enter, Space | | Presses the control that has the focus. |
 | Two fingers | Pinch zooms, moving both moves the view. | |
 | Left and up arrow keys | In the Fold step: the paper one row of the step list earlier; both folds of a mirrored pair go together. | |
 | Right and down arrow keys | In the Fold step: the paper one row of the step list later; both folds of a mirrored pair come together. | |
-| Press and hold | In the Throw step ("Aim and hold"): the press aims (up and down: the angle above the horizon; left and right: the direction across the hall) and starts the charge, the pointer moves the aim while it is held, letting go throws. A pointer that only moves over the hall aims nothing. | |
+| Click, press and hold | In the Throw step, on the plane: a click throws with the arrow's angle and strength; a longer press charges from the gentlest toss, letting go throws (D117). In flight a click on the plane skips to the landing, after it puts the plane back into the hand. | |
 | Escape, right mouse button, "Cancel" | In the Throw step: calls a charging throw off. | |
-| Space | In the Throw step: hold to charge, let go to throw; the arrow keys aim. | |
+| Space | In the Throw step: a tap throws with the arrow's strength, a hold charges, let go to throw; the arrow keys aim. | |
 
 Panels, bars and the sheet take the pointer from the view, so a drag on them never turns the camera. Each step starts with a framing that shows its object whole, beside the panels; turning and zooming start fresh when a step is entered. Ctrl with plus or minus does not scale the interface; in the browser it zooms the page, which the program follows as a new pixel ratio.
 
@@ -700,6 +704,8 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `hinge-<step>` | The slider that opens the fold of a step (counted from 0). |
 | `throw-panel`, `flight-panel`, `throw-sheet`, `throw-hint`, `throw-timeline` | The throw screen's two panels, its sheet body on a phone, the place of its hint at the top of the view, and the strip of the timeline at the bottom of the view (D116). |
 | `throw-exact`, `throw-bends` | The switches "Set the throw by numbers" and "Paper bends" (D73). |
+| `throw-plane`, `throw-arrow-head`, `throw-arrow-shaft` | Where a press takes the plane (in every phase with one plane) and, with the plane in the open hand, the head and the middle of the shaft of the throw arrow (D117, D118). |
+| `throw-scrub-hint` | The line under the timeline, "Shift and drag in the view to scrub." (D119); not on a touch screen. |
 | `throw-speed`, `throw-angle`, `throw-direction`, `throw-tilt`, `throw-bank`, `throw` | The exact values (see `<name>-number` above) and the button that throws them. |
 | `charge-gauge`, `charge-fill`, `charge-range`, `charge-loops`, `charge-folds`, `throw-cancel` | While a throw by aim and hold charges: the gauge beside the pointer, its filled part, the band of speeds the plane glides at, its marks "rears up" and "can fold up" where the gauge reaches them (its top is 25 m/s), and the field that calls the throw off. |
 | `throw-skip`, `throw-series`, `throw-series-stop`, `throw-repeat`, `card-show`, `camera-follow` | The tools, with every tool in its place in every phase and off while it has nothing to do (D92): skip to the end of a flight, "Throw it 20 times", stop the series (these three share one place), "Repeat the throw", "Show the result" (where the card can be taken away), and the way back from the player's own view ("Follow the plane", "Reset the view", D91). At the foot of the throw panel, or on the view where the panels are one sheet (D116). |

@@ -1,10 +1,9 @@
 //! A throw before it happens: the settings both ways to throw produce (D18
-//! "Throwing"), how a held press becomes a speed, how a pointer position
-//! becomes an aim, and the small random errors of a real arm.
+//! "Throwing"), how a held press becomes a speed, the limits of the aim,
+//! and the small random errors of a real arm.
 //!
 //! Everything here is a pure function of its input and a seed.
 
-use egui::{Pos2, Rect};
 use paper_flight::{SpeedRange, ThrowParams};
 use paper_geom::Angle;
 
@@ -171,6 +170,10 @@ pub const GENTLEST: f64 = 3.0;
 pub const SLOWEST_HAND: f64 = *range::SPEED.start();
 /// Seconds a press is held until the gauge is full (D18).
 pub const CHARGE_TIME: f64 = 1.2;
+/// A press on the plane, or of the space key, that is up within this many
+/// seconds throws with the arrow's strength; a longer one charges the
+/// gauge from the gentlest toss, from this moment on (D117).
+pub const SHORT_PRESS: f64 = 0.25;
 
 /// How full the charge gauge is: 0 is the gentlest toss, 1 a hard throw.
 /// Which speed that is, the plane's [`Gauge`] says.
@@ -179,6 +182,8 @@ pub struct Charge(f64);
 
 impl Charge {
     pub const EMPTY: Charge = Charge(0.0);
+    /// Half the gauge: about a firm throw ([`Gauge`]).
+    pub const MIDDLE: Charge = Charge(0.5);
     pub const FULL: Charge = Charge(1.0);
 
     /// After holding for `seconds`. It fills in [`CHARGE_TIME`] and stays full.
@@ -257,43 +262,22 @@ impl Gauge {
     }
 }
 
-/// The aim of the pointer in the 3D view (D18 "Aim and hold"): up and down
-/// set the angle above the horizon, left and right the direction.
+/// The aim of a throw by aim and hold (D18 "Aim and hold"), set with the
+/// throw arrow (D118) or the arrow keys.
 pub mod aim {
     use super::*;
 
-    /// The angle above the horizon at the bottom, in the middle and at the
-    /// top of the view. The middle is the throw a paper plane likes, and
-    /// the lower half of the view spreads the flat throws around it, where
-    /// a degree matters (research note 08). Steeper throws than the top are
-    /// for the exact fields.
+    /// The lowest and the highest angle above the horizon. Steeper throws
+    /// are for the exact fields.
     pub const LOWEST: f64 = -10.0;
-    pub const MIDDLE: f64 = 10.0;
     pub const HIGHEST: f64 = 60.0;
-    /// The direction at the left and right edges of the view, in degrees.
+    /// The widest direction to either side, in degrees.
     pub const WIDEST: f64 = 30.0;
-    /// Within this many degrees of straight, the aim is straight: no hand
-    /// holds a pointer on one exact column of pixels.
-    pub const STRAIGHT_WITHIN: f64 = 1.0;
     /// Degrees per press of an arrow key.
     pub const KEY_STEP: f64 = 1.0;
 
-    /// The aim of a pointer at `pos` in a view `view`. A pointer beside the
-    /// view aims as at the view's edge.
-    pub fn at(pos: Pos2, view: Rect) -> Aim {
-        let across = f64::from(((pos.x - view.left()) / view.width().max(1.0)).clamp(0.0, 1.0));
-        let up = f64::from(((view.bottom() - pos.y) / view.height().max(1.0)).clamp(0.0, 1.0));
-        let heading = (across * 2.0 - 1.0) * WIDEST;
-        let heading = if heading.abs() <= STRAIGHT_WITHIN { 0.0 } else { heading };
-        let elevation = match up < 0.5 {
-            true => LOWEST + up * 2.0 * (MIDDLE - LOWEST),
-            false => MIDDLE + (up - 0.5) * 2.0 * (HIGHEST - MIDDLE),
-        };
-        Aim { elevation: Angle::from_degrees(elevation), heading: Angle::from_degrees(heading) }
-    }
-
     /// The aim moved by arrow keys: `right` and `up` count presses, negative
-    /// for the other way. It stays inside what the pointer can reach.
+    /// for the other way. It stays inside the aim's limits.
     pub fn nudged(aim: Aim, right: i32, up: i32) -> Aim {
         let elevation = (aim.elevation.degrees() + f64::from(up) * KEY_STEP).clamp(LOWEST, HIGHEST);
         let heading = (aim.heading.degrees() + f64::from(right) * KEY_STEP).clamp(-WIDEST, WIDEST);
@@ -470,7 +454,6 @@ pub fn scattered(base: ThrowSettings, seed: u64, index: usize) -> ThrowSettings 
 
 #[cfg(test)]
 mod tests {
-    use egui::pos2;
 
     use super::*;
 
@@ -527,30 +510,6 @@ mod tests {
         assert_eq!(gauge.reached(Charge::FULL), Some(Strength::Hard));
         assert_eq!(gauge.charge(f64::NAN), Charge::EMPTY);
         assert_eq!(gauge.charge(1000.0), Charge::FULL);
-    }
-
-    #[test]
-    fn the_pointer_aims_up_and_down_and_left_and_right() {
-        let view = Rect::from_min_max(pos2(100.0, 50.0), pos2(900.0, 650.0));
-        let at = |pos: Pos2, view: Rect| {
-            let aim = aim::at(pos, view);
-            (aim.elevation, aim.heading)
-        };
-        let (low, left) = at(view.left_bottom(), view);
-        let (high, right) = at(view.right_top(), view);
-        let near = |angle: Angle, degrees: f64| (angle.degrees() - degrees).abs() < 1e-9;
-        assert!(near(low, aim::LOWEST) && near(high, aim::HIGHEST), "{low:?} {high:?}");
-        assert!(near(left, -aim::WIDEST) && near(right, aim::WIDEST), "{left:?} {right:?}");
-        let (middle, straight) = at(view.center() + egui::vec2(5.0, 0.0), view);
-        assert_eq!(straight, Angle::ZERO, "near the middle the aim is straight");
-        assert!(near(middle, aim::MIDDLE), "the middle of the view is a flat throw: {middle:?}");
-        let (flat, _) = at(view.center() + egui::vec2(0.0, 75.0), view);
-        let (steep, _) = at(view.center() - egui::vec2(0.0, 75.0), view);
-        assert!(near(flat, 5.0) && near(steep, 22.5), "flat throws have more room: {flat:?} {steep:?}");
-        let (beyond, _) = at(pos2(500.0, -400.0), view);
-        assert!(near(beyond, aim::HIGHEST), "a pointer beside the view aims as at its edge");
-        let (nan, _) = at(pos2(500.0, 300.0), Rect::from_min_max(pos2(0.0, 0.0), pos2(0.0, 0.0)));
-        assert!(nan.degrees().is_finite(), "a view without size still aims");
     }
 
     #[test]

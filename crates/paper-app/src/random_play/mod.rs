@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
 
-pub use self::actions::{Action, Device, Dice, Drag, Gesture, Middle, Place, Seen, WINDOWS, Window, control};
+pub use self::actions::{Action, Device, Dice, Drag, Gesture, Held, Middle, Place, Seen, WINDOWS, Window, control};
 use self::checks::{Check, Finding, Watch};
 use self::known::KNOWN;
 use crate::headless::Headless;
@@ -424,10 +424,10 @@ impl Player {
     }
 
     fn drag(&mut self, from: Pos2, drag: &Drag) -> Checked {
-        let Drag { device, by, frames, alt, middle, cancelled } = *drag;
+        let Drag { device, by, frames, held, middle, cancelled } = *drag;
         let to = from + Vec2::new(by[0], by[1]);
-        if alt {
-            self.modifiers(Modifiers::ALT)?;
+        if held != Held::Nothing {
+            self.modifiers(held.modifiers())?;
         }
         self.down(device, 0, from)?;
         let frames = frames.max(1);
@@ -461,7 +461,7 @@ impl Player {
         if let Some(at) = second {
             self.up(Device::Finger, 1, at)?;
         }
-        if alt {
+        if held != Held::Nothing {
             self.modifiers(Modifiers::NONE)?;
         }
         Ok(())

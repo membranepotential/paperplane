@@ -95,7 +95,8 @@ fn after_a_landing_a_drag_turns_the_view_and_a_press_brings_the_plane_back_to_th
             let before = player.app.camera().expect("a frame was drawn");
             let plane = player.paper().translation;
 
-            let (from, to) = (player.in_view(0.4, 0.7), player.in_view(0.7, 0.8));
+            let from = player.beside_the_plane();
+            let to = from + egui::vec2(if from.x > player.view().center().x { -120.0 } else { 120.0 }, 20.0);
             if finger {
                 player.app.touch_drag(from, to)
             } else {
@@ -111,16 +112,12 @@ fn after_a_landing_a_drag_turns_the_view_and_a_press_brings_the_plane_back_to_th
             assert!(player.offers_the_way_back(), "the way back is offered");
             assert!(player.app.is_visible("throw-again"), "the result stays");
 
-            // A press that stays where it is, however long: back to the hand.
-            // Above the middle of the view, for a finger too: since D116 the
-            // card of a phone reaches up over the view's middle, so a tap
-            // there lands on the card (D116 "Limits").
-            let at = player.in_view(0.4, 0.7);
+            // A press on the plane that stays where it is, however long:
+            // back to the hand (D117).
             if finger {
-                player.finger_down(at);
-                player.app.advance(0.4);
-                player.finger_up(at);
+                player.app.tap_lasting("throw-plane", 0.4).expect("the plane takes presses");
             } else {
+                let at = player.plane_at();
                 player.press(at);
                 player.app.advance(0.4);
                 player.release(at);
@@ -143,10 +140,10 @@ fn a_click_right_after_the_landing_keeps_the_result() {
     let flown = player.glide(3.0);
     player.show_landed(flown);
     player.session().changed_for = 0.0;
-    player.app.click("view").expect("the view is there");
+    player.app.click("throw-plane").expect("the plane takes presses");
     assert!(matches!(player.phase(), Phase::Landed(_)), "the result stays for {SWAP_GUARD} s");
     player.app.advance(SWAP_GUARD);
-    player.app.click("view").expect("the view is there");
+    player.app.click("throw-plane").expect("the plane takes presses");
     assert!(in_the_hand(&player));
 }
 

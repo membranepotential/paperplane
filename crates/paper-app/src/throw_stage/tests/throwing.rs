@@ -1,20 +1,23 @@
 //! The two ways to throw (D18 "Throwing"): aim and hold with the mouse, a
-//! finger and the keys, and the exact values.
+//! finger and the keys, and the exact values; the throw arrow (D118), the
+//! press on the plane (D117) and Shift and a drag to scrub (D119).
 
-use egui::Key;
-use paper_geom::{Angle, DVec3};
+use egui::{Event, Key, Modifiers};
+use paper_geom::DVec3;
 
 use super::{FRAME, Player, off_the_aim};
+use crate::journal::event::ArrowPart;
+use crate::journal::event::Event as Logged;
+use crate::throw_stage::arrow::{self, LENGTH_PER_SPEED};
+use crate::throw_stage::flight::Pace;
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
-use crate::throw_stage::settings::{GENTLEST, ReleaseAngles, Strength, ThrowMode, range, release_error};
+use crate::throw_stage::session::Look;
+use crate::throw_stage::session::pending;
+use crate::throw_stage::settings::{
+    Aim, GENTLEST, ReleaseAngles, SHORT_PRESS, Strength, ThrowMode, range, release_error,
+};
+use crate::ui::theme;
 use crate::ui::widgets::Unit;
-
-/// The direction the plane's nose points in, and where the drawn arc ends.
-fn hand_and_arc(player: &Player) -> (DVec3, DVec3) {
-    let scene = player.app.scene().expect("a frame was drawn");
-    let nose = scene.paper.as_ref().expect("the plane is in the hand").pose.rotation * DVec3::X;
-    (nose, scene.lines.last().expect("the arc is drawn").to)
-}
 
 fn charging(player: &Player) -> bool {
     matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Charging(_), .. }))
@@ -24,77 +27,270 @@ fn fill(player: &Player) -> f32 {
     player.app.control("charge-fill").expect("the gauge shows while a throw is charged").rect.height()
 }
 
-/// A press on the hall aims there, and the aim follows the pointer while
-/// the button is down. A pointer that only passes over the hall aims
-/// nothing (review R21).
-#[test]
-fn the_plane_in_the_hand_and_the_arc_follow_the_pressed_pointer() {
-    let mut player = Player::desktop();
-    let resting = player.state().aim;
-    let high_right = player.in_view(0.85, 0.8);
-    player.app.mouse_move(high_right);
-    assert_eq!(player.state().aim, resting, "a pointer over the hall aims nothing");
-    player.press(high_right);
-    let aim = player.state().aim;
-    assert!(aim.elevation.degrees() > 30.0 && aim.heading.degrees() > 15.0, "{aim:?}");
-    let (nose, arc_end) = hand_and_arc(&player);
-    assert!(nose.y > 0.4 && nose.z > 0.1, "the plane points up and to the right, as it will fly: {nose}");
-    assert!(arc_end.x > 0.5 && arc_end.z > 0.2, "and the arc leads there: {arc_end}");
-    assert!(player.sees(DVec3::new(0.0, 1.8, 0.0)), "the hand is in the picture");
-
-    let low_left = player.in_view(0.15, 0.1);
-    player.app.mouse_move(low_left);
-    player.app.advance(FRAME);
-    let aim = player.state().aim;
-    assert!(aim.elevation.degrees() < 0.0 && aim.heading.degrees() < -15.0, "{aim:?}");
-    let (nose, arc_end) = hand_and_arc(&player);
-    assert!(nose.y < 0.1 && nose.z < -0.1, "{nose}");
-    assert!(arc_end.z < -0.2 && arc_end.y < 0.1, "a flat throw's arc ends on the floor: {arc_end}");
-    // Called off, the aim stays where the player left it.
-    player.key_down(Key::Escape);
-    player.key_up(Key::Escape);
-    player.release(low_left);
-    player.app.mouse_move(high_right);
-    assert!(!charging(&player) && player.state().aim == aim, "the aim stays: {:?}", player.state().aim);
-
-    assert!(player.app.shows_text(&Unit::Degrees.format(aim.elevation.degrees())), "the panel names the angle");
-    // The arc is the path of a heavy ball thrown so: it reaches the floor,
-    // also from a throw up the hall (request 81).
-    player.state().mode = ThrowMode::Exact;
-    player.state().speed = 10.0;
-    player.state().angles.elevation = Angle::from_degrees(20.0);
-    player.app.advance(FRAME);
-    let (_, arc_end) = hand_and_arc(&player);
-    assert!(arc_end.y < 0.2 && arc_end.x > 8.0, "it ends at the floor, far beyond 4 m: {arc_end}");
+/// The arrow at the plane (D118) in the hall: its start and its tip, of
+/// the throw a release now would make.
+fn arrow_line(player: &mut Player) -> (DVec3, DVec3) {
+    let gauge = player.session().gauge();
+    let radius = player.session().radius;
+    let Phase::Aiming(aiming) = player.phase().clone() else { panic!("the plane is in the hand") };
+    arrow::ends(&pending(player.state(), &aiming.hand, gauge), radius)
 }
 
+/// The arrow at the plane (D118): a drag of its shaft turns it, in whole
+/// degrees, and keeps its strength; a drag of its head makes the throw
+/// stronger and keeps its angle. The plane, the arrow and the panel show
+/// the same values, the view stays put, and a short press on the plane
+/// throws exactly them. A pointer that only passes over the hall sets
+/// nothing.
+#[test]
+fn a_drag_of_the_arrow_sets_the_throw_the_panel_shows_and_the_plane_throws() {
+    for mode in [ThrowMode::AimAndHold, ThrowMode::Exact] {
+        let mut player = Player::desktop();
+        player.state().mode = mode;
+        player.app.advance(FRAME);
+        let gauge = player.session().gauge();
+        let resting = player.state().arrow(gauge);
+        player.app.mouse_move(player.in_view(0.85, 0.8));
+        assert_eq!(player.state().arrow(gauge), resting, "{mode:?}: a pointer over the hall sets nothing");
+        let camera = player.app.camera();
+
+        let shaft = player.handle("throw-arrow-shaft");
+        player.drag_by_mouse(shaft, shaft + egui::vec2(60.0, -60.0));
+        let turned = player.state().arrow(gauge);
+        assert!(turned.elevation.degrees() > resting.elevation.degrees() + 3.0, "{mode:?}: higher: {turned:?}");
+        assert!(turned.heading.degrees() > resting.heading.degrees() + 3.0, "{mode:?}: to the right: {turned:?}");
+        for degrees in [turned.elevation.degrees(), turned.heading.degrees()] {
+            assert!((degrees - degrees.round()).abs() < 1e-9, "{mode:?}: whole degrees: {degrees}");
+        }
+        assert_eq!(turned.speed, resting.speed, "{mode:?}: the shaft keeps the strength");
+
+        let (head, plane) = (player.handle("throw-arrow-head"), player.plane_at());
+        player.drag_by_mouse(head, head + (head - plane) * 0.8);
+        let set = player.state().arrow(gauge);
+        assert!(set.speed > turned.speed + 0.5, "{mode:?}: stronger: {} after {}", set.speed, turned.speed);
+        assert_eq!(
+            (set.elevation, set.heading),
+            (turned.elevation, turned.heading),
+            "{mode:?}: the head keeps the angle"
+        );
+        assert_eq!(player.app.camera(), camera, "{mode:?}: a drag of the arrow turns no view");
+
+        // The arrow points along the throw, is as long as it is fast, and
+        // its head is drawn where the tip is.
+        let throw = player.state().arrow_throw(set);
+        let (from, tip) = arrow_line(&mut player);
+        let along = throw.params().release().velocity.normalize();
+        assert!((tip - from).normalize().dot(along) > 0.9999, "{mode:?}: the arrow points along the throw");
+        assert!(((tip - from).length() - set.speed * LENGTH_PER_SPEED).abs() < 1e-9, "{mode:?}: as long as it is fast");
+        let drawn = player.on_screen(tip).expect("the tip is in sight");
+        assert!(player.handle("throw-arrow-head").distance(drawn) < 1.0, "{mode:?}: the head is at the tip");
+        // The panel says the same.
+        if mode == ThrowMode::AimAndHold {
+            let angle = Unit::Degrees.format(set.elevation.degrees());
+            assert!(player.app.shows_text(&angle), "the panel shows the angle {angle}");
+        }
+        let speed = match mode {
+            ThrowMode::AimAndHold => Unit::MetresPerSecond.format(set.speed),
+            ThrowMode::Exact => format!("{:.1}", set.speed),
+        };
+        assert!(player.app.shows_text(&speed), "{mode:?}: the panel shows {speed}");
+
+        let plane = player.plane_at();
+        player.press(plane);
+        player.release(plane);
+        let thrown = player.flying().flight.thrown();
+        match mode {
+            ThrowMode::Exact => assert_eq!(thrown, throw, "exactly the arrow's throw"),
+            ThrowMode::AimAndHold => {
+                assert_eq!(thrown.speed, set.speed, "a short press throws with the arrow's strength");
+                let aim = Aim { elevation: set.elevation, heading: set.heading };
+                let bound = release_error::bound(release_error::DIRECTION, gauge.charge(set.speed).fraction());
+                assert!(off_the_aim(&thrown, aim) <= bound + 1e-9, "and the arrow's angle, with the arm's error");
+            }
+        }
+    }
+}
+
+/// A finger drags the arrow as the mouse does (D118): its shaft turns it,
+/// its head makes it longer, and a tap on the plane throws that strength.
+#[test]
+fn a_finger_drags_the_arrow_and_a_tap_on_the_plane_throws_it() {
+    let mut player = Player::phone();
+    player.app.advance(FRAME);
+    let gauge = player.session().gauge();
+    let resting = player.state().arrow(gauge);
+    let drag = |player: &mut Player, from: egui::Pos2, to: egui::Pos2| {
+        player.finger_down(from);
+        for step in 1..=4 {
+            player.finger_to(from.lerp(to, step as f32 / 4.0));
+        }
+        player.finger_up(to);
+    };
+    let shaft = player.handle("throw-arrow-shaft");
+    drag(&mut player, shaft, shaft + egui::vec2(40.0, -40.0));
+    let turned = player.state().arrow(gauge);
+    assert!(turned.heading.degrees() > resting.heading.degrees() + 2.0, "to the right: {turned:?}");
+    let (head, plane) = (player.handle("throw-arrow-head"), player.plane_at());
+    drag(&mut player, head, head + (head - plane) * 0.8);
+    let set = player.state().arrow(gauge);
+    assert!(set.speed > turned.speed + 0.5, "stronger: {} after {}", set.speed, turned.speed);
+    assert_eq!(player.state().throws, 0, "a drag of the arrow throws nothing");
+    player.settle();
+    player.app.tap_lasting("throw-plane", 0.0).expect("the plane takes presses");
+    assert_eq!(player.flying().flight.thrown().speed, set.speed, "a tap throws the arrow's strength");
+}
+
+/// A press on the plane throws, and a press beside it turns the view and
+/// throws nothing (D117), with the mouse and with a finger. In flight a
+/// click on the plane skips to the landing; after it a click on the plane
+/// puts it back into the hand; a click beside it does neither.
+#[test]
+fn a_press_on_the_plane_throws_and_a_press_beside_it_turns_the_view() {
+    for finger in [false, true] {
+        let mut player = if finger { Player::phone() } else { Player::desktop() };
+        player.app.advance(FRAME);
+        let click = |player: &mut Player, at: egui::Pos2| {
+            if finger {
+                player.finger_down(at);
+                player.finger_up(at);
+            } else {
+                player.press(at);
+                player.release(at);
+            }
+        };
+        let beside = player.beside_the_plane();
+        let camera = player.app.camera();
+        if finger {
+            player.app.touch_drag(beside, beside + egui::vec2(-80.0, -20.0));
+        } else {
+            player.app.drag(beside, beside + egui::vec2(-80.0, -20.0));
+        }
+        player.settle();
+        assert_ne!(player.app.camera(), camera, "finger {finger}: a drag beside the plane turns the view");
+        click(&mut player, beside);
+        player.app.advance(0.4);
+        assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. })), "finger {finger}");
+        assert_eq!(player.state().throws, 0, "finger {finger}: a press beside the plane throws nothing");
+
+        let plane = player.plane_at();
+        click(&mut player, plane);
+        assert!(matches!(player.phase(), Phase::Flying(_)), "finger {finger}: a press on the plane throws");
+        // The screen takes presses again a moment after it changed (D92).
+        player.settle();
+        click(&mut player, beside);
+        let Phase::Flying(flying) = player.phase() else { panic!("finger {finger}: still in the air") };
+        assert_eq!(flying.pace, Pace::RealTime, "finger {finger}: a click beside the plane skips nothing");
+        let plane = player.plane_at();
+        click(&mut player, plane);
+        let Phase::Flying(flying) = player.phase() else { panic!("finger {finger}: still in the air") };
+        assert_eq!(flying.pace, Pace::Fast, "finger {finger}: a click on the plane skips to the landing");
+
+        player.until_done(20.0);
+        player.settle();
+        click(&mut player, beside);
+        assert!(matches!(player.phase(), Phase::Landed(_)), "finger {finger}: a click beside it keeps the result");
+        let plane = player.plane_at();
+        click(&mut player, plane);
+        assert!(
+            matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. })),
+            "finger {finger}: a click on the plane puts it back into the hand"
+        );
+    }
+}
+
+/// The end of a drag of the arrow is written to the session log, with the
+/// part dragged and the throw the arrow then shows (D118). A press on the
+/// arrow that does not move writes nothing.
+#[test]
+fn a_drag_of_the_arrow_is_written_to_the_session_log() {
+    let (mut player, log) = super::bending::journaled();
+    player.app.advance(FRAME);
+    player.settle();
+    let head = player.handle("throw-arrow-head");
+    player.press(head);
+    player.release(head);
+    let plane = player.plane_at();
+    player.drag_by_mouse(head, head + (head - plane) * 0.5);
+    let gauge = player.session().gauge();
+    let set = player.state().arrow(gauge);
+    let logged: Vec<_> = log
+        .entries()
+        .iter()
+        .filter_map(|entry| match entry.event() {
+            Logged::ArrowSet { part, speed, elevation, heading } => Some((*part, *speed, *elevation, *heading)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(logged, vec![(ArrowPart::Head, set.speed, set.elevation.degrees(), set.heading.degrees())]);
+}
+
+/// Shift and a drag sideways anywhere in the view move the moment of the
+/// flight shown (D119): the width of the view is the whole flight, and the
+/// view does not turn. A drag without Shift turns the view and moves no
+/// moment.
+#[test]
+fn shift_and_a_drag_sideways_scrub_the_flight() {
+    let mut player = Player::desktop();
+    player.throw_exact();
+    player.land();
+    player.settle();
+    let duration = player.landed().flown.duration();
+    assert!(player.app.shows_text(crate::throw_stage::text::SCRUB_HINT), "the timeline says how");
+    let view = player.view();
+    let from = player.in_view(0.8, 0.8);
+    let shift = |player: &mut Player, modifiers: Modifiers| player.app.send([Event::ModifiersChanged(modifiers)]);
+    shift(&mut player, Modifiers::SHIFT);
+    player.app.drag(from, from - egui::vec2(view.width() / 2.0, 0.0));
+    shift(&mut player, Modifiers::NONE);
+    let Phase::Replay(replay) = player.phase() else { panic!("the scrub opens the replay: {:?}", player.phase()) };
+    let time = replay.time;
+    assert!(
+        (time - duration / 2.0).abs() < 1e-6 * duration.max(1.0),
+        "half the view is half the flight: {time} of {duration}"
+    );
+    assert!(matches!(player.session().look, Look::Staged), "the view did not turn");
+
+    player.app.drag(from, from - egui::vec2(view.width() / 4.0, 0.0));
+    let Phase::Replay(replay) = player.phase() else { panic!("still the replay") };
+    assert_eq!(replay.time, time, "without Shift a drag moves no moment");
+    assert!(matches!(player.session().look, Look::Own { .. }), "and turns the view");
+}
+
+/// A press on the plane that lasts longer than a short press charges
+/// (D117): the gauge shows from then on and fills, the arrow grows with it,
+/// and letting go throws what the gauge showed. The pointer that wanders
+/// while the button is down neither aims nor turns the view.
 #[test]
 fn holding_fills_the_gauge_and_letting_go_throws_what_it_showed() {
     let mut player = Player::desktop();
-    let aim = player.in_view(0.7, 0.6);
+    let aim = player.plane_at();
     let camera = player.app.camera();
+    let aimed = player.state().aim;
     player.press(aim);
+    assert!(charging(&player), "a press on the plane takes the throw");
+    assert!(!player.app.is_visible("charge-gauge"), "within a short press nothing charges yet");
+    player.app.advance(SHORT_PRESS + 2.0 * FRAME);
     assert!(player.app.is_visible("charge-gauge") && player.app.is_visible("throw-cancel"));
     let gauge = player.app.control("charge-gauge").expect("it shows").rect;
-    assert!(gauge.left() > aim.x && gauge.y_range().contains(aim.y), "beside the pointer: {gauge:?}");
+    assert!(!gauge.expand(theme::SPACE_2).contains(aim), "the gauge is not under the pointer: {gauge:?}");
     let start = fill(&player);
     player.app.advance(0.3);
     let a_third = fill(&player);
-    let (_, slow_arc) = hand_and_arc(&player);
+    let (from, tip) = arrow_line(&mut player);
+    let slow = (tip - from).length();
     player.app.advance(0.3);
     let half = fill(&player);
-    let (_, fast_arc) = hand_and_arc(&player);
+    let (from, tip) = arrow_line(&mut player);
     assert!(start < a_third && a_third < half, "the gauge fills: {start} {a_third} {half}");
-    assert!(fast_arc.x > slow_arc.x, "and the arc reaches farther with it: {slow_arc} {fast_arc}");
+    assert!((tip - from).length() > slow, "and the arrow grows with it");
     for mark in Strength::ALL {
         assert!(player.app.shows_text(crate::throw_stage::text::strength(mark)), "{mark:?} is named");
     }
 
-    // The pointer wanders while the button is down: that aims, and the
-    // view stays as it is.
     player.app.mouse_move(aim + egui::vec2(30.0, -20.0));
     player.app.mouse_move(aim);
     assert_eq!(player.app.camera(), camera, "a held press is no drag on the view");
+    assert_eq!(player.state().aim, aimed, "and aims nothing");
     player.app.advance(1.0);
     let full = fill(&player);
     player.app.advance(0.5);
@@ -114,7 +310,7 @@ fn holding_fills_the_gauge_and_letting_go_throws_what_it_showed() {
 fn a_hard_throw_is_released_a_little_off_and_the_card_says_how() {
     let throw = || {
         let mut player = Player::desktop();
-        let aim = player.in_view(0.5, 0.5);
+        let aim = player.plane_at();
         player.press(aim);
         let aimed = player.state().aim;
         player.app.advance(1.5);
@@ -150,7 +346,7 @@ fn a_hard_throw_is_off_its_aim_by_no_more_than_the_bound_in_all() {
     let mut widest: f64 = 0.0;
     for throw in 0..30 {
         player.app.key_down(Key::Space);
-        player.app.advance(1.3);
+        player.app.advance(SHORT_PRESS + 1.3);
         player.app.key_up(Key::Space);
         let thrown = player.flying().flight.thrown();
         assert_eq!(thrown.speed, Strength::Hard.speed(), "a full charge");
@@ -193,38 +389,46 @@ fn a_throw_aimed_at_the_edge_stays_inside_the_ranges_of_the_exact_fields() {
     assert_eq!(player.state().settings(), held, "the exact fields keep the throw");
 }
 
+/// A tap on the plane within one frame is a short press: it throws with
+/// the arrow's strength (D117).
 #[test]
-fn a_tap_within_one_frame_is_the_gentlest_toss() {
+fn a_tap_on_the_plane_within_one_frame_throws_with_the_arrows_strength() {
     let mut player = Player::desktop();
-    player.app.tap_lasting("view", 0.0).expect("the view is there");
-    let thrown = player.flying().flight.thrown();
-    assert!(thrown.speed >= GENTLEST && thrown.speed < Strength::Toss.speed(), "{} m/s", thrown.speed);
+    player.app.advance(FRAME);
+    let gauge = player.session().gauge();
+    let set = player.state().arrow(gauge);
+    player.app.tap_lasting("throw-plane", 0.0).expect("the plane takes presses");
+    assert_eq!(player.flying().flight.thrown().speed, set.speed);
 }
 
 /// No hand throws without an error, and none makes the same error twice:
-/// two of the gentlest tosses at the same aim leave the hand a little
-/// differently, neither with its wings exactly level. With the exact
+/// two throws with the arrow's strength at the same aim leave the hand a
+/// little differently, neither with its wings exactly level, within the
+/// bounds of that strength. With the exact
 /// values, exact means exact: the same throw again is the same flight.
 #[test]
 fn two_gentle_throws_at_the_same_aim_differ_slightly_and_exact_throws_do_not() {
     let mut player = Player::desktop();
-    player.app.tap_lasting("view", 0.0).expect("the view is there");
+    player.app.advance(FRAME);
+    let charge = player.state().charge.fraction();
+    player.app.tap_lasting("throw-plane", 0.0).expect("the plane takes presses");
     let first = player.flying().flight.thrown();
     player.land();
     // "Throw again" puts the plane back into the hand, and the same tap
     // throws the same aim with the same strength once more.
     player.app.click("throw-again").expect("the card offers it");
     player.settle();
-    player.app.tap_lasting("view", 0.0).expect("the view is there");
+    player.app.tap_lasting("throw-plane", 0.0).expect("the plane takes presses");
     let second = player.flying().flight.thrown();
     assert_eq!(first.speed, second.speed);
     assert_ne!(first.angles, second.angles, "another error each time");
     for thrown in [first, second] {
         let bank = thrown.angles.bank.degrees().abs();
-        assert!((0.25..=1.0).contains(&bank), "a small bank, never none: {bank}°");
+        let most = release_error::bound(release_error::BANK, charge);
+        assert!((release_error::LEAST * most..=most).contains(&bank), "a small bank, never none: {bank}°");
     }
     let apart = (first.angles.heading.degrees() - second.angles.heading.degrees()).abs();
-    assert!(apart <= 1.0, "slightly: {apart}° apart");
+    assert!(apart <= 2.0 * release_error::bound(release_error::DIRECTION, charge), "slightly: {apart}° apart");
 
     let mut player = Player::desktop();
     let wanted = player.state().settings();
@@ -242,7 +446,8 @@ fn two_gentle_throws_at_the_same_aim_differ_slightly_and_exact_throws_do_not() {
 #[test]
 fn escape_the_right_button_and_the_cancel_field_call_a_throw_off() {
     let mut player = Player::desktop();
-    let aim = player.in_view(0.5, 0.5);
+    player.app.advance(FRAME);
+    let aim = player.plane_at();
 
     player.press(aim);
     player.app.advance(0.4);
@@ -274,25 +479,24 @@ fn escape_the_right_button_and_the_cancel_field_call_a_throw_off() {
     assert!(matches!(player.phase(), Phase::Flying(_)), "letting go anywhere else throws");
 }
 
+/// A finger on the plane that stays charges, with the gauge above it or
+/// beside it, never under it; one that moves a little neither aims nor
+/// turns the view, and lifting throws.
 #[test]
-fn a_finger_aims_by_dragging_and_throws_by_lifting_with_the_gauge_above_it() {
+fn a_finger_held_on_the_plane_charges_and_lifting_throws_with_the_gauge_above_it() {
     let mut player = Player::phone();
-    let start = player.in_view(0.5, 0.3);
+    player.app.advance(FRAME);
+    let start = player.plane_at();
     player.finger_down(start);
-    player.app.advance(0.2);
+    player.app.advance(SHORT_PRESS + 0.2);
     let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
-    // Above the finger, or beside it where the plane in the hand is above.
-    assert!(gauge.center().y <= start.y + 1.0 && !gauge.expand(8.0).contains(start), "not under the hand: {gauge:?}");
+    assert!(!gauge.expand(8.0).contains(start), "not under the hand: {gauge:?}");
     let before = player.state().aim;
     let camera = player.app.camera();
 
-    let to = player.in_view(0.8, 0.7);
+    let to = start + egui::vec2(20.0, -10.0);
     player.finger_to(to);
-    let after = player.state().aim;
-    assert!(after.elevation.degrees() > before.elevation.degrees(), "dragging up aims higher");
-    assert!(after.heading.degrees() > before.heading.degrees() + 10.0, "dragging right aims right");
-    let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
-    assert!(gauge.bottom() < to.y && player.view().contains_rect(gauge), "the gauge follows the finger: {gauge:?}");
+    assert_eq!(player.state().aim, before, "the finger on the plane aims nothing");
     assert!(charging(&player), "the drag belongs to the throw");
     assert_eq!(player.app.camera(), camera, "and does not turn the view");
 
@@ -341,7 +545,8 @@ fn space_charges_with_the_last_aim_and_the_arrow_keys_move_it() {
 
     let thrown = player.flying().flight.thrown();
     let charge = player.session().gauge().charge(thrown.speed);
-    assert!((charge.fraction() - 0.55).abs() < 0.1, "about 0.65 s of hold: {} m/s", thrown.speed);
+    // 0.65 s of hold, of which the first quarter second is a short press.
+    assert!((charge.fraction() - 0.35).abs() < 0.1, "about 0.4 s of charge: {} m/s", thrown.speed);
     let bound = release_error::bound(release_error::DIRECTION, charge.fraction());
     assert!((thrown.angles.heading.degrees() - aimed.heading.degrees()).abs() <= bound, "the aim of the keys");
     assert!((thrown.angles.elevation.degrees() - aimed.elevation.degrees() - 1.0).abs() <= bound, "moved while held");
@@ -360,7 +565,8 @@ fn space_charges_with_the_last_aim_and_the_arrow_keys_move_it() {
 #[test]
 fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     let mut player = Player::desktop();
-    let aim = player.in_view(0.7, 0.6);
+    player.app.advance(FRAME);
+    let aim = player.plane_at();
     player.press(aim);
     player.app.advance(0.8);
     player.release(aim);
@@ -394,8 +600,8 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     player.app.key(Key::Space);
     assert_eq!(player.flying().flight.thrown(), changed, "the space key throws them too");
 
-    // Back to aim and hold: a click on the hall puts the plane back into
-    // the hand, and a press there charges.
+    // Back to aim and hold: a click on the plane puts it back into the
+    // hand, and a press on it charges.
     player.land();
     player.app.click("throw-exact").expect("the switch is there");
     assert_eq!(player.state().mode, ThrowMode::AimAndHold);
@@ -403,12 +609,14 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     // skipped the flight. The click goes where the press will go: the
     // middle of the view can lie under the card of a long result.
     player.app.advance(0.5);
-    player.press(aim);
-    player.release(aim);
+    let landed = player.plane_at();
+    player.press(landed);
+    player.release(landed);
     assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. })), "the plane is in the hand");
     // A moment later: the second click of a double click charges nothing (D92).
     player.settle();
+    let aim = player.plane_at();
     player.press(aim);
     player.app.advance(FRAME);
-    assert!(charging(&player), "a press on the hall charges the next throw");
+    assert!(charging(&player), "a press on the plane charges the next throw");
 }

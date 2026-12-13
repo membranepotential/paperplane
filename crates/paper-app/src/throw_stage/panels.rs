@@ -104,7 +104,7 @@ pub fn show(
     // What stands at the bottom of the view keeps out of the reach of the
     // grip of a phone's sheet.
     let bottom = view.with_max_y(view.bottom() - layout::grip_reach(widgets::metrics(ui), frame));
-    let cards = cards_room(ui, bottom);
+    let cards = cards_room(ui, bottom, touch);
     let (from_panels, narrow) = match frame.areas.panels {
         PanelAreas::Sides { left, right } => {
             // The tools stand at the foot of the throw panel, which does not
@@ -147,7 +147,7 @@ pub fn show(
     } else {
         (None, view.top())
     };
-    let from_timeline = timeline(ui, bottom, session, presses);
+    let from_timeline = timeline(ui, bottom, session, presses, touch);
     let (hint, tone) = hint(&session.phase, state.mode, touch, narrow);
     // The cards stand below the tools on the view, too.
     let hint_place = hint_place(ui, view.with_min_y(below_tools), &hint, 1 + usize::from(narrow));
@@ -197,9 +197,22 @@ fn hint_note(ui: &Ui, place: Rect, hint: &str, tone: Tone) {
 /// grip of a phone's sheet: above the place of the timeline,
 /// whether the timeline shows or not, so that a card is the short one in
 /// the same windows in every phase ([`short_card`]).
-fn cards_room(ui: &Ui, view: Rect) -> Rect {
-    let strip = widgets::metrics(ui).control_height + 2.0 * theme::SPACE_2;
+fn cards_room(ui: &Ui, view: Rect, touch: bool) -> Rect {
+    let strip = timeline_height(ui, touch) + 2.0 * theme::SPACE_2;
     view.with_max_y(view.bottom() - strip - theme::SPACE_4)
+}
+
+/// The height of the timeline's contents: the row of its slider, and where
+/// a keyboard is at hand the line under it that says how to scrub from the
+/// view (D119). A touch screen has no Shift, so it has no such line.
+fn timeline_height(ui: &Ui, touch: bool) -> f32 {
+    let row = widgets::metrics(ui).control_height;
+    if touch { row } else { row + ui.fonts_mut(|fonts| fonts.row_height(&scrub_font())) }
+}
+
+/// The font of the line under the timeline.
+fn scrub_font() -> egui::FontId {
+    egui::FontId::proportional(theme::TEXT_SMALL)
 }
 
 /// The screen around the view for a plane that cannot fly: `sentence` says
@@ -347,8 +360,15 @@ fn throw_panel(
         ThrowMode::AimAndHold => {
             widgets::separator(ui);
             widgets::paragraph(ui, if touch { text::AIM_HELP_TOUCH } else { text::AIM_HELP });
-            widgets::live_readout(ui, text::ANGLE, &Unit::Degrees.format(state.aim.elevation.degrees()));
-            widgets::live_readout(ui, text::DIRECTION, &text::direction(state.aim.heading));
+            // What the arrow shows, from the same place (D118): while a
+            // throw charges, the strength it has reached.
+            let shown = match &session.phase {
+                Phase::Aiming(aiming) => pending(state, &aiming.hand, session.gauge()),
+                _ => state.arrow_throw(state.arrow(session.gauge())),
+            };
+            widgets::live_readout(ui, text::ANGLE, &Unit::Degrees.format(shown.angles.elevation.degrees()));
+            widgets::live_readout(ui, text::DIRECTION, &text::direction(shown.angles.heading));
+            widgets::live_readout(ui, text::STRENGTH, &Unit::MetresPerSecond.format(shown.speed));
             speeds_line(ui, state.paper);
             // The gauge shows the mark only while it charges.
             mark_line(ui, session, state);
@@ -698,18 +718,27 @@ fn tool(ui: &mut Ui, presses: Presses, session: &Session, words: &ToolWords, pla
 }
 
 /// The timeline of the last landed flight (D90, D116): a strip at the
-/// bottom of the view, in the result as in the replay. Before the first
-/// landing, in flight and during a series there is none.
-fn timeline(ui: &mut Ui, view: Rect, session: &Session, presses: Presses) -> Option<Command> {
+/// bottom of the view, in the result as in the replay, and under its
+/// slider, except on a touch screen, the line that says how to scrub from
+/// the view (D119). Before the first landing, in flight and during a
+/// series there is none.
+fn timeline(ui: &mut Ui, view: Rect, session: &Session, presses: Presses, touch: bool) -> Option<Command> {
     let shown = match &session.phase {
         Phase::Landed(landed) => (&landed.flown, landed.flown.duration(), false),
         Phase::Replay(replay) => (&replay.landed.flown, replay.time, replay.playing),
         Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) | Phase::SeriesDone(_) => return None,
     };
     let (flown, time, playing) = shown;
-    let rect = widgets::bottom_strip(ui, "throw-timeline", view, widgets::metrics(ui).control_height);
+    let rect = widgets::bottom_strip(ui, "throw-timeline", view, timeline_height(ui, touch));
     registry::record_rect(ui, TestId::new("throw-timeline"), rect);
-    presses.within(ui, |ui| time_bar(ui, rect, (flown, time), playing))
+    let row = rect.with_max_y(rect.top() + widgets::metrics(ui).control_height);
+    if !touch {
+        let line = rect.with_min_y(row.bottom());
+        let painter = ui.painter().with_clip_rect(line);
+        painter.text(line.left_center(), Align2::LEFT_CENTER, text::SCRUB_HINT, scrub_font(), theme::PENCIL);
+        registry::record_rect(ui, TestId::new("throw-scrub-hint"), line);
+    }
+    presses.within(ui, |ui| time_bar(ui, row, (flown, time), playing))
 }
 
 /// One line of tools that floats over the view at its left edge from

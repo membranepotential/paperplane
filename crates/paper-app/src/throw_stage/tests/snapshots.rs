@@ -65,9 +65,9 @@ fn phone() -> Player {
     pinned(Player::phone())
 }
 
-/// A press in the middle of the view, held for 0.6 s.
+/// A press on the plane (D117), held for 0.6 s.
 fn charged(mut player: Player, by: fn(&mut Player, egui::Pos2)) -> Player {
-    let aim = player.in_view(0.55, 0.5);
+    let aim = player.plane_at();
     by(&mut player, aim);
     player.app.advance(0.6);
     player

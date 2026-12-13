@@ -23,6 +23,9 @@ Decision on this page:
 - [D114: A bend line is marked on the shaped plane](#d114-a-bend-line-is-marked-on-the-shaped-plane)
 - [D115: Arrows for weight, lift and drag show why the plane flies as it does](#d115-arrows-for-weight-lift-and-drag-show-why-the-plane-flies-as-it-does) (not built)
 - [D116: No bar at the bottom; the hint stands under the tools and the timeline floats](#d116-no-bar-at-the-bottom-the-hint-stands-under-the-tools-and-the-timeline-floats)
+- [D117: A press on the plane throws and a press beside it turns the view](#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view)
+- [D118: An arrow at the plane sets the throw](#d118-an-arrow-at-the-plane-sets-the-throw)
+- [D119: Shift and a drag sideways scrub the flight](#d119-shift-and-a-drag-sideways-scrub-the-flight)
 - [D120: "Other folds" opens without a line and says what each fold needs](#d120-other-folds-opens-without-a-line-and-says-what-each-fold-needs)
 - [D121: A point dragged onto an edge or a crease lands on it](#d121-a-point-dragged-onto-an-edge-or-a-crease-lands-on-it)
 
@@ -283,7 +286,7 @@ The camera frames the paper in the part of the view below the bands (`fold_stage
 
 **Decision.** (Added 2026-12-11, round "throw loop", requests 83 and 84.) The loop of the throw screen is the owner's: set up the throw, see it fly, go back and forth in its timeline, put the plane back, throw again.
 
-- **"Throw again"** on the card of a flight or of a series puts the plane back into the hand, set up as the last throw was: the exact fields keep what the player set, or, after a throw by aim and hold, hold the values the hand threw; the aim stays. The player then throws it as it is, or changes it first. It throws nothing. A still press on the hall does the same, as before; Space throws, as before: at once with the exact values, by charging with aim and hold.
+- **"Throw again"** on the card of a flight or of a series puts the plane back into the hand, set up as the last throw was: the exact fields keep what the player set, or, after a throw by aim and hold, hold the values the hand threw; the aim stays. The player then throws it as it is, or changes it first. It throws nothing. A click on the plane does the same (changed 2026-12-13, [D117](#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view): it was a still press anywhere on the hall); Space throws, as before: at once with the exact values, by charging with aim and hold.
 - **"Repeat the throw"** stands among the tools right after "Throw it 20 times" ([D116](#d116-no-bar-at-the-bottom-the-hint-stands-under-the-tools-and-the-timeline-floats)). It throws the last throw once more as a hand repeats a throw: changed by the scatter of one throw of "Throw it 20 times" (`settings::scattered`, up to 5 % in speed, 3° in direction and angle, 2° in tilt, 4° in bank). Right after the switch "Paper bends" was flipped, with the flight's result or replay on screen, it throws the values of that flight exactly, the other way ([D73](#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)).
 - **The last throw** (changed 2026-12-11 after review R21) is one value, what the player set and not what flew (`phase::SetThrow`): by aim and hold the aim and the strength the gauge showed at the release, before the error of the arm; with the exact values the fields as they stood at the press. The session keeps it from a launch until the next throw starts: a throw, a release, a repeat, which keeps it as it is, or "Throw it 20 times", whose throw becomes the last throw. Nothing else changes it: not a field, not a moved aim, not a press that was called off, not the pointer, not the switch between the two ways to throw. "Repeat the throw" reads only this value, so repeats do not add up their changes: a test lands, presses "Throw again" and "Repeat the throw" thirty times, with a mouse and with a finger, by aim and hold and with the exact values, and every repeat is a scatter of the first throw. (R21 found the repeat reading the aim of the hovering pointer and the fields, so the mouse's way from the card to the tool row changed the throw, and a repeat after "Throw again" threw another strength.)
 - **When "Repeat the throw" is on** is derived from the last throw (`Phase::to_repeat`): with the plane in the open hand, a result, a replay or a series' result, if there is a last throw. Before the first throw it is there and off, so nothing moves when it turns on. During a flight, a series and a charge it is off.
@@ -304,24 +307,24 @@ The camera frames the paper in the part of the view below the bands (`fold_stage
 **Limits.**
 
 - The timeline shows the last landed flight only; with the plane back in the hand it is gone until the next landing.
-- The throw controls in the scene that the owner asked for (request 85: a ball with three directions and a slider for the strength, in the hall) are not built. The exact values are set in the panel; the arc and the plane in the hand show them in the hall.
+- The throw controls in the scene that the owner asked for (request 85: a ball with three directions and a slider for the strength, in the hall) are built as one arrow at the plane instead ([D118](#d118-an-arrow-at-the-plane-sets-the-throw), 2026-12-13). Tilt and bank are still set in the panel only.
 
 ## D91: The throw screen turns and zooms its own view, the right button in every phase
 
 **Decision.** (Added 2026-12-11, round "throw loop", request 86.) The throw screen places every camera itself, the player's own view too (`camera::OwnView` with the shell's `ViewOffset` measure; `CameraRequest::Set`, `Pointer::Screen`). It reads the input itself (`controls::Steer`):
 
 - a drag with the right button turns the view in every phase, also with the plane in the hand by aim and hold, and throws nothing;
-- a drag with the main button or one finger turns it wherever that button does not aim: in flight, after a landing, in the replay, and with the exact values;
+- a drag with the main button or one finger turns it in every phase wherever its press takes neither the plane nor the throw arrow (changed 2026-12-13, [D117](#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view): by aim and hold a press anywhere on the hall aimed), and without Shift ([D119](#d119-shift-and-a-drag-sideways-scrub-the-flight));
 - the wheel, a pinch on a touchpad and two fingers zoom in every phase; two fingers also move the view;
 - one tool among the tools of the screen ([D116](#d116-no-bar-at-the-bottom-the-hint-stands-under-the-tools-and-the-timeline-floats)) gives the screen's camera back. It is named by what that camera does in the phase (`Phase::follows_a_plane`): "Follow the plane" where it follows a plane, in flight, after a landing and in the replay; "Reset the view" where it stands still, with the plane in the hand, during "Throw it 20 times" and on its result. (Changed 2026-12-11 after review R21: in a replay the tool row said "Reset the view" and the replay's card "Follow the plane" for the same action.) Where the tool stands is in [D92](#d92-nothing-moves-under-the-pointer).
 
 The first change hands the view to the player, from the picture on screen, in the same frame. A right press while a throw is charged still calls it off, as before.
 
-**When the player's own view ends** (added 2026-12-11 after review R21). It ends, and the screen's camera takes over, when a flight starts (a throw, a release, "Repeat the throw"), when the plane goes back into the hand ("Throw again" or a still press on the hall), when "Throw it 20 times" starts, when a throw is refused, and when the player presses the tool above. A landing and the replay keep it: the view the player turned in flight shows the landing, the result and the replay of that flight. A throw that waits for the bending model keeps it until the flight starts.
+**When the player's own view ends** (added 2026-12-11 after review R21). It ends, and the screen's camera takes over, when a flight starts (a throw, a release, "Repeat the throw"), when the plane goes back into the hand ("Throw again" or a click on the plane), when "Throw it 20 times" starts, when a throw is refused, and when the player presses the tool above. A landing and the replay keep it: the view the player turned in flight shows the landing, the result and the replay of that flight. A throw that waits for the bending model keeps it until the flight starts.
 
-**Aim and hold in a turned view.** With the plane in the hand the right button, the wheel and a pinch turn and zoom the view, and the aim does not turn with it. A press aims by its place in the view, not by the place of the hall under the pointer: across the view is the direction, up the view the angle, as with the screen's camera (`settings::aim::at`). The arc in the hall shows where the throw goes.
+**Aiming in a turned view.** The throw arrow ([D118](#d118-an-arrow-at-the-plane-sets-the-throw)) stands in the hall, so it turns with the view: a drag of its shaft keeps the point held under the pointer in any view. (Changed 2026-12-13: a press aimed by its place in the view, `settings::aim::at`, which is gone.)
 
-**On a touch screen** one finger turns the view wherever it does not aim: in flight, after a landing, in the replay, and with the exact values. Two fingers zoom and move it in every phase.
+**On a touch screen** one finger turns the view wherever it takes neither the plane nor the arrow, in every phase. Two fingers zoom and move it in every phase.
 
 **Why.** The shell's orbit camera turns with any button on the view; with aim and hold the main button aims, so the screen had to give the whole pointer to the throw, and the view could neither turn nor zoom with the plane in the hand ("zoom doesn't seem to work here"). The owner asked for the right button.
 
@@ -333,7 +336,7 @@ The first change hands the view to the player, from the picture on screen, in th
 **Limits.**
 
 - The player's view is not kept inside the hall; zoomed out far it can look through a wall, as the other screens' orbit camera can.
-- On a touch screen the view cannot be turned by aim and hold with the plane in the hand: one finger aims, and two fingers zoom and move. A gesture for it is left to the camera's round (research page 17, "camera"). Until then the player turns the view with the exact values, or after the throw.
+- (Gone 2026-12-13 with [D117](#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view): one finger turns the view with the plane in the hand too.)
 
 ## D92: Nothing moves under the pointer
 
@@ -369,7 +372,7 @@ Tests compare the rectangles of the controls before and after: the switch on a d
 - By aim and hold a window 800 points high shows the balance drawing and its verdict without scrolling, but not the readout "Glides at" under them, which the reserved lines push below the edge; the player scrolls the panel for it. With the exact values it fits, since the release error's line stands at the end of the panel ([D80](#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)).
 - The bending model, when it comes in the first second of a visit, takes away the line "Working out how this paper bends." if the switch was turned on before: that moves the panel once, without the player's doing.
 - The switch between the two ways to throw changes what stands under it: that is what it is for.
-- For 0.35 s after "Throw again" a press on the hall starts no throw, and a button held through that time must be let go and pressed again. "Stop" is off for the first 0.35 s of "Throw it 20 times"; a series that is done by then cannot be stopped.
+- For 0.35 s after "Throw again" a press on the plane starts no throw, and a button held through that time must be let go and pressed again. "Stop" is off for the first 0.35 s of "Throw it 20 times"; a series that is done by then cannot be stopped.
 - Where the tools stand on the view, they cover its upper left corner, one or two lines of 44 points. With the sheet open the view can be only as high as the result's card and the timeline (the phone 320 points wide; the one of 390 points under the warning of a software renderer). There they cover the card's upper part; closing the sheet, or taking the card away, frees both.
 - Whether the result's card can be taken away follows the size of the view. So on an upright phone 390 points wide "Show the result" has a place while the sheet is open and none while it is closed. The way back to the screen's camera stands after it and moves when the sheet opens or closes, while the finger is on the sheet's grip.
 
@@ -589,6 +592,70 @@ A line chosen again replaces only the landing of its step: the pair it stores st
 - The smallest sizes of [D111](#d111-below-the-smallest-size-one-message-replaces-the-screens-and-changes-nothing) were not measured anew: the fold screen would fit 72 to 112 points lower, the throw screen would not.
 - On an upright phone the full result card stands on the timeline and reaches up over the middle of the view: at 390 by 844 points it spans 409 to 664 of a view from 60 to 784. A tap for the next throw goes above it or to "Throw again" (`throw_stage::tests::landing`).
 - A session log recorded before this decision stores the positions of its presses as they were. A press on the bar's "Throw it 20 times" or on its timeline now lands on the hall, where it starts an aim or turns the view. The replay of such a log leaves the recorded session there and reports the divergence. That is acceptable: the log's events still say what the player did (the convention "Repeatable, not at any price").
+
+## D117: A press on the plane throws and a press beside it turns the view
+
+**Decision.** (Added 2026-12-13, round T4, owner's remark 1, requests 165 and 166.) The throw screen splits presses on the view as the fold and shape screens do ([D88](#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view)): what lies under the press takes it, and a drag anywhere else turns the view. The plane takes a press within half the radius on screen of a sphere around it (about the paper's size seen from the hand; `session::PLANE_SHARE`), and at least within half a control of the screen, so half a finger on a touch screen (`arrow::Targets::grip_at`). Where the places of the plane and the arrow overlap, as where the arrow leaves the plane, the head takes a press within its place unless the plane is nearer, and between the plane and the shaft the nearer takes it. What a press with the main button or one finger does:
+
+| Phase | On the plane | Elsewhere in the view |
+|---|---|---|
+| In the hand, aim and hold | Throws with the arrow's angle ([D118](#d118-an-arrow-at-the-plane-sets-the-throw)). A short press, up within a quarter of a second (`settings::SHORT_PRESS`), throws with the arrow's strength; a longer one charges from the gentlest toss upward, the gauge and the Cancel field show from then on, and letting go throws | A drag turns the view; a drag of the arrow sets it (D118) |
+| In the hand, by numbers | A click throws the numbers, as "Throw" does | A drag turns the view; a drag of the arrow sets it |
+| In flight | A click skips to the landing, as the space key and "Skip to the end" do | A drag turns the view; a click does nothing |
+| At rest, after a landing | A click puts the plane back into the hand, as "Throw again" does | A drag turns the view; a click does nothing |
+| In the replay, a series and its result | Nothing of its own | A drag turns the view |
+
+With the plane in the hand a drag that starts on the plane charges and throws; in flight and at rest only a click is the plane's, and a drag from it turns the view, as a drag beside it does.
+
+The space key works as a press on the plane: a tap throws with the arrow's strength, a hold charges. A charged throw is called off as before: Escape, the right button, a second finger, or letting go over the Cancel field or beside the view.
+
+**Why.** The owner: "Clicking on the airplane is one way to throw it." A press anywhere on the hall aimed and charged at once, so the angle was set under the pressure of the charge, and on a touch screen the view could not be turned with the plane in the hand (D91 "Limits"). With the plane as the throw's own target the rest of the view is free for the camera in every phase, for a mouse and a finger alike.
+
+**Rejected.**
+
+- A press anywhere throws and a drag turns: a press that only turns the view would throw at its start.
+- A click beside the plane skips the flight or puts the plane back, as before: it is the start of a drag that turns the view, and the tools do both.
+
+**Limits.**
+
+- In flight and at rest the plane can be small and far away; the tools and the space key do the same.
+
+## D118: An arrow at the plane sets the throw
+
+**Decision.** (Added 2026-12-13, round T4, owner's remark 2, requests 167 and 168; weakness row 31.) With the plane in the hand an arrow starts at the plane, points where the throw goes, and is as long as the throw is fast: 6 cm per metre per second (`arrow::LENGTH_PER_SPEED`), from the edge of the plane's sphere. It replaces the arc in the hall, which showed a path without air and so a path the plane never flies. It is drawn over the view, not into the scene: a shaft 3 points wide and a filled head, in ink with a paper edge, so that it reads as an arrow on the floor and the walls at any length (`hud::handles`); the lines of the scene are one or two points wide, and the first arrow drawn with them was hard to see and to take.
+
+- **The shaft** turns the arrow: dragged, the point held stays under the pointer as near as the arrow can reach, in whole degrees of angle and direction.
+- **The head** sets the strength: dragged, the arrow grows or shrinks along its line, in steps of 0.1 m/s by numbers and over the charge gauge by aim and hold.
+- **The plane** throws (D117).
+
+**The panel stays the complete way to set the throw; the arrow is a second handle on values the panel holds.** The owner, on the design phase: "interactive elements in the 3d scene close to the cursor are easier to use, but for the current design phase ... the flatter more flexible UI that we currently have is better." Everything the arrow sets, the panel sets too: speed, angle and direction by numbers, and by aim and hold the panel reads them out. Both show the same values at all times, from one source of truth.
+
+The arrow shows the values the panel shows, read from one place (`ThrowState::arrow`, written by `ThrowState::set_arrow`): by numbers the speed, angle and direction of the fields; by aim and hold the aim, which the panel reads out as angle and direction, and the strength, which it reads out in metres per second. The arrow keys still move the aim by a degree. While a throw charges the arrow grows with the charge, and the charge gauge stands clear of the arrow and the plane. A charged throw leaves the arrow at the strength it threw, as the exact fields hold the last throw ([D90](#d90-throw-again-puts-the-plane-back-into-the-hand-repeat-the-throw-throws-it-once-more-and-the-timeline-stays)): a click on the plane and "Throw it 20 times" then throw it again.
+
+The handles take a press within half a control of the screen, a finger on a touch screen. The pointer turns into a hand over them, and a ring shows at the head and on the shaft when the pointer comes near; on a touch screen the ring at the head always shows. They are drawn inside the view only, never under a panel; a handle whose middle lies under the result card takes no press there. The head, the middle of the shaft and the plane are recorded as `throw-arrow-head`, `throw-arrow-shaft` and `throw-plane` for tests; the end of a drag writes an `arrow_set` event to the session log.
+
+**Why.** The owner did not want to adjust the angle under time pressure while charging, and asked for "a vector we can drag around to adjust the angle of the plane", with its head for the strength. One drawn value that the panel also shows can not disagree with it.
+
+**Rejected.**
+
+- A ball with three directions and a slider for the strength in the hall (request 85): two controls for what one arrow shows.
+- An arrow that moves its tip to the pointer for direction and length at once: a small slip of the hand would change both.
+
+**Limits.**
+
+- The view of the hand looks along the throw, so the arrow shows shortened; its head moves little on screen when the strength changes. A player who wants the length larger on screen turns the view to the side.
+- A head beyond the view's edge cannot be taken; zooming out brings it back.
+- Tilt and bank are set by numbers only.
+
+## D119: Shift and a drag sideways scrub the flight
+
+**Decision.** (Added 2026-12-13, round T4, owner's remark 4, request 175.) After a landing and in the replay, holding Shift and dragging sideways anywhere in the view moves the moment the replay shows: the width of the view is the whole flight. The drag does not turn the view. The timeline's card says so in a short line under its slider, "Shift and drag in the view to scrub." (`throw-scrub-hint`). On a touch screen, which has no Shift, the line is left out; the timeline's slider is the way there.
+
+**Why.** The owner asked for a way to scrub "without having to control the button on the timeline directly". Shift and a drag were free in the throw view: no other gesture there uses a modifier, and only the fold screen uses Alt.
+
+**Rejected.** Ctrl and a drag: Ctrl with the wheel zooms.
+
+**Limits.** A finger has no such gesture.
 
 ## D120: "Other folds" opens without a line and says what each fold needs
 
@@ -834,24 +901,24 @@ How the code does it: [The Fold step](../../crates/paper-app/README.md#the-fold-
 
 There are two ways to throw. Both produce the same throw settings (`ThrowParams`), and the player switches between them with one toggle in the throw panel.
 
-- **Aim and hold** (the default, set by the owner on 2026-12-09; it works like the cue in a billiards game). A press on the hall aims: where the pointer or the finger presses, up and down set the angle above the horizon, left and right the direction across the hall, and while it is held the aim follows it. A pointer that only moves over the hall aims nothing (changed 2026-12-11 after review R21: the aim followed the hovering mouse, so its way to a button changed the throw). Pressing starts the throw and holding charges it: a gauge beside the pointer fills from a gentle toss to a hard throw in about 1.2 s and stays full. Letting go throws. The drawn arc and the plane in the hand follow the aim and the charge the whole time, so the player sees the throw before it happens.
+- **Aim and hold** (the default, set by the owner on 2026-12-09). An arrow at the plane in the hand shows the throw: where it goes and how strong it is ([D118](#d118-an-arrow-at-the-plane-sets-the-throw)). A drag of its shaft sets the angle above the horizon and the direction across the hall, a drag of its head the strength; the panel reads out all three. A press on the plane throws ([D117](#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view)): a short press with the arrow's strength, a longer one charges, and a gauge beside the pointer fills from a gentle toss to a hard throw in about 1.2 s and stays full. Letting go throws. The arrow and the plane in the hand follow the aim and the charge the whole time, so the player sees the throw before it happens. (Changed 2026-12-13: a press anywhere on the hall aimed at its place and charged at once.)
   - The gauge has three marks with plain names (toss, firm throw, hard throw) and shows the speed in m/s. Its low end follows the plane: 3 m/s for most planes, and the slowest speed the plane glides at if that is lower, down to 2 m/s, below which no hand throws.
   - The gauge's top, the hard throw, and the top of the exact speed slider are 25 m/s (`settings::FASTEST`). This is a temporary limit (request 80): the bending model does not converge from 27 m/s on, and at 30.5 m/s the Classic dart bent 85°, 75° and 71° at the full, half and quarter step and flew another chaotic path at each; up to 25 m/s its flight is the same at every step size. The slider went to 35 m/s and the gauge to 27 m/s before. Stiff paper flies faster throws well, but one top for both papers keeps the switch "Paper bends" a comparison of the paper alone. Only a record holder throws faster (Blackburn about 26.8 m/s, research note 08). The limit goes when the bending model converges at those speeds ([weaknesses](../WEAKNESSES.md), rows 6 and 46).
   - No hand throws without an error, and a harder throw is less exact: the release gets a small random error in direction and bank that grows with the strength. The bounds are the constants of `release_error` in `crates/paper-app/src/throw_stage/settings.rs`: `DIRECTION` = (0.5°, 4°) and `BANK` = (1°, 6°), each from the gentlest toss to a hard throw. The direction error is one error in all: the direction thrown lies at most that far from the aim, in a random direction around it, so a hard throw is never more than 4° off. The bank error is never less than `LEAST` = a quarter of its bound (0.25° for the gentlest toss): a plane whose error grows then shows it from the release on, where a throw with exactly level wings would fly straight for seconds until the rounding of the arithmetic tipped it over. The nose stays along the path sideways; an error there would need a sixth exact value. The direction thrown stays inside the ranges of the exact fields (direction ±30°, angle −10° to 90°), also for an aim at their edge. The error comes from a seeded generator (the count of throws, the aim and the charge), so the same actions give the same throw. The result card states the values that were really thrown.
   - "Repeat the throw" throws the last throw as the player set it, the aim and the strength, with a new scatter ([D90](#d90-throw-again-puts-the-plane-back-into-the-hand-repeat-the-throw-throws-it-once-more-and-the-timeline-stays)). "Throw it 20 times" throws the throw that is set up: by aim and hold the aim as it stands at the strength of the last throw by aim and hold, or, without one, at the speed in the fields. Neither starts from the values of a throw already made, so the errors do not add up from repeat to repeat. The one exception is the repeat right after the switch "Paper bends" was flipped: it throws the same values the other way ([D73](#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)).
   - Cancel: Escape, the right mouse button, or dragging onto the "Cancel" field that appears while charging. A drag with the right button turns the view ([D91](#d91-the-throw-screen-turns-and-zooms-its-own-view-the-right-button-in-every-phase)).
-  - Touch: put a finger on the view, drag to aim, hold to charge, lift to throw. The gauge sits above the finger. The hint line says all three: "Drag to aim, hold to charge, lift to throw."
-  - Keyboard: hold Space to charge with the last aim, release to throw. Arrow keys move the aim.
+  - Touch: drag the arrow to aim, then tap the plane, or hold it to charge and lift to throw. The gauge sits above the finger. The hint says: "Drag the arrow, then tap or hold the plane."
+  - Keyboard: Space works as a press on the plane: a tap throws with the arrow's strength, a hold charges, release throws. Arrow keys move the aim.
 - **Exact.** Sliders with number fields for speed, angle above the horizon, direction, tilt of the nose against the flight direction, and bank; one filled button "Throw". This is the mode for experiments: change one value, throw again, compare. After a throw by aim and hold the fields show the values of that throw, so a good throw can be repeated or changed by a small amount.
   - "Throw" while a plane flies does what Space and a click do then: it skips to the end of that flight, which lands in the flight record; the next press throws. This holds in every layout, in the throw panel and among the tools on the view of a phone. During "Throw it 20 times" and the replay the button is off.
-  - The hint line says where the fields are: "Set the throw at the left, ..." beside a wide view, "Set the throw in the Throw tab, ..." where the panels are one sheet (a narrow or low window), "Set the throw, then press Throw." on a touch screen.
+  - The arrow at the plane shows the speed, angle and direction of the fields, and a drag of it sets them ([D118](#d118-an-arrow-at-the-plane-sets-the-throw)); a click on the plane throws them, as "Throw" and Space do. The hint says where the fields are: "Set the throw at the left or drag the arrow, ..." beside a wide view, "Drag the arrow or set the throw in the Throw tab, ..." where the panels are one sheet (a narrow or low window), "Drag the arrow, then tap the plane." on a touch screen.
   - Exact means exact: the throw has the values of the fields and no error, and the same values give the same flight. With the bank at 0° a plane whose error grows therefore flies straight longer than it would from a hand.
   - A number typed into a field is taken when the player presses Enter or leaves the field. A number may have a decimal comma or point and a unit after it, such as "7,5 m/s" or "80 g/m2" (`ui::number::typed_number`). The point or comma is always the decimal separator, never one of thousands: the fields take small numbers, so "1.000" is 1. A typed "-0" is 0. A long text scrolls inside the field; the field keeps its width and never reaches out of its panel or card. A number beyond the slider's range becomes the end of the range; text that is no finite number ("nan", "inf", "1e400"), and an emptied field, leave the value as it was. While a field has the focus, Space belongs to it and throws nothing.
   - The panel is ordered by what a player looks at after a throw: speed and angle, then the balance drawing, then direction, tilt and bank, which are set less often. A window 800 points high shows the first three without scrolling.
-- In both modes a drawn arc previews the path without air forces, the path of a heavy ball thrown the same way, down to the floor or to the walls and the roof (request 81; until 2026-12-11 it ended after 4 m).
+- In both modes the arrow at the plane previews the throw (changed 2026-12-13, [D118](#d118-an-arrow-at-the-plane-sets-the-throw): a drawn arc showed the path of a heavy ball thrown the same way, a path the plane never flies).
 - **Paper bends.** A switch in the throw panel, off at the start of every session, lets the paper bend in flight ([D73](#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)).
 - **Flying.** The camera follows the plane from the lit side; the release is shown slowed down (0.3 times for 0.12 s) and eases to real time, because a throw is over quickly. The landed plane comes to rest on the floor. The flight panel shows distance, time, speed and angle of attack; the angle of attack has a small gauge with the stall angle marked.
-- **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. A card of bending paper, and a card of a fold-up, show no tip ([D77](#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)). A plane that folded up as it left the hand never flew, so its card shows no distance and no time. Buttons: "Throw again" (the plane back into the hand, set up as before, [D90](#d90-throw-again-puts-the-plane-back-into-the-hand-repeat-the-throw-throws-it-once-more-and-the-timeline-stays)), "Slow-motion replay", "Change the plane". "Change the plane" opens the step in which the tip can be followed: the Shape step after "Bend the trailing edge up a little.", the Fold step otherwise. After a landing a drag in the view turns it; a still press or "Throw again" puts the plane back into the hand, Space or "Repeat the throw" throws.
+- **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. A card of bending paper, and a card of a fold-up, show no tip ([D77](#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)). A plane that folded up as it left the hand never flew, so its card shows no distance and no time. Buttons: "Throw again" (the plane back into the hand, set up as before, [D90](#d90-throw-again-puts-the-plane-back-into-the-hand-repeat-the-throw-throws-it-once-more-and-the-timeline-stays)), "Slow-motion replay", "Change the plane". "Change the plane" opens the step in which the tip can be followed: the Shape step after "Bend the trailing edge up a little.", the Fold step otherwise. After a landing a drag in the view turns it, and Shift with a drag sideways moves the moment of the flight shown ([D119](#d119-shift-and-a-drag-sideways-scrub-the-flight)); a click on the plane or "Throw again" puts the plane back into the hand, Space or "Repeat the throw" throws.
 - **What happened.** `paper-flight` names each flight and gives one tip ([D20](../flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model)); the screen only puts both into words. The tip comes from the plane's own values (balance, the speeds it takes, whether a sideslip grows) and from the throw, so the same class can carry different tips. The classes and the sentences they start from (changed 2026-12-10: the table follows the classes of the flight report):
 
 | Class | Shown as | Tips it can carry |

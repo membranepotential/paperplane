@@ -196,6 +196,9 @@ pub enum Event {
     SeriesEnded { throws: usize },
     /// The way of throwing changed.
     ThrowMode { mode: ThrowModeName },
+    /// A drag of the throw arrow ended (D118): the part dragged, and the
+    /// throw the arrow then shows, in metres per second and degrees.
+    ArrowSet { part: ArrowPart, speed: f64, elevation: f64, heading: f64 },
     /// The name in the top bar, with ", changed" while it has unsaved changes.
     Named { name: String },
     /// The player acted on the shelf "My planes" or on plane files.
@@ -324,9 +327,11 @@ pub enum RefusedPart {
 /// has no `squash` move (D113), and its key 4 chose "Free", which is 5 now
 /// (D112); format 7 has no file dialog: its `written` and `listed` answers
 /// are the usual native way, and it has no `asked`, `answered`,
-/// `written_without_dialog` and `listed_without_dialog` (D127). This build
-/// reads them all.
-pub const FORMAT: u32 = 8;
+/// `written_without_dialog` and `listed_without_dialog` (D127); format 8
+/// has no `arrow_set` event, and a press on the throw screen's hall aimed
+/// and charged a throw where it now turns the view (D117, D118). This
+/// build reads them all.
+pub const FORMAT: u32 = 9;
 
 /// The commit this program was built from, as `build.rs` found it.
 pub const COMMIT: &str = env!("PAPERPLANE_COMMIT");
@@ -513,6 +518,16 @@ pub enum ThrowHow {
     Exact,
     /// One throw of a series.
     Series,
+}
+
+/// The part of the throw arrow a drag held (D118).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrowPart {
+    /// The head: the strength.
+    Head,
+    /// The shaft: the angle and the direction.
+    Shaft,
 }
 
 /// The way of throwing the player chose.

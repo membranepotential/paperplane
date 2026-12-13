@@ -357,7 +357,7 @@ fn a_tuck_into_a_pocket_is_previewed_dashed() {
 #[test]
 fn the_list_of_moves_fits_a_phone_on_its_side() {
     use crate::random_play::{
-        Action as Played, Device as Hand, Drag, Gesture as Touch, Middle, Place, Setup, Window, control, replay,
+        Action as Played, Device as Hand, Drag, Gesture as Touch, Held, Middle, Place, Setup, Window, control, replay,
     };
     let setup =
         Setup { window: Window { size: [844.0, 390.0], scale: 2.0, touch: true }, plane: Some(Origin::BlankSheet) };
@@ -372,7 +372,7 @@ fn the_list_of_moves_fits_a_phone_on_its_side() {
                 device: Hand::Finger,
                 by: [-76.95, -102.1],
                 frames: 2,
-                alt: false,
+                held: Held::Nothing,
                 middle: Middle::Time(0.3),
                 cancelled: false,
             }),
@@ -385,7 +385,7 @@ fn the_list_of_moves_fits_a_phone_on_its_side() {
                 device: Hand::Finger,
                 by: [218.1, 23.200005],
                 frames: 30,
-                alt: false,
+                held: Held::Nothing,
                 middle: Middle::Nothing,
                 cancelled: false,
             }),
