@@ -103,7 +103,7 @@ impl Work {
             Progress::After(steps) => ShownRecord::First(steps),
         };
         let record = Record { format: WORK_FORMAT, started, name, screen, shown, program: self.program.clone() };
-        let config = ron::ser::PrettyConfig::new().indentor("    ").struct_names(false);
+        let config = super::format::ron_form();
         let body = ron::ser::to_string_pretty(&record, config).expect("the record is plain data");
         format!("{HEADER}{body}\n")
     }
