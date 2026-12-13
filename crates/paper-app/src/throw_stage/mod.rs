@@ -348,7 +348,7 @@ impl ThrowState {
     /// What is still to work out before `plane` can be thrown without a
     /// wait, if anything.
     pub fn missing_for(&self, plane: &FlightReady) -> Option<Missing> {
-        self.airframes.missing(plane)
+        self.airframes.missing(plane, self.stiffness)
     }
 
     /// Works out the next missing piece for `plane` and keeps it, so that
@@ -357,7 +357,7 @@ impl ThrowState {
     /// one piece, or starts the bending model beside the frames: see
     /// [`Missing`] and the README, "Slow starts".
     pub fn prepare(&mut self, plane: &FlightReady) {
-        self.airframes.prepare(plane, &hall_air());
+        self.airframes.prepare(plane, &hall_air(), self.stiffness);
     }
 }
 

@@ -12,7 +12,7 @@ The tool turns the command line into one typed value, does the work in plain fun
 | --- | --- |
 | `args` | `Args`, the command line as `clap` parses it, and its translation into a `Request`. Its doc comments are the text of `--help` |
 | `request` | `Request`: `Fly` or `ExportFold`. A `FlightRequest` holds the plane (`PlaneSource`: a `Fixture`, or a `FoldSource`, which is a `Preset` or a program file), the throw (`ThrowParams`), the paper (`Paper`: `Screen` with a `PaperMode` of `paper-flight`, `Stiff` or `Bending`, or `Rigid`), the flight time and the files to write. A `FoldExport` holds a `FoldSource` and a `Destination` (standard output or a file); a fixture has no crease pattern and cannot be exported. A request holds only what can be combined |
-| `flight` | `crease_pattern` folds a `FoldSource` and gives `Packet::to_fold_json` of the packet. `geometry` gets the plane: a fixture, or `parse_program` (for a preset, its stored program), `fold` and `shape`. `fly` builds the `Handling` values, flies the plane in the default hall and air and builds the `FlightReport`. For a paper of the throw screen it builds the plane's bending model as the screen does (`FlexModel` with loose layers) and flies `simulate_paper`, which records the flight of `PaperFlight::new` and, for bending paper, the largest turn of a part against its fold line. `Unbendable` says why a plane has no bending model |
+| `flight` | `crease_pattern` folds a `FoldSource` and gives `Packet::to_fold_json` of the packet. `geometry` gets the plane: a fixture, or `parse_program` (for a preset, its stored program), `fold` and `shape`. `fly` builds the `Handling` values, flies the plane in the default hall and air and builds the `FlightReport`. For a paper of the throw screen it builds the plane's bending model as the screen does (`FlexModel` with loose layers) and flies `simulate_paper`, which records the flight of `PaperFlight::new` and, for bending paper, how far it bent at a fold and between the folds (`FlexModel::bend`), looked at every 5 ms as the throw screen looks. `Unbendable` says why a plane has no bending model |
 | `words` | Every line of text, from the typed values. `paper-flight` gives no words, only data (decision D20); the app has its own wording |
 | `files` | The CSV file of `--csv`, and the JSON file of `--report` (`Document`), written by `serde_json` from the types of `paper-flight`. The FOLD file of `--export-fold` is written by `main`, as `paper-fold` gives it |
 | `error` | `Error`: why a run failed, with the message `main` prints |
@@ -30,8 +30,8 @@ The paper decides how the plane flies. The two papers of the throw screen go thr
 
 | Option | `Paper` | Flies | Folds up |
 | --- | --- | --- | --- |
-| none | `Screen(PaperMode::Stiff)` | `Simulation::stiff_watched`: a stiff body, with the bending model beside it | Where a part of the bending model turns more than 45° against its fold line for 40 ms |
-| `--bending` | `Screen(PaperMode::Bending)` | `Simulation::flexible`: the paper bends | By the same rule |
+| none | `Screen { mode: PaperMode::Stiff, .. }` | `Simulation::stiff_watched`: a stiff body, with the bending model beside it | Where a part of the bending model turns more than 45° against its fold line for 40 ms |
+| `--bending` | `Screen { mode: PaperMode::Bending, .. }` | `Simulation::flexible`: the paper bends | By the same rule |
 | `--stiff` | `Rigid` | `simulate`: a stiff body | Never |
 
 So a throw of the tool lands where the same throw on the throw screen lands, and the `paper-cli` line that the session log keeps for each throw reproduces the result card. A plane whose bending cannot be worked out flies `Simulation::new` with either paper of the screen and never folds up, as on the screen; the output then says so in a line `paper:`.
@@ -295,6 +295,11 @@ Options:
       --bending
           Let the paper bend in the air (the flexible plane, loose layers), as the throw screen's switch "Paper bends" does. The plane folds up where a part turns more than 45° against its fold line for 40 ms
 
+      --stiffness <STIFFNESS>
+          How stiff the paper is, in times 80 g/m² copy paper, as the throw screen's slider "Stiffness" sets it: both bending moduli and the creases scale alike
+          
+          [default: 1]
+
       --csv <CSV>
           Write the trajectory to this CSV file
 
@@ -324,7 +329,8 @@ Options:
 | `--height` | m | 1.8 | the whole plane inside the hall | The hall is 15 m high |
 | `--max-time` | s | 60 | 0 to 600 | If the plane is still in the air, the tool prints its last position instead of a landing, and the report describes the flight so far |
 | `--stiff` | | off | | Without it and without `--bending` the plane flies as the throw screen's stiff paper (D68 of the flight docs): stiff, but it folds up when a part of its bending model turns more than 45° against its fold line for 40 ms. The session journal names no option for a throw of stiff paper. Working out how the plane bends takes 0.1 to 2 s before the flight; `--stiff` needs no bending model |
-| `--bending` | | off | not with `--stiff` | The paper bends in the air (D46 to D49 of the flight docs) and folds up by the same rule. Prints one more line, `bending:`, with the largest turn. The throw screen's switch "Paper bends" flies this, and the session journal names this option for a throw of bending paper |
+| `--bending` | | off | not with `--stiff` | The paper bends in the air (D46 to D49 of the flight docs) and folds up by the same rule. Prints one more line, `bending:`, with how far the paper bent at a fold and between the folds, as the result card says it (`FlexModel::bend`). The throw screen's switch "Paper bends" flies this, and the session journal names this option for a throw of bending paper |
+| `--stiffness` | times copy paper | 1 | above 0; not with `--stiff` | How stiff the paper is, in times 80 g/m² copy paper: both bending moduli and the creases scale by it (`StiffnessParams::times`), as the throw screen's slider "Stiffness" does. The session journal names this option for a throw whose paper is not copy paper. A value outside what the bending model takes flies the plane stiff, with the reason in the line `paper:` |
 | `--csv` | path | none | | An existing file is overwritten |
 | `--report` | path | none | | An existing file is overwritten |
 | `--export-fold` | path | none | `-` for standard output; needs `--preset` or `--program`; not with the options of a throw | Writes the crease pattern as a FOLD file and does not throw. An existing file is overwritten |
@@ -349,7 +355,7 @@ cargo test -p paper-cli
 | `args::tests::export_fold_asks_for_the_crease_pattern_of_a_folded_plane` | `--export-fold` makes the request an export of a preset or a program, to a file or (`-`) to standard output |
 | `args::tests::export_fold_refuses_fixtures_and_the_options_of_a_throw` | `--export-fold` without `--preset` or `--program`, with `--plane`, or with an option of a throw is refused |
 | `flight::tests::the_default_paper_flies_as_the_screens_stiff_paper` | Without options each throw ends exactly as `Simulation::stiff_watched` with the screen's bending model ends it: the three stiff throws of review R13 (The Stable at 25 m/s hits the wall behind the line after 1.19 s, The Basic dives 3.25 m in 0.42 s at 15 m/s and folds up after 0.12 s at 25 m/s) and every gallery plane at 10 and 20 m/s |
-| `flight::tests::bending_paper_flies_as_the_screens_bending_paper` | `--bending` ends as `Simulation::flexible` with the screen's bending model, and keeps the largest turn |
+| `flight::tests::bending_paper_flies_as_the_screens_bending_paper` | `--bending` ends as `Simulation::flexible` with the screen's bending model, and keeps how far it bent |
 | `args::tests::csv_and_report_name_the_files` | `--csv` and `--report` |
 | `args::tests::help_and_version_print_and_stop` | `--help` and `--version` |
 | `tests::numbers_that_cannot_be_flown_give_a_message` | Bad numbers end in a message, not in a panic or an endless flight |

@@ -399,26 +399,36 @@ impl Airframes {
         self.kept.iter().rposition(|kept| Arc::ptr_eq(&kept.plane, plane) || kept.plane == *plane)
     }
 
-    /// What is still to work out for `plane` before a throw, if anything.
-    pub fn missing(&self, plane: &FlightReady) -> Option<Missing> {
+    /// What is still to work out for `plane` of `paper` before a throw, if
+    /// anything. An airframe worked out for another paper misses its
+    /// stiffness.
+    pub fn missing(&self, plane: &FlightReady, paper: PaperStiffness) -> Option<Missing> {
         match self.place(plane.geometry()).map(|place| &self.kept[place].airframe) {
             None => Some(Missing::Model),
+            Some(Ok(airframe)) if airframe.paper != paper => Some(Missing::Stiffness),
             Some(Ok(airframe)) => airframe.missing(),
             Some(Err(_)) => None,
         }
     }
 
     /// Works out the next piece that [`Airframes::missing`] names for
-    /// `plane`, in the air of `environment`. Nothing if nothing is missing.
-    /// The bending model starts on its thread and is not waited for.
-    pub fn prepare(&mut self, plane: &FlightReady, environment: &Environment) {
-        let missing = self.missing(plane);
+    /// `plane` of `paper`, in the air of `environment`, for the paper the
+    /// slider "Stiffness" sets (review finding L5). Nothing if nothing is
+    /// missing. The bending model starts on its thread and is not waited
+    /// for.
+    pub fn prepare(&mut self, plane: &FlightReady, environment: &Environment, paper: PaperStiffness) {
+        let missing = self.missing(plane, paper);
         if missing == Some(Missing::Model) {
-            self.put(plane.geometry(), Airframe::new(plane.geometry(), environment));
+            let airframe = Airframe::new(plane.geometry(), environment).map(|mut airframe| {
+                airframe.set_paper(paper);
+                airframe
+            });
+            self.put(plane.geometry(), airframe);
             return;
         }
         let Some(place) = self.place(plane.geometry()) else { return };
         let Ok(airframe) = &mut self.kept[place].airframe else { return };
+        airframe.set_paper(paper);
         match missing {
             None | Some(Missing::Model) => {}
             Some(Missing::Stiffness) => airframe.stiffen(),
@@ -431,8 +441,8 @@ impl Airframes {
     /// missing; the stiffness and the bending are left to whoever has the
     /// time.
     pub fn open(&mut self, plane: &FlightReady, environment: &Environment) -> Result<Airframe, ModelError> {
-        if self.missing(plane) == Some(Missing::Model) {
-            self.prepare(plane, environment);
+        if self.place(plane.geometry()).is_none() {
+            self.prepare(plane, environment, PaperStiffness::COPY_PAPER);
         }
         let place = self.place(plane.geometry()).expect("the plane was just prepared");
         // The plane in use is the last to go when there are too many.

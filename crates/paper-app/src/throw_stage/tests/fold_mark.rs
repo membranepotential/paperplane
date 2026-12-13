@@ -13,7 +13,7 @@ use crate::core::Core;
 use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::App;
-use crate::throw_stage::flight::{Airframe, Arrival, BendingTaken, Flight, Flown, READY_AFTER};
+use crate::throw_stage::flight::{Airframe, Arrival, BendingTaken, Flight, Flown, Measure, READY_AFTER};
 use crate::throw_stage::flight::{SCAN_PLACES, SCAN_STEP};
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::{
@@ -33,7 +33,7 @@ fn airframe(preset: Preset) -> Option<Airframe> {
 
 /// The whole flight of `thrown` as the screen flies it.
 fn fly(airframe: &Airframe, thrown: ThrowSettings, paper: Paper) -> Flown {
-    let mut flight = Flight::start(airframe, thrown, Environment::default(), paper)
+    let mut flight = Flight::start(airframe, thrown, Environment::default(), paper, Measure::Bend)
         .expect("the bending model is worked out")
         .expect("inside the hall");
     loop {

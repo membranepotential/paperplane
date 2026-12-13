@@ -4,8 +4,7 @@
 //! player read it ([`ThrowStage::told`]); none of them sees the stage
 //! itself.
 
-use paper_flight::flex::ReleaseShape;
-use paper_geom::Angle;
+use paper_flight::flex::{PaperBend, ReleaseShape};
 
 use super::flight::Flown;
 use super::phase::{Aiming, Hand, Phase};
@@ -28,6 +27,7 @@ impl ThrowStage {
                     flight: None,
                     thrown: Some(flying.flight.thrown().params()),
                     paper: Some(flying.flight.paper()),
+                    stiffness: Some(flying.flight.stiffness().times()),
                     release: flying.flight.release_shape(),
                     series: None,
                     series_throws: Vec::new(),
@@ -38,13 +38,14 @@ impl ThrowStage {
             Phase::Series(series) => (ToldPhase::Series, None, Some((&series.done, series.paper))),
             Phase::SeriesDone(done) => (ToldPhase::SeriesDone, None, Some((&done.throws, done.paper))),
         };
-        let paper = flight.as_ref().map(|(flight, _)| flight.paper()).or(series.map(|(_, paper)| paper));
+        let paper = flight.as_ref().map(|(flight, _)| flight.paper).or(series.map(|(_, paper)| paper));
+        let stiffness = flight.as_ref().map(|(flight, _)| flight.stiffness);
         let (flight, thrown) = flight.unzip();
         let release = flight.as_ref().and_then(|flight| flight.release);
         let series_throws = series
             .map_or_else(Vec::new, |(done, _)| done.iter().map(|throw| (throw.thrown, throw.told.clone())).collect());
         let series = series.map(|(done, _)| done.len());
-        Some(Told { phase, flight, thrown, paper, release, series, series_throws })
+        Some(Told { phase, flight, thrown, paper, stiffness, release, series, series_throws })
     }
 }
 
@@ -59,6 +60,9 @@ pub struct Told {
     pub thrown: Option<paper_flight::ThrowParams>,
     /// How the paper of that flight behaves, or of the throws of a series.
     pub paper: Option<Paper>,
+    /// How stiff the paper of that flight is, in times copy paper (request
+    /// 186). `None` during a series, whose throws say it each.
+    pub stiffness: Option<f64>,
     /// The shape that flight left the hand in (D61): bent in the balance of
     /// the air load, or unbent if that balance could not be found. `None`
     /// for a plane without a bending model.
@@ -110,9 +114,14 @@ pub struct ToldFlight {
     pub sentence: String,
     /// The speed that was really thrown, in m/s.
     pub speed: f64,
-    /// The largest turn of a part against its fold line over the flight,
-    /// in degrees. `None` for stiff paper.
-    pub bent: Option<f64>,
+    /// How the paper of the flight behaved.
+    pub paper: Paper,
+    /// How stiff it was, in times copy paper.
+    pub stiffness: f64,
+    /// How far bending paper bent over the flight, as the card says it.
+    /// `None` for stiff paper, and for a throw of a series, which does not
+    /// measure it.
+    pub bent: Option<PaperBend>,
     /// See [`Told::release`].
     pub release: Option<ReleaseShape>,
 }
@@ -124,16 +133,10 @@ impl ToldFlight {
             seconds: flown.duration(),
             sentence: panels::told(flown),
             speed: flown.thrown.speed,
-            bent: flown.most_bent().map(Angle::degrees),
+            paper: flown.paper(),
+            stiffness: flown.stiffness.times(),
+            bent: flown.bend(),
             release: flown.release_shape(),
-        }
-    }
-
-    /// How the paper of the flight behaved.
-    pub fn paper(&self) -> Paper {
-        match self.bent {
-            Some(_) => Paper::Bending,
-            None => Paper::Stiff,
         }
     }
 }

@@ -13,7 +13,7 @@
 use std::fmt::Write;
 
 use super::event::{
-    About, ArrowPart, Entry, Event, Level, PaperName, PlaneRef, ReleaseName, ShelfAction, SliderChange,
+    About, ArrowPart, Entry, Event, Landing, Level, PaperName, PlaneRef, ReleaseName, ShelfAction, SliderChange,
 };
 use super::read::page_loads;
 use crate::fold_stage::move_name;
@@ -400,14 +400,15 @@ fn describe(event: &Event) -> Option<String> {
                 .collect();
             format!("shape set: {}", sliders.join(", "))
         }
-        Event::Thrown { throw, how, settings, paper, release, file } => format!(
-            "throw {}: {:.2} m/s, {:.1}° up, {:.1}° across, nose {:.1}°, bank {:.1}° ({how:?}, {paper:?} paper){}; {file}",
+        Event::Thrown { throw, how, settings, paper, release, stiffness, file } => format!(
+            "throw {}: {:.2} m/s, {:.1}° up, {:.1}° across, nose {:.1}°, bank {:.1}° ({how:?}, {paper:?} paper{}){}; {file}",
             throw.get(),
             settings.speed,
             settings.elevation,
             settings.heading,
             settings.pitch,
             settings.bank,
+            stiffness.map(|times| format!(", {times}× copy paper")).unwrap_or_default(),
             unbent(*paper, *release)
         ),
         Event::Landed { throw, landing } => format!(
@@ -415,7 +416,7 @@ fn describe(event: &Event) -> Option<String> {
             throw.get(),
             landing.distance,
             landing.seconds,
-            landing.bent.map(|bent| format!(", bent up to {bent:.1}°")).unwrap_or_default(),
+            bent_words(landing),
             landing.sentence
         ),
         Event::SeriesStarted { settings } => format!("series of throws at {:.2} m/s", settings.speed),
@@ -486,6 +487,17 @@ fn shelf_words(action: &ShelfAction) -> String {
         }
         ShelfAction::Delete { id, plane_name } => format!("delete {}", plane(plane_name, id)),
         ShelfAction::OpenFile { name } => format!("open the file {name:?}"),
+    }
+}
+
+/// How far a landed throw's paper bent, as the result card says it: both
+/// numbers where the journal has them, the one of format 9 and older else.
+fn bent_words(landing: &Landing) -> String {
+    match (landing.at_fold, landing.between_folds, landing.bent) {
+        (Some(fold), Some(between), _) => format!(", bent up to {fold:.1}° at a fold, {between:.1}° between folds"),
+        (None, Some(between), _) => format!(", bent up to {between:.1}°"),
+        (_, None, Some(bent)) => format!(", bent up to {bent:.1}°"),
+        _ => String::new(),
     }
 }
 

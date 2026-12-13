@@ -121,10 +121,11 @@ impl Equations {
         (BentRate { rigid, sizes: state.rates, rates: accelerations }, air.kept)
     }
 
-    /// The rates of the rigid body under the load of the air `air` (D10,
-    /// D11, D103): it adds gravity and the turning terms of the body. The
-    /// stiff, the watched and the bending flight all come here.
-    pub(super) fn motion_rate(&self, state: &RigidState, flow: &Flow, air: &PlaneAirLoad) -> Rate {
+    /// The force and the torque that [`Equations::motion_rate`] turns into
+    /// rates, body frame: the air's, gravity, and the turning terms of the
+    /// body's own momentum. Apart so that the arrows of D115 can be held to
+    /// what the step uses.
+    pub(super) fn load_on_body(&self, state: &RigidState, flow: &Flow, air: &PlaneAirLoad) -> (DVec3, DVec3) {
         let orientation = state.orientation.normalize();
         let (v, omega) = (-flow.air, flow.omega);
         let gravity = orientation.inverse() * DVec3::new(0.0, -self.environment.gravity, 0.0) * self.model.mass();
@@ -133,6 +134,16 @@ impl Equations {
         // the flight has always made.
         let force = air.strips.force + gravity - omega.cross(v * self.model.mass() + air.air_momentum);
         let torque = air.strips.torque - omega.cross(self.model.inertia() * omega);
+        (force, torque)
+    }
+
+    /// The rates of the rigid body under the load of the air `air` (D10,
+    /// D11, D103): it adds gravity and the turning terms of the body. The
+    /// stiff, the watched and the bending flight all come here.
+    pub(super) fn motion_rate(&self, state: &RigidState, flow: &Flow, air: &PlaneAirLoad) -> Rate {
+        let orientation = state.orientation.normalize();
+        let (v, omega) = (-flow.air, flow.omega);
+        let (force, torque) = self.load_on_body(state, flow, air);
         let change = apply(&self.inverse_inertia, &[force.x, force.y, force.z, torque.x, torque.y, torque.z]);
         // `change` holds the rates of the body-frame components. The world
         // sees the velocity turn with the body as well.

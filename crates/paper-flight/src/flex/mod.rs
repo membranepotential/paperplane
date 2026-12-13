@@ -15,6 +15,7 @@
 //! (D49) is part of the flight in `sim`.
 
 pub(crate) mod air;
+mod between_folds;
 pub(crate) mod energy;
 pub(crate) mod mesh;
 pub(crate) mod model;
@@ -33,6 +34,8 @@ pub mod targets;
 use paper_geom::Angle;
 use serde::Serialize;
 
+pub(crate) use between_folds::BetweenFolds;
+pub use between_folds::PaperBend;
 #[cfg(test)]
 pub(crate) use energy::{Energy, Kind};
 pub(crate) use energy::{PaperStiffness, Springs};

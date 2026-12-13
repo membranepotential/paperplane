@@ -61,17 +61,10 @@ impl PaperStiffness {
         self.doublings.exp2()
     }
 
-    /// The stiffness values of `paper-flight` for this paper: the bending
-    /// moduli and the creases scaled by [`PaperStiffness::times`].
+    /// The stiffness values of `paper-flight` for this paper, by the rule
+    /// `paper-cli --stiffness` follows too (`StiffnessParams::times`).
     pub fn params(self) -> paper_flight::structure::StiffnessParams {
-        let copy = paper_flight::structure::StiffnessParams::default();
-        let times = self.times();
-        paper_flight::structure::StiffnessParams {
-            modulus_machine: copy.modulus_machine * times,
-            modulus_cross: copy.modulus_cross * times,
-            crease_stiffness: copy.crease_stiffness * times,
-            ..copy
-        }
+        paper_flight::structure::StiffnessParams::default().times(self.times())
     }
 }
 

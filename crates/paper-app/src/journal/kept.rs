@@ -19,15 +19,22 @@ pub fn moment(t: f64, frame: u64) -> String {
 pub const WHERE_TO_RUN: &str = "Run it in the Paperplane repository, with SESSION the session's folder:";
 
 /// The header of a throw's kept state: the throw, and the `paper-cli`
-/// call that throws it again, with the same paper.
-pub fn throw_header(throw: &ThrowNumber, settings: &ThrowSettings, paper: PaperName, file: &str) -> Vec<String> {
+/// call that throws it again, with the same paper, `stiffness` times as
+/// stiff as copy paper where it is not copy paper.
+pub fn throw_header(
+    throw: &ThrowNumber,
+    settings: &ThrowSettings,
+    paper: PaperName,
+    stiffness: Option<f64>,
+    file: &str,
+) -> Vec<String> {
     vec![
         format!("Throw {} of the session. Throw it again without the interface.", throw.get()),
         WHERE_TO_RUN.to_owned(),
         format!(
             "  cargo run --release -p paper-cli -- --program SESSION/{file} {}{}",
             settings.cli_options(),
-            paper.cli_option()
+            paper.cli_options(stiffness)
         ),
     ]
 }
@@ -90,7 +97,7 @@ mod tests {
         {
             let program = preset.program();
             let settings = ThrowSettings::from(&paper_flight::ThrowParams::default());
-            let header = throw_header(&ThrowNumber::new(3), &settings, paper, "planes/0007-throw-3.ron");
+            let header = throw_header(&ThrowNumber::new(3), &settings, paper, None, "planes/0007-throw-3.ron");
             let text = program_text(&program, &moment(12.5, 750), &header);
             assert!(text.starts_with("// Kept by"), "{text}");
             assert!(text.contains("--program SESSION/planes/0007-throw-3.ron --speed "), "{text}");

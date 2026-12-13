@@ -3,11 +3,12 @@
 //! (D46 to D49).
 
 use paper_fold::{Panel, PlaneGeometry};
-use paper_geom::{DMat3, DQuat, DVec3};
+use paper_geom::{Angle, DMat3, DQuat, DVec3};
 
 use super::{
-    BlockMatrix, COORDINATE_ROOM, Coordinates, FlexError, Flexibility, Layers, MAX_SHAPE_COORDINATES, MESH_EDGE,
-    MODE_CAP, Mesh, Mode, PaperStiffness, RigidMotion, Shape, Springs, Weighted, air, fit, lowest_modes,
+    BetweenFolds, BlockMatrix, COORDINATE_ROOM, Coordinates, FlexError, Flexibility, Layers, MAX_SHAPE_COORDINATES,
+    MESH_EDGE, MODE_CAP, Mesh, Mode, PaperBend, PaperStiffness, RigidMotion, Shape, Springs, Weighted, air, fit,
+    lowest_modes,
 };
 use crate::mass::Moments;
 use crate::structure::joints::{Joint, joints};
@@ -129,6 +130,9 @@ pub struct FlexModel {
     /// The air that moves with the modes, per unit of air density, m³,
     /// row-major: `a_kl` of D46.
     air_mass: Vec<f64>,
+    /// How the paper tilts against its panels with each mode: the bend
+    /// between the folds (weakness 161).
+    between_folds: BetweenFolds,
 }
 
 impl FlexModel {
@@ -198,7 +202,18 @@ impl FlexModel {
         // The lattice for air from the nose (`DIRECTIONS[0]`) covers the
         // plane as it flies.
         let air_mass = air::air_mass(&lattices[0], &footprints[0], modes.len());
-        FlexModel { structure, plane: plane.clone(), modes, panel_motions, part_turns, footprints, air_mass }
+        let triangles = built.mesh.triangles.iter().map(|triangle| (triangle.corners, triangle.panel));
+        let between_folds = BetweenFolds::new(triangles, &rest, &modes, &panel_motions);
+        FlexModel {
+            structure,
+            plane: plane.clone(),
+            modes,
+            panel_motions,
+            part_turns,
+            footprints,
+            air_mass,
+            between_folds,
+        }
     }
 
     pub fn structure(&self) -> &Structure {
@@ -267,6 +282,18 @@ impl FlexModel {
     /// Linear in the sizes of the modes.
     pub fn part_turns(&self, shape: &Shape) -> Vec<DVec3> {
         (0..self.part_turns.len()).map(|part| self.part_turn(shape, part)).collect()
+    }
+
+    /// How far the paper is bent in `shape`: the largest turn of a part at
+    /// its fold line, and the bend between the folds. The one source of
+    /// both numbers for every reader (weakness 161).
+    pub fn bend(&self, shape: &Shape) -> PaperBend {
+        self.check(shape);
+        let at_fold = (!self.part_turns.is_empty()).then(|| {
+            let most = self.part_turns(shape).iter().map(|turn| turn.length()).fold(0.0, f64::max);
+            Angle::from_radians(most)
+        });
+        PaperBend::new(at_fold, self.between_folds.steepest(shape.sizes()))
     }
 
     /// The entry `part` of [`FlexModel::part_turns`], without the vector.

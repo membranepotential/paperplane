@@ -15,7 +15,9 @@ use super::airframe::{KEPT_PLANES, Stiffness};
 use super::flown::angle_of_attack;
 use super::in_flight::{End, steps_due};
 use super::*;
-use crate::throw_stage::settings::{Paper, ReleaseAngles, ThrowSettings};
+use crate::throw_stage::settings::{Paper, PaperStiffness, ReleaseAngles, ThrowSettings};
+
+const COPY: PaperStiffness = PaperStiffness::COPY_PAPER;
 
 fn airframe() -> Airframe {
     Airframe::new(&Arc::new(dart()), &Environment::default()).expect("the dart flies")
@@ -47,7 +49,7 @@ fn throw(speed: f64, elevation: f64, heading: f64) -> ThrowSettings {
 /// worked out. A test may wait for the model; a frame never does (D77).
 fn start(airframe: &mut Airframe, thrown: ThrowSettings, environment: Environment) -> Result<Flight, SimulationError> {
     airframe.bend_now();
-    Flight::start(airframe, thrown, environment, Paper::Stiff).expect("the bending model is worked out")
+    Flight::start(airframe, thrown, environment, Paper::Stiff, Measure::Bend).expect("the bending model is worked out")
 }
 
 fn fly_with(airframe: &mut Airframe, thrown: ThrowSettings) -> Flown {
@@ -158,14 +160,14 @@ fn each_plane_has_one_airframe_that_is_worked_out_in_three_pieces_and_once() {
         (now.models - before.models, now.stiffnesses - before.stiffnesses, now.bendings - before.bendings)
     };
 
-    assert_eq!(airframes.missing(&one), Some(Missing::Model));
-    airframes.prepare(&one, &air);
-    assert_eq!((airframes.missing(&other), built()), (Some(Missing::Stiffness), (1, 0, 0)), "one piece a call");
-    airframes.prepare(&other, &air);
-    assert_eq!((airframes.missing(&one), built()), (Some(Missing::Bending), (1, 1, 0)));
-    airframes.prepare(&one, &air);
-    assert_eq!((airframes.missing(&one), built()), (None, (1, 1, 1)), "the bending model is under way");
-    airframes.prepare(&one, &air);
+    assert_eq!(airframes.missing(&one, COPY), Some(Missing::Model));
+    airframes.prepare(&one, &air, COPY);
+    assert_eq!((airframes.missing(&other, COPY), built()), (Some(Missing::Stiffness), (1, 0, 0)), "one piece a call");
+    airframes.prepare(&other, &air, COPY);
+    assert_eq!((airframes.missing(&one, COPY), built()), (Some(Missing::Bending), (1, 1, 0)));
+    airframes.prepare(&one, &air, COPY);
+    assert_eq!((airframes.missing(&one, COPY), built()), (None, (1, 1, 1)), "the bending model is under way");
+    airframes.prepare(&one, &air, COPY);
     let opened = airframes.open(&other, &air).expect("the dart flies");
     assert!(opened.is_stiffened() && Arc::ptr_eq(opened.geometry(), one.geometry()));
     assert_eq!(built(), (1, 1, 1), "nothing is worked out twice");
@@ -174,11 +176,11 @@ fn each_plane_has_one_airframe_that_is_worked_out_in_three_pieces_and_once() {
     // the visit hands back the airframe it stiffened.
     let sheet = ready(Origin::BlankSheet);
     let mut opened = airframes.open(&sheet, &air).expect("a sheet flies");
-    assert_eq!((airframes.missing(&sheet), built()), (Some(Missing::Stiffness), (2, 1, 1)));
+    assert_eq!((airframes.missing(&sheet, COPY), built()), (Some(Missing::Stiffness), (2, 1, 1)));
     opened.stiffen();
     opened.start_bending();
     airframes.keep(&opened);
-    assert_eq!((airframes.missing(&sheet), built()), (None, (2, 2, 2)));
+    assert_eq!((airframes.missing(&sheet, COPY), built()), (None, (2, 2, 2)));
 
     // More planes than are kept: the one used longest ago goes.
     airframes.open(&one, &air).expect("the dart flies");
@@ -188,8 +190,26 @@ fn each_plane_has_one_airframe_that_is_worked_out_in_three_pieces_and_once() {
         airframes.keep(&Airframe::new(&Arc::new(heavier), &air).expect("it flies"));
     }
     assert_eq!(airframes.kept.len(), KEPT_PLANES);
-    assert_eq!(airframes.missing(&sheet), Some(Missing::Model), "the sheet was used before the dart");
-    assert_eq!(airframes.missing(&one), None, "the dart is the oldest that stays");
+    assert_eq!(airframes.missing(&sheet, COPY), Some(Missing::Model), "the sheet was used before the dart");
+    assert_eq!(airframes.missing(&one, COPY), None, "the dart is the oldest that stays");
+}
+
+/// Review finding L5: while the slider "Stiffness" is away from copy paper,
+/// a plane is prepared on another screen for that paper, so that a visit
+/// finds its work done; moving the slider asks for the stiffness again.
+#[test]
+fn a_plane_is_prepared_for_the_paper_of_the_slider() {
+    use crate::plane::{Origin, Plane};
+    let plane = Plane::new(Origin::BlankSheet).flight_ready().expect("a sheet flies").clone();
+    let (air, soft) = (Environment::default(), PaperStiffness::from_doublings(-2.0));
+    let mut airframes = Airframes::default();
+    airframes.prepare(&plane, &air, soft);
+    airframes.prepare(&plane, &air, soft);
+    assert_eq!(airframes.missing(&plane, soft), Some(Missing::Bending), "stiffened for the soft paper");
+    assert_eq!(airframes.missing(&plane, COPY), Some(Missing::Stiffness), "another paper");
+    let opened = airframes.open(&plane, &air).expect("a sheet flies");
+    assert_eq!(opened.paper(), soft);
+    assert!(opened.is_stiffened());
 }
 
 #[test]
@@ -410,7 +430,8 @@ fn the_step_budget_is_measured() {
 fn bending_flight(plane: PlaneGeometry, thrown: ThrowSettings) -> Flown {
     let mut airframe = Airframe::new(&Arc::new(plane), &Environment::default()).expect("it flies");
     airframe.bend_now();
-    let flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Bending).expect("the model is there");
+    let flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Bending, Measure::Bend)
+        .expect("the model is there");
     let mut flight = flight.expect("a throw inside the hall");
     loop {
         if let Some(end) = flight.advance(1.0, Pace::Fast) {
@@ -432,9 +453,9 @@ fn the_card_says_how_far_the_paper_bent_between_its_folds() {
     use crate::throw_stage::text;
     println!("sheet: {}", text::paper_of(Some(sheet)));
     println!("classic dart: {}", text::paper_of(Some(dart)));
-    assert_eq!(sheet.at_fold, None, "a sheet has no fold");
-    assert!(sheet.inside.expect("its mesh is rebuilt").degrees() > 20.0, "{sheet:?}");
-    assert!(dart.at_fold.is_some() && dart.inside.is_some_and(|inside| inside.degrees() > 0.1), "{dart:?}");
+    assert_eq!(sheet.at_fold(), None, "a sheet has no fold");
+    assert!(sheet.between_folds().degrees() > 20.0, "{sheet:?}");
+    assert!(dart.at_fold().is_some() && dart.between_folds().degrees() > 0.1, "{dart:?}");
     assert!(!text::paper_of(Some(sheet)).contains("fold"), "the sheet's card names no fold");
 }
 
@@ -442,7 +463,6 @@ fn the_card_says_how_far_the_paper_bent_between_its_folds() {
 /// new paper, and stiffer paper bends less in the same throw.
 #[test]
 fn stiffer_paper_bends_less() {
-    use crate::throw_stage::settings::PaperStiffness;
     let mut soft = airframe();
     soft.set_paper(PaperStiffness::from_doublings(-2.0));
     let mut stiff = airframe();
@@ -452,7 +472,8 @@ fn stiffer_paper_bends_less() {
     assert!(!stiff.is_stiffened(), "a new paper is worked out anew");
     stiff.bend_now();
     let most = |airframe: &Airframe| {
-        let flight = Flight::start(airframe, throw(12.0, 5.0, 0.0), Environment::default(), Paper::Bending);
+        let flight =
+            Flight::start(airframe, throw(12.0, 5.0, 0.0), Environment::default(), Paper::Bending, Measure::Bend);
         let mut flight = flight.expect("the model is there").expect("in the hall");
         let end = loop {
             if let Some(end) = flight.advance(1.0, Pace::Fast) {
@@ -460,7 +481,7 @@ fn stiffer_paper_bends_less() {
             }
         };
         let bend = flight.flown(end).bend().expect("bending paper");
-        bend.at_fold.unwrap().degrees().max(bend.inside.unwrap().degrees())
+        bend.largest().degrees()
     };
     let (soft, stiff) = (most(&soft), most(&stiff));
     println!("a quarter of copy paper bends up to {soft:?}, four times copy paper {stiff:?}");

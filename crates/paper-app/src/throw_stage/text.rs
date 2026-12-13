@@ -6,6 +6,7 @@
 //! event or tip does not compile until it has words. Numbers in a sentence
 //! come from that data, never from this file.
 
+use paper_flight::flex::PaperBend;
 use paper_flight::{
     BalanceVerdict, FlightClass, FlightEvent, FlightNumbers, Handling, ModelError, Obstacle, Sideways, SimulationError,
     SpeedRange, Tip, YawStability,
@@ -13,7 +14,7 @@ use paper_flight::{
 use paper_geom::Angle;
 
 use super::ThrowTab;
-use super::flight::{Bend, Unbendable};
+use super::flight::Unbendable;
 use super::forces::Force;
 use super::settings::{FASTEST, Gauge, Paper, PaperStiffness, Strength, ThrowSettings};
 use crate::ui::number::shown_number;
@@ -581,21 +582,16 @@ pub fn cannot_bend(why: Unbendable) -> &'static str {
 pub const LEFT_UNBENT: &str = "It left the hand unbent: its bend at the release could not be worked out.";
 
 /// How the paper of a flight behaved, on its card: how far it bent at its
-/// folds and between them (weakness 161), `None` for stiff paper. A plane
-/// without a fold that turns, such as a blank sheet, names only the bend
-/// in the paper.
-pub fn paper_of(bend: Option<Bend>) -> String {
+/// folds and between them (`FlexModel::bend`, weakness 161), `None` for
+/// stiff paper. A plane without a fold, such as a blank sheet, names only
+/// the bend in the paper.
+pub fn paper_of(bend: Option<PaperBend>) -> String {
     let degrees = |angle: Angle| Unit::Degrees.format(angle.degrees());
-    match bend {
-        None => "Stiff paper.".to_owned(),
-        Some(Bend { at_fold: Some(fold), inside: Some(inside) }) => {
-            format!("Bending paper: bent up to {} at a fold, {} between folds.", degrees(fold), degrees(inside))
-        }
-        Some(Bend { at_fold: Some(fold), inside: None }) => {
-            format!("Bending paper: bent up to {} at a fold.", degrees(fold))
-        }
-        Some(Bend { at_fold: None, inside: Some(inside) }) => format!("Bending paper: bent up to {}.", degrees(inside)),
-        Some(Bend { at_fold: None, inside: None }) => "Bending paper.".to_owned(),
+    let Some(bend) = bend else { return "Stiff paper.".to_owned() };
+    let between = degrees(bend.between_folds());
+    match bend.at_fold() {
+        Some(fold) => format!("Bending paper: bent up to {} at a fold, {between} between folds.", degrees(fold)),
+        None => format!("Bending paper: bent up to {between}."),
     }
 }
 

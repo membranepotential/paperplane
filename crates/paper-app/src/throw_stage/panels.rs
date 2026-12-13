@@ -14,7 +14,7 @@
 use std::borrow::Cow;
 
 use egui::{Align2, Pos2, Rect, Stroke, Ui, Vec2};
-use paper_flight::flex::ReleaseShape;
+use paper_flight::flex::{PaperBend, ReleaseShape};
 use paper_flight::{AeroParams, Ending, FlightClass, FlightEvent, FlightReport, SpeedRange, Tip};
 use paper_geom::Angle;
 
@@ -672,17 +672,19 @@ fn flight_panel(ui: &mut Ui, session: &Session, state: &ThrowState, narrow: bool
     let attack = reading.map_or(0.0, |reading| reading.angle_of_attack.degrees());
     let scale = 0.0..=(stall * ATTACK_SCALE);
     widgets::gauge(ui, text::ANGLE_OF_ATTACK, attack, scale, Unit::Degrees, Some((stall, text::STALL)));
-    // How far bending paper has bent so far, for the plane the view shows.
-    // The row is there whenever the paper of that plane bends, also before
-    // it has bent, so that the events under it stay where they are (D92).
+    // How far bending paper has bent so far, for the plane the view shows:
+    // the larger of the card's two numbers (weakness 161). The row is there
+    // whenever the paper of that plane bends, also before it has bent, so
+    // that the events under it stay where they are (D92).
     let (bends, bent) = match &session.phase {
-        Phase::Flying(flying) => (flying.flight.paper() == Paper::Bending, flying.flight.most_bent()),
+        Phase::Flying(flying) => (flying.flight.paper() == Paper::Bending, flying.flight.bend()),
         Phase::Landed(_) | Phase::Replay(_) => shown_flight(&session.phase)
             .map_or((false, None), |(flown, time)| (flown.paper() == Paper::Bending, flown.bent_until(time))),
         Phase::Aiming(_) | Phase::Series(_) | Phase::SeriesDone(_) => (false, None),
     };
     if bends {
-        let value = bent.map_or_else(|| text::NO_VALUE.to_owned(), |bent| Unit::Degrees.format(bent.degrees()));
+        let degrees = |bent: PaperBend| Unit::Degrees.format(bent.largest().degrees());
+        let value = bent.map_or_else(|| text::NO_VALUE.to_owned(), degrees);
         widgets::live_readout(ui, text::BENT, &value);
     }
     if let Phase::Series(Series { done, .. }) = &session.phase {
@@ -1307,6 +1309,8 @@ mod tests {
                 seconds: 1.0,
                 sentence: String::new(),
                 speed: 0.0,
+                paper: Paper::Stiff,
+                stiffness: 1.0,
                 bent: None,
                 release: None,
             },

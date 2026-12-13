@@ -192,6 +192,9 @@ pub(super) fn button(ui: &mut Ui, id: TestId, label: &str, look: Look, enabled: 
         let pressed = enabled && response.is_pointer_button_down_on();
         let hovered = enabled && response.hovered();
         let (fill, border, colour) = match look {
+            // A switched-on tool stays on while the tools wait (review
+            // finding L4 of step A3): filled, in grey.
+            Look::Tool { selected: true } if !enabled => (theme::PENCIL, theme::PENCIL, theme::PAPER),
             _ if !enabled => (theme::PAPER, theme::GRID, theme::PENCIL),
             Look::Primary | Look::Main if pressed => (theme::PENCIL, theme::PENCIL, theme::PAPER),
             Look::Primary | Look::Main if hovered => (theme::INK_HOVER, theme::INK_HOVER, theme::PAPER),

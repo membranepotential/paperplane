@@ -12,7 +12,7 @@ use paper_render::{Camera, Pose};
 use super::arrow::{self, Grip, Hold, Targets};
 use super::camera::{Follow, OwnView, Steered};
 use super::controls::Controls;
-use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME};
+use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Measure, Pace, Readiness, STEPS_PER_FRAME};
 use super::forces;
 use super::panels::Command;
 use super::phase::{
@@ -241,7 +241,7 @@ impl Session {
 
         let arrows = self.force_arrows(state);
         let scene = self.scene(plane, state, &arrows, on_screen.eye);
-        forces::labels(ui, frame.view.rect, &arrows, |point| frame.view.to_screen(point));
+        forces::labels(ui, frame.view.rect, &arrows, scene.paper.as_ref(), |point| frame.view.to_screen(point));
         let camera = self.film(frame.dt, frame.view.rect, &on_screen);
         // The screen turns and zooms the player's view itself (`steer`).
         let pointer = Pointer::Screen;
@@ -533,7 +533,7 @@ impl Session {
         last: Option<SetThrow>,
         on_screen: &Camera,
     ) -> Phase {
-        match Flight::start(&self.airframe, thrown, self.environment, state.paper) {
+        match Flight::start(&self.airframe, thrown, self.environment, state.paper, Measure::Bend) {
             None => {
                 let hand = Hand::Waiting(Waiting::Throw { thrown, origin });
                 Phase::Aiming(Aiming { hand, refused: None, last })
@@ -797,7 +797,7 @@ impl Session {
                 None => {
                     let base = series.set.intended(self.gauge());
                     let thrown = scattered(base, series.seed, series.done.len());
-                    match Flight::start(&self.airframe, thrown, self.environment, series.paper) {
+                    match Flight::start(&self.airframe, thrown, self.environment, series.paper, Measure::Nothing) {
                         Some(Ok(flight)) => flight,
                         Some(Err(error)) => {
                             let last = Some(series.set);

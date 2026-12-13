@@ -5,12 +5,13 @@
 
 use std::path::Path;
 
+use paper_flight::flex::PaperBend;
 use paper_flight::structure::{Half, Member};
 use paper_flight::{
     BalanceVerdict, Ending, FlightClass, FlightEvent, FlightModel, FlightReport, FoldUp, Handling, Landing, Sideways,
     ThrowParams, Tip, Trajectory, YawStability,
 };
-use paper_geom::{Angle, DVec3};
+use paper_geom::DVec3;
 
 use crate::flight::{Flight, Unbendable};
 
@@ -90,9 +91,14 @@ fn ending(trajectory: &Trajectory) -> String {
     }
 }
 
-/// The line `bending`: the largest turn of a part against its fold line.
-fn bending(bent: Angle) -> String {
-    format!("bending:   a part turned up to {:.1}° against its fold line", bent.degrees())
+/// The line `bending`: how far the paper bent, at a fold and between the
+/// folds, as the result card says it (`FlexModel::bend`).
+fn bending(bent: PaperBend) -> String {
+    let between = bent.between_folds().degrees();
+    match bent.at_fold() {
+        Some(fold) => format!("bending:   bent up to {:.1}° at a fold, {between:.1}° between folds", fold.degrees()),
+        None => format!("bending:   bent up to {between:.1}°, no fold"),
+    }
 }
 
 /// The line that says the CSV file of `--csv` was written.

@@ -263,7 +263,7 @@ fn a_session_that_kills_itself() {
     let program = paper_fold::Preset::ClassicDart.program();
     let how = paper_app::journal::event::ThrowHow::Exact;
     let paper = paper_app::journal::event::PaperName::Stiff;
-    journal.thrown(how, &paper_flight::ThrowParams::default(), paper, None, &program);
+    journal.thrown(how, &paper_flight::ThrowParams::default(), paper, None, 1.0, &program);
     journal.emit(Logged::Pressed { control: "late".into(), at: [0.0, 0.0] });
     std::thread::sleep(Duration::from_millis(500));
     let _ = std::process::Command::new("kill").args(["-KILL", &std::process::id().to_string()]).status();

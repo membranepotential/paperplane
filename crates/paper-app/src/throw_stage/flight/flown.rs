@@ -2,7 +2,7 @@
 //! its [`Path`], the report of `paper-flight` on it (D20), and what the
 //! flight panel reads of one moment ([`Reading`]).
 
-use paper_flight::flex::ReleaseShape;
+use paper_flight::flex::{PaperBend, ReleaseShape};
 use paper_flight::{
     AeroParams, Ending, Environment, FlightModel, FlightReport, Forces, Handling, Loaded, PHYSICS_DT, RigidState,
     Trajectory,
@@ -14,13 +14,15 @@ use paper_render::Pose;
 use super::in_flight::{Bends, Shapes, interval, most};
 #[cfg(test)]
 use crate::throw_stage::settings::ReleaseAngles;
-use crate::throw_stage::settings::{Paper, ThrowSettings};
+use crate::throw_stage::settings::{Paper, PaperStiffness, ThrowSettings};
 
 /// A flight that has ended.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Flown {
     /// The values that were really thrown.
     pub thrown: ThrowSettings,
+    /// How stiff the paper was, against copy paper (request 186).
+    pub stiffness: PaperStiffness,
     /// The states at release and every [`interval`] seconds after it, and
     /// as the last one the state at the end. Never empty.
     pub(super) trajectory: Trajectory,
@@ -30,6 +32,8 @@ pub struct Flown {
     pub(super) shapes: Shapes,
     /// See [`Flight::release_shape`](super::Flight::release_shape).
     pub(super) release: Option<ReleaseShape>,
+    /// The force model the flight flew with.
+    pub(super) params: AeroParams,
 }
 
 impl Flown {
@@ -37,14 +41,16 @@ impl Flown {
     /// `trajectory` holds at least the release.
     pub(super) fn new(
         thrown: ThrowSettings,
+        stiffness: PaperStiffness,
         trajectory: Trajectory,
         handling: &Handling,
         shapes: Shapes,
         release: Option<ReleaseShape>,
+        params: AeroParams,
     ) -> Flown {
-        let report = FlightReport::new(&trajectory, handling, &AeroParams::default())
+        let report = FlightReport::new(&trajectory, handling, &params)
             .expect("a flight keeps at least the state at its release");
-        Flown { thrown, trajectory, report, shapes, release }
+        Flown { thrown, stiffness, trajectory, report, shapes, release, params }
     }
 
     /// A flight from states [`interval`] seconds apart, for tests of what
@@ -53,7 +59,8 @@ impl Flown {
     pub fn from_states(states: Vec<RigidState>, ending: Option<Ending>, handling: &Handling) -> Flown {
         let thrown = ThrowSettings { speed: 0.0, angles: ReleaseAngles::default() };
         let trajectory = Trajectory { sample_interval: interval(), samples: states, ending, strains: Vec::new() };
-        Flown::new(thrown, trajectory, handling, Shapes::Stiff { folded: None }, None)
+        let (stiff, params) = (Shapes::Stiff { folded: None }, AeroParams::default());
+        Flown::new(thrown, PaperStiffness::COPY_PAPER, trajectory, handling, stiff, None, params)
     }
 
     /// This flight as one that left the hand in the shape `release`, for
@@ -71,19 +78,11 @@ impl Flown {
         }
     }
 
-    /// The largest turn of a part against its fold line over the flight.
-    /// `None` for stiff paper.
-    pub fn most_bent(&self) -> Option<Angle> {
-        self.bends().map(|bends| most(&bends.turns))
-    }
-
     /// How far the paper bent over the flight, at its folds and between
-    /// them (weakness 161). `None` for stiff paper.
-    pub fn bend(&self) -> Option<Bend> {
-        self.bends().map(|bends| Bend {
-            at_fold: (!bends.flex.structure().parts().is_empty()).then(|| most(&bends.turns)),
-            inside: (!bends.curves.is_empty()).then(|| most(&bends.curves)),
-        })
+    /// them (weakness 161). `None` for stiff paper and for a flight that
+    /// did not measure it.
+    pub fn bend(&self) -> Option<PaperBend> {
+        most(self.bends()?.bends.as_deref()?)
     }
 
     /// See [`Flight::release_shape`](super::Flight::release_shape).
@@ -92,9 +91,9 @@ impl Flown {
     }
 
     /// The same up to `time` seconds after release.
-    pub fn bent_until(&self, time: f64) -> Option<Angle> {
-        let before = self.states().take_while(|(at, _)| *at <= time).count().max(1);
-        self.bends().map(|bends| most(&bends.turns[..before.min(bends.turns.len())]))
+    pub fn bent_until(&self, time: f64) -> Option<PaperBend> {
+        let bends = self.bends()?.bends.as_deref()?;
+        most(&bends[..=self.kept_at(time).min(bends.len().saturating_sub(1))])
     }
 
     /// The plane as bent `time` seconds after release, in the frame of its
@@ -129,7 +128,7 @@ impl Flown {
             }
             Shapes::Stiff { .. } => Loaded::Stiff(model),
         };
-        paper_flight::forces(plane, &self.samples()[at], environment, &AeroParams::default())
+        paper_flight::forces(plane, &self.samples()[at], environment, &self.params)
     }
 
     /// What a flight of bending paper kept of its bending.
@@ -248,18 +247,6 @@ impl Flown {
         let positions = self.samples()[..before].iter().map(|state| state.position);
         Path::through(positions.chain([self.state_at(time).position]), before + 1, points)
     }
-}
-
-/// How far the paper of a flight bent (D73, weakness 161).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bend {
-    /// The largest turn of a part against its fold line. `None` for a
-    /// plane without a part that turns at a fold, such as a blank sheet.
-    pub at_fold: Option<Angle>,
-    /// The steepest the paper stood against its panel drawn flat: the bend
-    /// between the folds, which the picture does not show. `None` where
-    /// the mesh of the bending model could not be rebuilt.
-    pub inside: Option<Angle>,
 }
 
 /// The path of a flight through the hall: what the trail, the flight record

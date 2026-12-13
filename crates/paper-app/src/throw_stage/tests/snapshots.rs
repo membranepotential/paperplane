@@ -16,7 +16,7 @@ use crate::plane::{Origin, Plane};
 use crate::state::App;
 use crate::throw_stage::flight::Readiness;
 use crate::throw_stage::phase::{Landed, Phase, Replay, SeriesDone, SeriesThrow, SetThrow, ThrowOrigin};
-use crate::throw_stage::settings::{Paper, ThrowMode};
+use crate::throw_stage::settings::{Paper, ReleaseAngles, ThrowMode};
 use crate::throw_stage::{SERIES_LINE_POINTS, SERIES_THROWS};
 
 const FOLDER: &str = "src/throw_stage/snapshots";
@@ -207,19 +207,21 @@ fn a_bent_plane_in_flight_on_a_desktop() {
     player.app.advance(FRAME);
     player.app.click("throw").expect("the exact values have their button");
     player.app.advance(0.9);
-    assert!(player.flying().flight.most_bent().is_some_and(|bent| bent.degrees() > 5.0), "it bends");
+    assert!(player.flying().flight.bend().is_some_and(|bent| bent.largest().degrees() > 5.0), "it bends");
     golden::check(FOLDER, "bent-in-flight-desktop", &mut player.app);
 }
 
-/// The force arrows on the dart in flight (D115), 0.5 s of frames after a
-/// firm throw. A real flight of `paper-flight`: the forces come from there.
-fn forces_in_flight(mut player: Player) -> Player {
+/// The force arrows on the dart in flight (D115), `seconds` of frames
+/// after a throw at `speed` and `elevation` degrees. A real flight of
+/// `paper-flight`: the forces come from there.
+fn forces_in_flight(mut player: Player, speed: f64, elevation: f64, seconds: f64) -> Player {
     player.app.click("throw-forces").expect("among the tools");
-    player.state().speed = 9.0;
+    player.state().speed = speed;
+    player.state().angles.elevation = Angle::from_degrees(elevation);
     player.state().mode = ThrowMode::Exact;
     player.app.advance(FRAME);
     player.app.click("throw").expect("the exact values have their button");
-    player.app.advance(0.5);
+    player.app.advance(seconds);
     for label in ["forces-weight", "forces-lift", "forces-drag"] {
         assert!(player.app.is_visible(label), "{label}");
     }
@@ -228,14 +230,31 @@ fn forces_in_flight(mut player: Player) -> Player {
 
 #[test]
 fn the_force_arrows_in_flight_on_a_desktop() {
-    let mut player = forces_in_flight(desktop());
+    let elevation = ReleaseAngles::default().elevation.degrees();
+    let mut player = forces_in_flight(desktop(), 9.0, elevation, 0.5);
     golden::check(FOLDER, "forces-desktop", &mut player.app);
 }
 
 #[test]
 fn the_force_arrows_in_flight_on_a_phone() {
-    let mut player = forces_in_flight(phone());
+    let elevation = ReleaseAngles::default().elevation.degrees();
+    let mut player = forces_in_flight(phone(), 9.0, elevation, 0.5);
     golden::check(FOLDER, "forces-phone", &mut player.app);
+}
+
+/// Review finding H1 of step A3: the dart thrown hard, at 20 m/s and 5°,
+/// 0.3 s after the release. The lift runs off the top of the view (on a
+/// phone under the tools), and its label stands where it leaves the view.
+#[test]
+fn the_force_arrows_of_a_hard_throw_on_a_desktop() {
+    let mut player = forces_in_flight(desktop(), 20.0, 5.0, 0.3);
+    golden::check(FOLDER, "forces-hard-desktop", &mut player.app);
+}
+
+#[test]
+fn the_force_arrows_of_a_hard_throw_on_a_phone() {
+    let mut player = forces_in_flight(phone(), 20.0, 5.0, 0.3);
+    golden::check(FOLDER, "forces-hard-phone", &mut player.app);
 }
 
 /// The Basic thrown at 25 m/s with stiff paper folds up (D68): it ends,

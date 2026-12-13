@@ -306,7 +306,7 @@ fn keys_as_played(mut value: serde_json::Value, format: u32) -> Option<serde_jso
 /// a `shelf` event holds its action as an object of its own.
 fn without_added(value: &mut serde_json::Value, format: u32) {
     // Each field with the format that added it.
-    const ADDED: [(&str, u32); 9] = [
+    const ADDED: [(&str, u32); 12] = [
         ("row", 2),
         ("rows", 2),
         ("after_row", 2),
@@ -316,6 +316,9 @@ fn without_added(value: &mut serde_json::Value, format: u32) {
         ("plane_name", 4),
         ("old_name", 4),
         ("copy", 4),
+        ("stiffness", 10),
+        ("at_fold", 10),
+        ("between_folds", 10),
     ];
     if let Some(fields) = value.as_object_mut() {
         fields.retain(|key, _| !ADDED.iter().any(|(added, since)| added == key && format < *since));
@@ -1032,7 +1035,15 @@ mod tests {
     fn throws_that_end_in_the_same_frame_share_a_picture_that_names_them_all() {
         let mut session = session(10, &[]);
         let landed = |throw: u32, frame: u64| {
-            let landing = Landing { distance: 1.0, seconds: 1.0, sentence: String::new(), speed: 5.0, bent: None };
+            let landing = Landing {
+                distance: 1.0,
+                seconds: 1.0,
+                sentence: String::new(),
+                speed: 5.0,
+                bent: None,
+                at_fold: None,
+                between_folds: None,
+            };
             Entry::new(
                 frame as f64,
                 frame,

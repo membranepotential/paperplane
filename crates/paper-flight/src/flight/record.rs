@@ -3,10 +3,9 @@
 
 use std::sync::Arc;
 
-use paper_geom::Angle;
-
 use super::input::check_max_time;
 use super::{CheckedFlight, Ending, Landing, PaperFlight, PaperMode, Plane, Simulation, SimulationError, Strain};
+use crate::flex::PaperBend;
 use crate::structure::Structure;
 use crate::{AeroParams, Environment, FlightModel, PHYSICS_DT, RigidState, ThrowParams};
 
@@ -71,11 +70,19 @@ pub fn simulate_with_structure(
     Ok(Trajectory { sample_interval: PHYSICS_DT, samples, ending: flight.ending(), strains: flight.strains().to_vec() })
 }
 
+/// Every this many steps a flight is looked at: the bend of its paper, the
+/// states the throw screen keeps (its `KEEP_EVERY`), 5 ms. Measuring the
+/// bend at every step would cost a tenth of the physics (review finding
+/// M2 of step A3).
+pub const LOOK_STEPS: usize = 10;
+
 /// Flies `plane` with `paper` as the throw screen flies it
 /// ([`PaperFlight::new`], D68, D73) until it lands, folds up or `max_time`
 /// seconds have passed, as [`simulate`] flies a stiff plane. Also returns,
-/// for a flight of bending paper, the largest turn of a part against its
-/// fold line over the flight; `None` for a plane that flies stiff.
+/// for a flight of bending paper, the most its paper bent
+/// ([`FlexModel::bend`](crate::flex::FlexModel::bend)), looked at where the
+/// throw screen looks: at the release, every [`LOOK_STEPS`] steps and at
+/// the end. `None` for a plane that flies stiff.
 pub fn simulate_paper(
     plane: Plane,
     paper: PaperMode,
@@ -83,29 +90,31 @@ pub fn simulate_paper(
     environment: Environment,
     params: AeroParams,
     max_time: f64,
-) -> Result<(Trajectory, Option<Angle>), SimulationError> {
+) -> Result<(Trajectory, Option<PaperBend>), SimulationError> {
     check_max_time(max_time)?;
     let (mut simulation, flex) = match PaperFlight::new(plane, paper, throw, environment, params)? {
         PaperFlight::Stiff(simulation) => (simulation, None),
         PaperFlight::Bending { simulation, flex } => (simulation, Some(flex)),
     };
-    // The largest turn now, radians. A plane too stiff for any mode below
-    // the cap has no shape: it stays unbent.
-    let turn = |simulation: &Simulation| {
-        flex.as_deref().map(|flex| {
-            simulation
-                .shape()
-                .map_or(0.0, |shape| flex.part_turns(shape).iter().map(|turn| turn.length()).fold(0.0, f64::max))
-        })
-    };
-    let mut most = turn(&simulation);
+    // The bend now. A plane too stiff for any mode below the cap has no
+    // shape: it stays as it rests.
+    let bend =
+        |simulation: &Simulation| flex.as_deref().map(|flex| flex.bend(simulation.shape().unwrap_or(&flex.at_rest())));
+    let mut most = bend(&simulation);
+    let mut steps = 0;
     let samples = record(*simulation.state(), max_time, || {
         let ended = simulation.advance().is_some();
-        most = most.zip(turn(&simulation)).map(|(most, now)| most.max(now));
+        steps += 1;
+        if ended || steps % LOOK_STEPS == 0 {
+            most = most.zip(bend(&simulation)).map(|(most, now)| most.most(now));
+        }
         (ended, *simulation.state())
     });
+    if !steps.is_multiple_of(LOOK_STEPS) && simulation.ending().is_none() {
+        most = most.zip(bend(&simulation)).map(|(most, now)| most.most(now));
+    }
     let (ending, strains) = (simulation.ending(), simulation.strains().to_vec());
-    Ok((Trajectory { sample_interval: PHYSICS_DT, samples, ending, strains }, most.map(Angle::from_radians)))
+    Ok((Trajectory { sample_interval: PHYSICS_DT, samples, ending, strains }, most))
 }
 
 /// The state at release and after every step of a flight. `step` advances

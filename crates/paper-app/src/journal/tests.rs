@@ -36,9 +36,21 @@ fn an_off_journal_writes_nothing_and_hands_out_throws_all_the_same() {
         &paper_flight::ThrowParams::default(),
         PaperName::Stiff,
         None,
+        1.0,
         &paper_fold::Preset::ClassicDart.program(),
     );
-    journal.landed(throw, Landing { distance: 1.0, seconds: 1.0, sentence: String::new(), speed: 6.0, bent: None });
+    journal.landed(
+        throw,
+        Landing {
+            distance: 1.0,
+            seconds: 1.0,
+            sentence: String::new(),
+            speed: 6.0,
+            bent: None,
+            at_fold: None,
+            between_folds: None,
+        },
+    );
     assert!(journal.whole().is_none());
     let (sink, log) = MemorySink::new();
     assert!(!Journal::new(sink, about(Mode::Off)).is_on());
@@ -67,10 +79,20 @@ fn a_throw_keeps_a_plane_that_paper_cli_flies_and_its_landing_names_it() {
     let journal = Journal::new(sink, about(Mode::Full));
     let program = paper_fold::Preset::ClassicDart.program();
     let params = paper_flight::ThrowParams { speed: 7.5, ..Default::default() };
-    let throw = journal.thrown(ThrowHow::AimAndHold, &params, PaperName::Stiff, None, &program);
+    let throw = journal.thrown(ThrowHow::AimAndHold, &params, PaperName::Stiff, None, 1.0, &program);
     assert_eq!(throw.get(), 1);
-    journal
-        .landed(throw, Landing { distance: 9.25, seconds: 1.5, sentence: "It glided.".into(), speed: 7.5, bent: None });
+    journal.landed(
+        throw,
+        Landing {
+            distance: 9.25,
+            seconds: 1.5,
+            sentence: "It glided.".into(),
+            speed: 7.5,
+            bent: None,
+            at_fold: None,
+            between_folds: None,
+        },
+    );
     let entries = log.entries();
     let Event::Thrown { file, settings, .. } = entries[1].event() else { panic!("{:?}", entries[1]) };
     assert_eq!(settings.speed, 7.5);
@@ -90,10 +112,10 @@ fn a_thrown_line_names_the_release_and_older_lines_read_without_it() {
     let journal = Journal::new(sink, about(Mode::Events));
     let program = paper_fold::Preset::ClassicDart.program();
     let params = paper_flight::ThrowParams::default();
-    journal.thrown(ThrowHow::Exact, &params, PaperName::Bending, Some(ReleaseName::Unsettled), &program);
-    journal.thrown(ThrowHow::Exact, &params, PaperName::Stiff, Some(ReleaseName::Unsettled), &program);
-    journal.thrown(ThrowHow::Exact, &params, PaperName::Bending, Some(ReleaseName::Balanced), &program);
-    journal.thrown(ThrowHow::Exact, &params, PaperName::Stiff, None, &program);
+    journal.thrown(ThrowHow::Exact, &params, PaperName::Bending, Some(ReleaseName::Unsettled), 1.0, &program);
+    journal.thrown(ThrowHow::Exact, &params, PaperName::Stiff, Some(ReleaseName::Unsettled), 1.0, &program);
+    journal.thrown(ThrowHow::Exact, &params, PaperName::Bending, Some(ReleaseName::Balanced), 1.0, &program);
+    journal.thrown(ThrowHow::Exact, &params, PaperName::Stiff, None, 1.0, &program);
     let lines = log.event_lines();
     assert!(lines[1].contains(r#""release":"unsettled""#), "{}", lines[1]);
     assert!(lines[3].contains(r#""release":"balanced""#), "{}", lines[3]);
@@ -206,8 +228,19 @@ fn a_throw_its_landing_and_a_refusal_go_out_at_once_and_a_press_waits() {
     journal.emit(Event::Pressed { control: "throw".into(), at: [1.0, 2.0] });
     let program = paper_fold::Preset::ClassicDart.program();
     let throw =
-        journal.thrown(ThrowHow::Exact, &paper_flight::ThrowParams::default(), PaperName::Stiff, None, &program);
-    journal.landed(throw, Landing { distance: 1.0, seconds: 1.0, sentence: String::new(), speed: 6.0, bent: None });
+        journal.thrown(ThrowHow::Exact, &paper_flight::ThrowParams::default(), PaperName::Stiff, None, 1.0, &program);
+    journal.landed(
+        throw,
+        Landing {
+            distance: 1.0,
+            seconds: 1.0,
+            sentence: String::new(),
+            speed: 6.0,
+            bent: None,
+            at_fold: None,
+            between_folds: None,
+        },
+    );
     let refusal = Refused {
         at_step: 0,
         part: event::RefusedPart::Fold,
@@ -225,25 +258,47 @@ fn a_throw_its_landing_and_a_refusal_go_out_at_once_and_a_press_waits() {
 }
 
 /// D115: format 10 writes the switch "Forces" as a line of its own, and
-/// the summary names it. A session of format 9 has no such line and reads
-/// whole: its throws replay with the arrows off, as they were drawn.
+/// the summary names it. (Review finding L1: the half that read a format 9
+/// line without it could not fail, since the reader ignores the format
+/// number; it is gone.)
 #[test]
-fn the_switch_forces_is_a_line_of_its_own_and_format_9_reads_without_it() {
+fn the_switch_forces_is_a_line_of_its_own() {
     let (sink, log) = MemorySink::new();
     let journal = Journal::new(sink, about(Mode::Events));
     journal.emit(Event::Forces { on: true });
     let lines = log.event_lines();
     assert!(lines[1].contains(r#""kind":"forces","on":true"#), "{}", lines[1]);
     assert!(super::summary::summary(&log.entries()).contains("force arrows on"));
-    assert_eq!(super::event::FORMAT, 10);
+}
 
-    // The session line as this build writes it, in the format before.
-    assert!(lines[0].contains(r#""format":10"#), "{}", lines[0]);
-    let format_9 = [
-        lines[0].replace(r#""format":10"#, r#""format":9"#),
-        r#"{"t":1.0,"frame":60,"clock":"12:00:01","kind":"thrown","throw":1,"how":"exact","settings":{"speed":6.0,"heading":0.0,"elevation":10.0,"pitch":5.0,"bank":0.0,"yaw":0.0,"height":1.8},"paper":"stiff","file":"planes/0001-throw-1.ron"}"#.to_owned(),
-    ];
-    let read = read::lines::<Entry>(&(format_9.join("\n") + "\n"), super::sink::Part::Events);
-    assert!(read.damaged.is_empty() && !read.cut, "every line of format 9 reads: {:?}", read.damaged);
-    assert!(!read.values.iter().any(|entry| matches!(entry.event(), Event::Forces { .. })));
+/// Review finding H3: a throw of paper other than copy paper names its
+/// stiffness in the `thrown` line, in the summary and in the call of the
+/// kept state; copy paper names none.
+#[test]
+fn a_throw_of_softer_paper_names_its_stiffness() {
+    let program = paper_fold::Preset::ClassicDart.program();
+    let line = |stiffness: f64| {
+        let (sink, log) = MemorySink::new();
+        let journal = Journal::new(sink, about(Mode::Events));
+        journal.thrown(
+            ThrowHow::Exact,
+            &paper_flight::ThrowParams::default(),
+            PaperName::Bending,
+            None,
+            stiffness,
+            &program,
+        );
+        let file = log.entries().iter().find_map(|entry| match entry.event() {
+            Event::Thrown { file, .. } => Some(file.clone()),
+            _ => None,
+        });
+        let kept = log.text(&file.expect("a thrown line")).expect("the kept state");
+        (log.event_lines()[1].clone(), super::summary::summary(&log.entries()), kept)
+    };
+    let (soft, summary, kept) = line(0.25);
+    assert!(soft.contains(r#""stiffness":0.25"#), "{soft}");
+    assert!(summary.contains("0.25× copy paper"), "{summary}");
+    assert!(kept.lines().any(|line| line.contains("--bending --stiffness 0.25")), "{kept}");
+    let (copy, _, kept) = line(1.0);
+    assert!(!copy.contains("stiffness") && !kept.contains("--stiffness"), "{copy}");
 }

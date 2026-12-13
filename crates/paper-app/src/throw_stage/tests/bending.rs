@@ -17,7 +17,7 @@ use crate::journal::time::Wall;
 use crate::journal::{About, Journal, MemoryLog, MemorySink, Mode, Opening, Recorder};
 use crate::plane::{Origin, Plane};
 use crate::state::{App, Stage};
-use crate::throw_stage::flight::{Airframe, Flight, Flown, Readiness};
+use crate::throw_stage::flight::{Airframe, Flight, Flown, Measure, Readiness};
 use crate::throw_stage::phase::Phase;
 use crate::throw_stage::settings::{Gauge, Paper, ReleaseAngles, Side, ThrowMode, ThrowSettings, usually_off};
 use crate::throw_stage::{ThrowState, text};
@@ -41,7 +41,7 @@ fn reached_the_limit(flown: &Flown) -> bool {
 /// The whole flight of a throw at `speed` with the screen's other defaults.
 fn fly(airframe: &mut Airframe, speed: f64, paper: Paper) -> Flown {
     let thrown = ThrowSettings { speed, angles: ReleaseAngles::default() };
-    let mut flight = Flight::start(airframe, thrown, Environment::default(), paper)
+    let mut flight = Flight::start(airframe, thrown, Environment::default(), paper, Measure::Bend)
         .expect("the bending model is worked out")
         .expect("inside the hall");
     loop {
@@ -92,7 +92,7 @@ fn on_the_bending_is_worked_out_and_the_next_throw_bends() {
     assert_ne!(*drawn.geometry, *plane, "bent in the air");
     player.land();
     let flown = &player.landed().flown;
-    let bent = flown.most_bent().expect("bending paper bends");
+    let bent = flown.bend().expect("bending paper bends").largest();
     assert!(bent.degrees() > 0.5, "{bent:?}");
     assert!(player.tells(&text::paper_of(flown.bend())), "the card says how far");
     let lies = player.app.scene().and_then(|scene| scene.paper.as_ref()).expect("drawn").geometry.clone();
@@ -107,7 +107,7 @@ fn on_the_bending_is_worked_out_and_the_next_throw_bends() {
 fn bending_paper_bends_the_dart_and_folds_the_basic_up() {
     let mut dart = airframe(Preset::ClassicDart);
     let hard = fly(&mut dart, 20.0, Paper::Bending);
-    let bent = hard.most_bent().expect("bending").degrees();
+    let bent = hard.bend().and_then(|bend| bend.at_fold()).expect("bending").degrees();
     assert!((14.0..=30.0).contains(&bent), "the dart bends about 20° at 20 m/s: {bent}°");
     assert!(!matches!(hard.ending(), Some(Ending::FoldedUp(_))), "{:?}", hard.ending());
 
@@ -174,7 +174,8 @@ fn the_mark_of_stiff_paper_is_what_a_throw_of_stiff_paper_does() {
     let gauge = Gauge::for_plane(basic.handling().throw_speeds().as_ref());
     let off = |side| usually_off(ThrowSettings { speed: stiff, angles }, gauge, side);
     let folds = |thrown: ThrowSettings| {
-        let mut flight = Flight::start(&basic, thrown, air, Paper::Stiff).expect("worked out").expect("inside");
+        let mut flight =
+            Flight::start(&basic, thrown, air, Paper::Stiff, Measure::Bend).expect("worked out").expect("inside");
         loop {
             if let (_, Some(end)) = flight.run(10_000) {
                 return matches!(end.ending(), Some(Ending::FoldedUp(_)));
@@ -261,7 +262,7 @@ fn a_series_after_the_switch_repeats_its_throws_the_other_way() {
     let thrown =
         |throws: &[(paper_flight::ThrowParams, _)]| throws.iter().map(|(params, _)| *params).collect::<Vec<_>>();
     assert_eq!(thrown(&bending), thrown(&stiff), "the same twenty throws");
-    assert!(bending.iter().all(|(_, flight)| flight.paper() == Paper::Bending));
+    assert!(bending.iter().all(|(_, flight)| flight.paper == Paper::Bending));
     let folded = bending.iter().filter(|(_, flight)| flight.sentence.starts_with("Folded up")).count();
     assert!(player.tells(&text::paper_of_series(Paper::Bending, folded, bending.len())), "the card counts them");
 }
@@ -300,11 +301,15 @@ fn the_journal_names_the_paper_and_how_far_it_bent() {
     let call = kept.lines().find(|line| line.contains("paper-cli")).expect("with its call");
     assert!(call.ends_with(" --bending"), "{call}");
     let landed = entries.iter().find_map(|entry| match entry.event() {
-        Event::Landed { landing, .. } => Some(landing.bent),
+        Event::Landed { landing, .. } => Some(landing.clone()),
         _ => None,
     });
-    let bent = landed.flatten().expect("the landing says how far it bent");
-    assert_eq!(Some(bent), player.landed().flown.most_bent().map(|bent| bent.degrees()));
+    let landing = landed.expect("the throw landed");
+    // Review finding H2: both numbers of the card, from `FlexModel::bend`.
+    let bend = player.landed().flown.bend().expect("bending paper");
+    assert_eq!(landing.bent, Some(bend.largest().degrees()), "as the flight panel says it");
+    assert_eq!(landing.at_fold, bend.at_fold().map(|turn| turn.degrees()));
+    assert_eq!(landing.between_folds, Some(bend.between_folds().degrees()));
     let summary = crate::journal::summary::summary(&entries);
     assert!(summary.contains("Bending paper") && summary.contains("bent up to"), "{summary}");
 }
@@ -380,7 +385,7 @@ fn the_cost_of_drawing_a_bent_plane() {
     for preset in [Preset::ClassicDart, Preset::TheChamp, Preset::TheBasic] {
         let airframe = airframe(preset);
         let thrown = ThrowSettings { speed: 12.0, angles: ReleaseAngles::default() };
-        let mut flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Bending)
+        let mut flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Bending, Measure::Bend)
             .expect("the bending model is worked out")
             .expect("thrown");
         let mut bent = Vec::new();

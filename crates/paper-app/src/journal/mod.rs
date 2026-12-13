@@ -295,6 +295,7 @@ impl Journal {
         params: &paper_flight::ThrowParams,
         paper: PaperName,
         release: Option<ReleaseName>,
+        stiffness: f64,
         program: &FoldProgram,
     ) -> ThrowNumber {
         let Some(mut state) = self.state() else { return ThrowNumber::new(0) };
@@ -302,10 +303,12 @@ impl Journal {
         let number = ThrowNumber::new(state.throws);
         let settings = ThrowSettings::from(params);
         let file = state.next_kept(&format!("throw-{}", number.get()));
-        let header = kept::throw_header(&number, &settings, paper, &file);
+        // Copy paper goes unnamed, as it did before the slider (request 186).
+        let stiffness = (stiffness != 1.0).then_some(stiffness);
+        let header = kept::throw_header(&number, &settings, paper, stiffness, &file);
         let text = kept::program_text(program, &kept::moment(state.t, state.frame), &header);
         state.sink.write(Record::File { path: file.clone(), text });
-        state.write_event(Event::Thrown { throw: number.copy(), how, settings, paper, release, file });
+        state.write_event(Event::Thrown { throw: number.copy(), how, settings, paper, release, stiffness, file });
         number
     }
 
