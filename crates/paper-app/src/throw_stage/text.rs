@@ -35,10 +35,10 @@ pub const TILT: &str = "Tilt";
 pub const BANK: &str = "Bank";
 // `SERIES`, `RANGE` and the hints of a series name its number of throws.
 const _: () = assert!(super::SERIES_THROWS == 20, "the texts of a series say 20 throws");
-pub const AIM_HELP: &str = "Drag the arrow at the plane: its shaft sets the angle, its head the strength. Click the plane to throw, or hold it to charge from weak to strong.";
-pub const AIM_HELP_TOUCH: &str =
-    "Drag the arrow: its shaft sets the angle, its head the strength. Tap the plane to throw, or hold it to charge.";
-pub const STRENGTH: &str = "Strength";
+/// Short, so that the throw panel fits a window 800 points high (review of
+/// step A1, finding 8): the rows under it name what the arrow sets.
+pub const AIM_HELP: &str = "Drag the arrow, then click the plane.";
+pub const AIM_HELP_TOUCH: &str = "Drag the arrow, then tap the plane.";
 /// The line under the timeline (D119); left out on a touch screen.
 pub const SCRUB_HINT: &str = "Shift and drag in the view to scrub.";
 pub const STRAIGHT: &str = "straight";
@@ -589,6 +589,10 @@ pub const HINT_SKIPPING: &str = "Skipping to the end.";
 pub const HINT_LANDED: &str =
     "Throw again, or a click on the plane, puts it back in the hand. Drag to turn the view, scroll to zoom.";
 pub const HINT_LANDED_TOUCH: &str = "Tap the plane for the next throw.";
+/// After a landing, where the plane lies under a card, a button or the
+/// hint, or outside the view: no press on it can be aimed.
+pub const HINT_LANDED_HIDDEN: &str = "Throw again for the next throw. Drag to turn the view, scroll to zoom.";
+pub const HINT_LANDED_HIDDEN_TOUCH: &str = "Throw again for the next throw.";
 pub const HINT_REPLAY: &str = "Drag the slider to any moment of the flight. The marks are what happened.";
 pub const HINT_REPLAY_TOUCH: &str = "Drag the slider to any moment.";
 pub const HINT_SERIES: &str = "Throwing 20 times with small changes in speed and angles.";

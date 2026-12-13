@@ -201,7 +201,7 @@ impl Session {
             // arrow as long as a full charge makes it, so that the gauge
             // keeps its place while the arrow grows.
             let reach = frame.view.to_screen(release_point() + DVec3::Y * self.radius);
-            let (start, tip) = arrow::ends(&state.aim.with(self.gauge().speed(Charge::FULL)), self.radius);
+            let (start, tip) = arrow::ends(&state.aim().with(self.gauge().speed(Charge::FULL)), self.radius);
             let arrow = frame
                 .view
                 .to_screen(start)
@@ -214,7 +214,7 @@ impl Session {
             let speeds = self.airframe.handling().throw_speeds();
             let folds = self.can_fold_from(state.mark_angles(), state.paper);
             let place = hud::gauge_rect(at, by, frame.view.rect, keep_free);
-            hud::charge_gauge(ui, place, charging.charge(state.charge), self.gauge(), speeds, folds);
+            hud::charge_gauge(ui, place, charging.charge(state.charge(self.gauge())), self.gauge(), speeds, folds);
             if charging.by == Trigger::Pointer {
                 let field = hud::cancel_rect(frame.view.rect, metrics);
                 let calls_off = |at: Pos2| field.contains(at) || !frame.view.rect.contains(at);
@@ -525,12 +525,9 @@ impl Session {
                 Phase::Aiming(Aiming { hand, refused: None, last })
             }
             Some(Ok(flight)) => {
-                // After a throw by aim and hold the exact fields show what
-                // the hand threw. Exact values stay as the player set them:
-                // a repeat of them changes the flight, not the fields.
-                if origin.set().mode() == ThrowMode::AimAndHold {
-                    state.hold(thrown);
-                }
+                // The throw as set stays as the player set it in both ways
+                // of throwing (D118): neither the error of the arm nor the
+                // changes of a repeat move the arrow or the fields.
                 state.throws += 1;
                 self.look = Look::Staged;
                 self.chase = Some(Follow::from(on_screen));
@@ -555,9 +552,13 @@ impl Session {
     /// long as the throw was strong, so a click on the plane and "Throw it
     /// 20 times" throw it again.
     fn release(&mut self, state: &mut ThrowState, charge: Charge, last: Option<SetThrow>, on_screen: &Camera) -> Phase {
-        state.charge = charge;
-        let thrown = released(state.aim, charge, self.gauge(), state.throws);
-        let set = SetThrow::Aimed { aim: state.aim, charge };
+        let gauge = self.gauge();
+        // A short press leaves the speed set exactly as it was.
+        if charge != state.charge(gauge) {
+            state.speed = gauge.speed(charge);
+        }
+        let thrown = released(state.aim(), charge, gauge, state.throws);
+        let set = SetThrow::Aimed { aim: state.aim(), charge };
         self.launch(state, thrown, ThrowOrigin::Player(set), last, on_screen)
     }
 
@@ -587,7 +588,7 @@ impl Session {
     fn set_up(&self, state: &ThrowState) -> SetThrow {
         match state.mode {
             ThrowMode::Exact => SetThrow::Exact(state.settings()),
-            ThrowMode::AimAndHold => SetThrow::Aimed { aim: state.aim, charge: state.charge },
+            ThrowMode::AimAndHold => SetThrow::Aimed { aim: state.aim(), charge: state.charge(self.gauge()) },
         }
     }
 
@@ -636,13 +637,13 @@ impl Session {
             (ThrowMode::Exact, _) => Phase::Aiming(Aiming { hand: Hand::Open, ..aiming }),
             (ThrowMode::AimAndHold, Hand::Open) => {
                 if controls.nudge != (0, 0) {
-                    state.aim = aim::nudged(state.aim, controls.nudge.0, controls.nudge.1);
+                    state.set_aim(aim::nudged(state.aim(), controls.nudge.0, controls.nudge.1));
                 }
                 // A press on the plane throws with the arrow's angle (D117).
                 match (controls.pressed.filter(|_| self.on_plane()), controls.space.pressed) {
                     // Down and up within one frame, as a tap is on a device
                     // that draws slowly: a short press.
-                    (Some(_), _) if controls.released => self.release(state, state.charge, last, on_screen),
+                    (Some(_), _) if controls.released => self.release(state, state.charge(self.gauge()), last, on_screen),
                     (Some(_), _) => charging(0.0, Trigger::Pointer),
                     (None, true) => charging(0.0, Trigger::Key),
                     (None, false) => Phase::Aiming(aiming),
@@ -653,11 +654,11 @@ impl Session {
                     return Phase::in_hand(last);
                 }
                 if controls.nudge != (0, 0) {
-                    state.aim = aim::nudged(state.aim, controls.nudge.0, controls.nudge.1);
+                    state.set_aim(aim::nudged(state.aim(), controls.nudge.0, controls.nudge.1));
                 }
                 // What the gauge shows is what is thrown: the frame of the
                 // release adds nothing to the charge.
-                let charge = Charging { held, by }.charge(state.charge);
+                let charge = Charging { held, by }.charge(state.charge(self.gauge()));
                 // Letting go throws. Anything else that ends the hold calls
                 // the throw off: the pointer leaves the window, the window
                 // loses the focus, the button is up without a release.
@@ -834,7 +835,9 @@ pub(super) fn pending(state: &ThrowState, hand: &Hand, gauge: Gauge) -> ThrowSet
         (_, Hand::Waiting(Waiting::Throw { thrown, .. })) => *thrown,
         (_, Hand::Waiting(Waiting::Series { set, .. })) => set.intended(gauge),
         (ThrowMode::Exact, _) => state.settings(),
-        (ThrowMode::AimAndHold, Hand::Charging(charging)) => state.aim.with(gauge.speed(charging.charge(state.charge))),
-        (ThrowMode::AimAndHold, Hand::Open) => state.aim.with(gauge.speed(state.charge)),
+        (ThrowMode::AimAndHold, Hand::Charging(charging)) => {
+            state.aim().with(gauge.speed(charging.charge(state.charge(gauge))))
+        }
+        (ThrowMode::AimAndHold, Hand::Open) => state.aim().with(gauge.speed(state.charge(gauge))),
     }
 }

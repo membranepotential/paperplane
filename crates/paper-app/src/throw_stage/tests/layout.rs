@@ -184,7 +184,10 @@ fn the_hints_fit_the_narrowest_phone() {
         player.app.advance(FRAME);
         shows(&player, text::HINT_FLYING_TOUCH);
         player.land();
-        shows(&player, text::HINT_LANDED_TOUCH);
+        // Where the plane lies covered, the hint names "Throw again".
+        let landed = [text::HINT_LANDED_TOUCH, text::HINT_LANDED_HIDDEN_TOUCH];
+        let hint = landed.into_iter().find(|hint| player.app.shows_text(hint)).unwrap_or(landed[0]);
+        shows(&player, hint);
         assert!(!player.app.is_visible("throw-scrub-hint"), "{width} pt: no Shift on a touch screen (D119)");
         player.settle();
         player.app.click("replay").expect("the card offers it");

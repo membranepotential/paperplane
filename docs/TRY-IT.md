@@ -184,7 +184,7 @@ With the plane in the hand an arrow starts at the plane. It points where the thr
 
 - Drag the arrow's shaft to turn it: up and down set the angle, to the side the direction.
 - Drag the arrow's head along the arrow to make the throw stronger or weaker.
-- The panel shows the same angle, direction and strength at all times; the panel is still the complete way to set the throw.
+- The panel shows the same speed, angle and direction at all times, and its sliders and number fields set them too, in both ways of throwing. Switching "Set the throw by numbers" changes none of them.
 
 A ring marks the head when the pointer comes near, and always on a touch screen. The pointer turns into a hand over what you can take. A press anywhere else in the view turns the view, also with the plane in the hand ([D117](interface/README.md#d117-a-press-on-the-plane-throws-and-a-press-beside-it-turns-the-view)).
 

@@ -195,20 +195,17 @@ impl Tab for ThrowTab {
 pub struct ThrowState {
     pub tab: ThrowTab,
     pub mode: ThrowMode,
-    /// The exact fields (D18): launch speed in metres per second, and the
-    /// angles. After any throw they hold the values of that throw, with the
-    /// error of the arm if it had one.
+    /// The throw as the player set it (D18, D118): launch speed in metres
+    /// per second, and the angles. Both ways of throwing read the same
+    /// values, so the arrow, the panel and the throw agree in either and a
+    /// switch between them changes nothing. By aim and hold the angle and
+    /// the direction are the aim ([`ThrowState::aim`]) and the speed is the
+    /// arrow's strength, which a short press on the plane throws; tilt and
+    /// bank are for the exact values only. No throw changes the aim: every
+    /// throw by aim and hold, the repeats too, throws it with a new error
+    /// of the arm (see [`ThrowOrigin`](phase::ThrowOrigin)).
     pub speed: f64,
     pub angles: ReleaseAngles,
-    /// Where a throw by aim and hold points. It is what the player set with
-    /// the pointer or the arrow keys, and no throw changes it. Every throw
-    /// by aim and hold, the repeats too, throws it with a new error of the
-    /// arm (see [`ThrowOrigin`](phase::ThrowOrigin)).
-    aim: Aim,
-    /// How strong a throw by aim and hold is that the arrow sets up (D118):
-    /// what a short press on the plane throws. A hold charges from the
-    /// gentlest toss instead (D117).
-    charge: Charge,
     /// The switch "Paper bends" (D73): how the next throw flies. It is kept
     /// in memory only, so every session starts with stiff paper.
     pub paper: Paper,
@@ -222,16 +219,15 @@ pub struct ThrowState {
 }
 
 impl Default for ThrowState {
-    /// A casual throw: 6 m/s (research note 08, "Throw parameter ranges and
-    /// defaults").
+    /// A firm throw: the middle of the charge gauge of a plane that takes
+    /// ordinary throws, about 8.7 m/s (research note 08, "Release speeds":
+    /// a Basic Dart thrown in a gym flew at 8.4 to 9.5 m/s).
     fn default() -> Self {
         ThrowState {
             tab: ThrowTab::default(),
             mode: ThrowMode::default(),
-            speed: 6.0,
+            speed: Gauge::default().speed(Charge::MIDDLE),
             angles: ReleaseAngles::default(),
-            aim: Aim::default(),
-            charge: Charge::MIDDLE,
             // Off at the start of every session (D73).
             paper: Paper::Stiff,
             throws: 0,
@@ -252,50 +248,52 @@ impl ThrowState {
         ThrowSettings { speed: self.speed, angles: self.angles }
     }
 
+    /// Where a throw by aim and hold points: the angle and the direction
+    /// of the throw as set.
+    pub(super) fn aim(&self) -> Aim {
+        Aim { elevation: self.angles.elevation, heading: self.angles.heading }
+    }
+
+    fn set_aim(&mut self, aim: Aim) {
+        (self.angles.elevation, self.angles.heading) = (aim.elevation, aim.heading);
+    }
+
+    /// How full the charge gauge `gauge` stands for the speed set: what a
+    /// short press on the plane throws by aim and hold. A speed set by
+    /// numbers below the plane's gentlest toss is cut to the gauge.
+    pub(super) fn charge(&self, gauge: Gauge) -> Charge {
+        gauge.charge(self.speed)
+    }
+
     /// The release angles of the mark "can fold up" for the next throw as
     /// the panel stands (D77): the exact fields, or the aim.
     fn mark_angles(&self) -> ReleaseAngles {
         match self.mode {
             ThrowMode::Exact => mark_angles(ThrowMode::Exact, self.angles),
-            ThrowMode::AimAndHold => mark_angles(ThrowMode::AimAndHold, self.aim.with(0.0).angles),
+            ThrowMode::AimAndHold => mark_angles(ThrowMode::AimAndHold, self.aim().with(0.0).angles),
         }
-    }
-
-    fn hold(&mut self, thrown: ThrowSettings) {
-        self.speed = thrown.speed;
-        self.angles = thrown.angles;
     }
 
     /// What the throw arrow shows (D118), read from the values the panel
-    /// shows too: the exact fields, or the aim and the strength of aim and
-    /// hold.
+    /// shows too. By aim and hold the strength is the one a short press
+    /// throws, on the plane's gauge.
     fn arrow(&self, gauge: Gauge) -> Arrow {
-        match self.mode {
-            ThrowMode::Exact => {
-                Arrow { elevation: self.angles.elevation, heading: self.angles.heading, speed: self.speed }
-            }
-            ThrowMode::AimAndHold => {
-                Arrow { elevation: self.aim.elevation, heading: self.aim.heading, speed: gauge.speed(self.charge) }
-            }
-        }
+        let speed = match self.mode {
+            ThrowMode::Exact => self.speed,
+            ThrowMode::AimAndHold => gauge.speed(self.charge(gauge)),
+        };
+        Arrow { elevation: self.angles.elevation, heading: self.angles.heading, speed }
     }
 
     /// Sets what the throw arrow shows to `arrow` ([`ThrowState::arrow`]).
     fn set_arrow(&mut self, arrow: Arrow, gauge: Gauge) {
-        match self.mode {
-            ThrowMode::Exact => {
-                (self.angles.elevation, self.angles.heading, self.speed) =
-                    (arrow.elevation, arrow.heading, arrow.speed);
-            }
-            ThrowMode::AimAndHold => {
-                // A strength that did not change keeps its charge exactly:
-                // the way from a charge to a speed and back rounds.
-                if arrow.speed != self.arrow(gauge).speed {
-                    self.charge = gauge.charge(arrow.speed);
-                }
-                self.aim = Aim { elevation: arrow.elevation, heading: arrow.heading };
-            }
+        // A strength that did not change keeps the speed set exactly: by aim
+        // and hold the arrow shows it cut to the gauge, and the way from a
+        // speed to a charge and back rounds.
+        if arrow.speed != self.arrow(gauge).speed {
+            self.speed = arrow.speed;
         }
+        self.set_aim(Aim { elevation: arrow.elevation, heading: arrow.heading });
     }
 
     /// What the throw arrow may be set to: the ranges of the exact fields,

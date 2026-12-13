@@ -85,14 +85,10 @@ fn a_drag_of_the_arrow_sets_the_throw_the_panel_shows_and_the_plane_throws() {
         let drawn = player.on_screen(tip).expect("the tip is in sight");
         assert!(player.handle("throw-arrow-head").distance(drawn) < 1.0, "{mode:?}: the head is at the tip");
         // The panel says the same.
-        if mode == ThrowMode::AimAndHold {
-            let angle = Unit::Degrees.format(set.elevation.degrees());
-            assert!(player.app.shows_text(&angle), "the panel shows the angle {angle}");
-        }
-        let speed = match mode {
-            ThrowMode::AimAndHold => Unit::MetresPerSecond.format(set.speed),
-            ThrowMode::Exact => format!("{:.1}", set.speed),
-        };
+        // A number field draws its number apart from its unit.
+        let angle = format!("{:.0}", set.elevation.degrees());
+        assert!(player.app.shows_text(&angle), "{mode:?}: the panel shows the angle {angle}");
+        let speed = format!("{:.1}", set.speed);
         assert!(player.app.shows_text(&speed), "{mode:?}: the panel shows {speed}");
 
         let plane = player.plane_at();
@@ -265,7 +261,7 @@ fn holding_fills_the_gauge_and_letting_go_throws_what_it_showed() {
     let mut player = Player::desktop();
     let aim = player.plane_at();
     let camera = player.app.camera();
-    let aimed = player.state().aim;
+    let aimed = player.state().aim();
     player.press(aim);
     assert!(charging(&player), "a press on the plane takes the throw");
     assert!(!player.app.is_visible("charge-gauge"), "within a short press nothing charges yet");
@@ -290,7 +286,7 @@ fn holding_fills_the_gauge_and_letting_go_throws_what_it_showed() {
     player.app.mouse_move(aim + egui::vec2(30.0, -20.0));
     player.app.mouse_move(aim);
     assert_eq!(player.app.camera(), camera, "a held press is no drag on the view");
-    assert_eq!(player.state().aim, aimed, "and aims nothing");
+    assert_eq!(player.state().aim(), aimed, "and aims nothing");
     player.app.advance(1.0);
     let full = fill(&player);
     player.app.advance(0.5);
@@ -301,7 +297,7 @@ fn holding_fills_the_gauge_and_letting_go_throws_what_it_showed() {
     let thrown = player.flying().flight.thrown();
     assert_eq!(thrown.speed, Strength::Hard.speed());
     assert!(!player.app.is_visible("charge-gauge") && !player.app.is_visible("throw-cancel"));
-    assert_eq!(player.state().settings(), thrown, "the exact fields hold the throw");
+    assert!((player.state().speed - thrown.speed).abs() < 1e-9, "the arrow keeps the strength thrown (D118)");
 }
 
 /// The release of a hard throw is off by a little, the same way every time
@@ -312,7 +308,7 @@ fn a_hard_throw_is_released_a_little_off_and_the_card_says_how() {
         let mut player = Player::desktop();
         let aim = player.plane_at();
         player.press(aim);
-        let aimed = player.state().aim;
+        let aimed = player.state().aim();
         player.app.advance(1.5);
         player.release(aim);
         (player, aimed)
@@ -325,7 +321,7 @@ fn a_hard_throw_is_released_a_little_off_and_the_card_says_how() {
     assert!(direction > 0.0 && direction <= release_error::DIRECTION.1, "{direction}° off");
     assert!(thrown.angles.bank.degrees().abs() <= release_error::BANK.1);
     assert_eq!(thrown.angles.tilt, ReleaseAngles::default().tilt, "the tilt is the flight model's own");
-    assert_eq!(player.state().aim, aimed, "the aim stays the player's");
+    assert_eq!(player.state().aim(), aimed, "the aim stays the player's");
 
     player.land();
     let card = crate::throw_stage::text::thrown(&thrown);
@@ -341,7 +337,7 @@ fn a_hard_throw_is_released_a_little_off_and_the_card_says_how() {
 #[test]
 fn a_hard_throw_is_off_its_aim_by_no_more_than_the_bound_in_all() {
     let mut player = Player::desktop();
-    let aim = player.state().aim;
+    let aim = player.state().aim();
     let bound = release_error::DIRECTION.1;
     let mut widest: f64 = 0.0;
     for throw in 0..30 {
@@ -379,7 +375,6 @@ fn a_throw_aimed_at_the_edge_stays_inside_the_ranges_of_the_exact_fields() {
         let (heading, elevation) = (thrown.angles.heading.degrees(), thrown.angles.elevation.degrees());
         assert!(within(heading, range::HEADING), "throw {throw}: {heading}° across");
         assert!(within(elevation, range::ELEVATION), "throw {throw}: {elevation}° up");
-        assert_eq!(player.state().angles, thrown.angles, "the exact fields hold the throw");
         player.session().phase = Phase::default();
     }
     // The fields show it as it was: opening them changes nothing.
@@ -410,7 +405,8 @@ fn a_tap_on_the_plane_within_one_frame_throws_with_the_arrows_strength() {
 fn two_gentle_throws_at_the_same_aim_differ_slightly_and_exact_throws_do_not() {
     let mut player = Player::desktop();
     player.app.advance(FRAME);
-    let charge = player.state().charge.fraction();
+    let gauge = player.session().gauge();
+    let charge = player.state().charge(gauge).fraction();
     player.app.tap_lasting("throw-plane", 0.0).expect("the plane takes presses");
     let first = player.flying().flight.thrown();
     player.land();
@@ -491,12 +487,12 @@ fn a_finger_held_on_the_plane_charges_and_lifting_throws_with_the_gauge_above_it
     player.app.advance(SHORT_PRESS + 0.2);
     let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
     assert!(!gauge.expand(8.0).contains(start), "not under the hand: {gauge:?}");
-    let before = player.state().aim;
+    let before = player.state().aim();
     let camera = player.app.camera();
 
     let to = start + egui::vec2(20.0, -10.0);
     player.finger_to(to);
-    assert_eq!(player.state().aim, before, "the finger on the plane aims nothing");
+    assert_eq!(player.state().aim(), before, "the finger on the plane aims nothing");
     assert!(charging(&player), "the drag belongs to the throw");
     assert_eq!(player.app.camera(), camera, "and does not turn the view");
 
@@ -523,15 +519,16 @@ fn a_touch_the_system_takes_away_and_a_second_finger_throw_nothing() {
 #[test]
 fn space_charges_with_the_last_aim_and_the_arrow_keys_move_it() {
     let mut player = Player::desktop();
-    let before = player.state().aim;
+    let before = player.state().aim();
     for key in [Key::ArrowRight, Key::ArrowRight, Key::ArrowRight, Key::ArrowUp, Key::ArrowUp, Key::ArrowLeft] {
         player.app.key(key);
     }
-    let aimed = player.state().aim;
+    let aimed = player.state().aim();
     assert!((aimed.heading.degrees() - before.heading.degrees() - 2.0).abs() < 1e-9, "{aimed:?}");
     assert!((aimed.elevation.degrees() - before.elevation.degrees() - 2.0).abs() < 1e-9, "{aimed:?}");
 
-    let set = player.state().charge;
+    let gauge = player.session().gauge();
+    let set = player.state().charge(gauge);
     player.key_down(Key::Space);
     player.app.advance(0.3);
     let a_quarter = fill(&player);
@@ -581,7 +578,9 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     for control in ["throw-speed", "throw-speed-number", "throw-angle", "throw-angle-number", "throw"] {
         assert!(player.app.is_visible(control), "{control}");
     }
-    assert_eq!(player.state().settings(), by_hand, "the fields hold the throw made by hand");
+    // One set of values for both ways (D118): the strength thrown by
+    // hand, and the aim without the error of the arm.
+    assert_eq!(player.state().speed, by_hand.speed, "the fields hold the strength thrown by hand");
     // The field shows the number, and its unit beside it.
     assert!(player.app.shows_text(&format!("{:.1}", by_hand.speed)));
 
@@ -590,7 +589,8 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     player.app.drag(slider.center(), slider.right_center() - egui::vec2(4.0, 0.0));
     let changed = player.state().settings();
     assert!(changed.angles.elevation.degrees() > by_hand.angles.elevation.degrees() + 5.0, "{changed:?}");
-    assert_eq!((changed.speed, changed.angles.bank), (by_hand.speed, by_hand.angles.bank));
+    // The bank stays the field's: the error of the arm moved no field (D118).
+    assert_eq!((changed.speed, changed.angles.bank), (by_hand.speed, ReleaseAngles::default().bank));
 
     player.app.click("throw").expect("the button is there");
     assert_eq!(player.flying().flight.thrown(), changed, "exactly the fields, without the error of an arm");
@@ -652,4 +652,61 @@ fn a_hold_on_the_plane_never_throws_below_the_arrows_strength() {
         assert!(speeds.windows(2).all(|pair| pair[0] <= pair[1] + 1e-9), "it rises with the hold: {speeds:?}");
         assert!(hardest || speeds[4] > speeds[3], "a long hold throws harder: {speeds:?}");
     }
+}
+
+/// One arrow, one set of values (D118, review of step A1, finding 5): the
+/// switch "Set the throw by numbers" changes neither the angle, nor the
+/// direction, nor the strength, in either direction, and the arrow, the
+/// panel and the throw read them alike.
+#[test]
+fn the_switch_of_the_way_to_throw_moves_neither_the_arrow_nor_the_panel() {
+    let mut player = Player::desktop();
+    player.app.advance(FRAME);
+    let gauge = player.session().gauge();
+    let set = arrow::Arrow {
+        elevation: paper_geom::Angle::from_degrees(20.0),
+        heading: paper_geom::Angle::from_degrees(5.0),
+        speed: 12.0,
+    };
+    player.state().set_arrow(set, gauge);
+    player.settle();
+    for switch in ["to numbers", "back to aim and hold"] {
+        let before = player.state().arrow(gauge);
+        player.app.click("throw-exact").expect("the switch is there");
+        player.settle();
+        let after = player.state().arrow(gauge);
+        assert!((after.speed - before.speed).abs() < 1e-9, "{switch}: the strength stays: {before:?} {after:?}");
+        assert_eq!((after.elevation, after.heading), (before.elevation, before.heading), "{switch}: the angles stay");
+        assert!((after.speed - 12.0).abs() < 1e-9, "{switch}: the strength set: {after:?}");
+        // A number field draws its number and its unit apart.
+        let texts: Vec<String> = player.app.texts().iter().map(|text| text.text.clone()).collect();
+        for (number, unit) in [("20", Unit::Degrees), ("5", Unit::Degrees), ("12.0", Unit::MetresPerSecond)] {
+            let whole = format!("{number}{}", unit.suffix());
+            assert!(texts.iter().any(|text| *text == number || *text == whole), "{switch}: the panel shows {whole}");
+        }
+    }
+    player.app.tap_lasting("throw-plane", 0.0).expect("the plane takes presses");
+    let thrown = player.flying().flight.thrown();
+    assert!((thrown.speed - 12.0).abs() < 1e-9, "the throw reads them too: {thrown:?}");
+}
+
+/// The panel stays the complete way to set the throw (D118, review of step
+/// A1, finding 5): by aim and hold its rows of the strength, the angle and
+/// the direction take input, and set the arrow.
+#[test]
+fn by_aim_and_hold_the_panel_sets_what_the_arrow_shows() {
+    // High enough that the direction, under the balance, needs no scrolling.
+    let mut player = Player::at(crate::headless::Headless::new(1280.0, 1000.0));
+    player.app.advance(FRAME);
+    let gauge = player.session().gauge();
+    let before = player.state().arrow(gauge);
+    for (row, end) in [("throw-speed", 1.0), ("throw-angle", 0.0), ("throw-direction", 1.0)] {
+        let slider = player.app.control(row).unwrap_or_else(|| panic!("{row} is a slider by aim and hold")).rect;
+        let to = if end > 0.5 { slider.right_center() + egui::Vec2::new(200.0, 0.0) } else { slider.left_center() - egui::Vec2::new(200.0, 0.0) };
+        player.app.drag(slider.center(), to);
+        player.settle();
+    }
+    let after = player.state().arrow(gauge);
+    assert!(after.speed > before.speed && after.elevation < before.elevation && after.heading > before.heading, "{before:?} {after:?}");
+    assert!((after.speed - gauge.speed(crate::throw_stage::settings::Charge::FULL)).abs() < 1e-6, "the top of the gauge: {after:?}");
 }

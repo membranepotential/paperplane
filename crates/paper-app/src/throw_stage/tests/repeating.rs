@@ -110,7 +110,7 @@ fn throw_again_and_repeat_the_throw_keep_the_first_throw_for_thirty_rounds() {
         }
         let Some(ThrowOrigin::Player(first)) = player.phase().origin() else { panic!("{case}: the player threw") };
         assert_eq!(first.mode(), mode, "{case}");
-        let (aim, fields) = (player.state().aim, player.state().settings());
+        let (aim, fields) = (player.state().aim(), player.state().settings());
         let mut speeds = Vec::new();
         for round in 0..30 {
             player.land();
@@ -138,7 +138,7 @@ fn throw_again_and_repeat_the_throw_keep_the_first_throw_for_thirty_rounds() {
             assert_eq!(origin, ThrowOrigin::Repeat(first), "{case}, round {round}: a repeat of the first throw");
             let thrown = player.thrown();
             assert_repeats(&thrown, first, &mut player, &format!("{case}, round {round}"));
-            assert_eq!(player.state().aim, aim, "{case}, round {round}: no throw moves the aim");
+            assert_eq!(player.state().aim(), aim, "{case}, round {round}: no throw moves the aim");
             if mode == ThrowMode::Exact {
                 assert_eq!(player.state().settings(), fields, "{case}, round {round}: the fields stay");
             }
@@ -158,10 +158,11 @@ fn throw_again_and_repeat_the_throw_keep_the_first_throw_for_thirty_rounds() {
 fn a_pointer_that_crosses_the_hall_moves_neither_the_aim_nor_the_repeat() {
     let mut player = Player::desktop();
     let at = player.in_view(0.4, 0.6);
-    let arrow_charge = player.state().charge;
+    let gauge = player.session().gauge();
+    let arrow_charge = player.state().charge(gauge);
     player.aim_and_hold(With::Mouse, at, 0.5);
     let Some(ThrowOrigin::Player(first)) = player.phase().origin() else { panic!("the player threw") };
-    let aim = player.state().aim;
+    let aim = player.state().aim();
     let SetThrow::Aimed { aim: set, charge } = first else { panic!("thrown by aim and hold: {first:?}") };
     assert_eq!(set, aim, "the last throw has the aim of the press");
     assert!(
@@ -176,7 +177,7 @@ fn a_pointer_that_crosses_the_hall_moves_neither_the_aim_nor_the_repeat() {
         let over = player.in_view(across, up);
         player.app.mouse_move(over);
         player.app.advance(0.1);
-        assert_eq!(player.state().aim, aim, "the pointer at {over:?} aims nothing");
+        assert_eq!(player.state().aim(), aim, "the pointer at {over:?} aims nothing");
     }
     player.app.click("throw-repeat").expect("the tool row offers it");
     assert_eq!(player.flying().origin, ThrowOrigin::Repeat(first));

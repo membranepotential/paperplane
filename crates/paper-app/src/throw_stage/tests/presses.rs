@@ -76,7 +76,7 @@ impl Player {
             Phase::SeriesDone(_) => "twenty thrown".to_owned(),
         };
         let own_view = matches!(self.session().look, Look::Own { .. });
-        let (throws, aim) = (self.state().throws, self.state().aim);
+        let (throws, aim) = (self.state().throws, self.state().aim());
         format!("{phase}; {throws} throws; aim {aim:?}; own view {own_view}")
     }
 }

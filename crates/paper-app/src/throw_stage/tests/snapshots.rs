@@ -235,3 +235,33 @@ fn twenty_throws_on_a_desktop() {
     player.app.advance(2.5);
     golden::check(FOLDER, "series-desktop", &mut player.app);
 }
+
+/// The hint after a landing names what can be seen (review of step A1,
+/// finding 2): on a phone on its side the landed plane lies under the tools
+/// and the hint, so the hint names "Throw again" instead of the plane.
+#[test]
+fn the_hint_after_a_landing_asks_for_no_plane_that_is_covered() {
+    let player = landed(pinned(Player::phone_sideways()));
+    assert!(player.app.shows_text(crate::throw_stage::text::HINT_LANDED_HIDDEN_TOUCH), "it names Throw again");
+    let texts: Vec<&str> = player.app.texts().iter().map(|text| text.text.as_str()).collect();
+    assert!(!player.app.shows_text(crate::throw_stage::text::HINT_LANDED_TOUCH), "and not the plane: {texts:?}");
+}
+
+/// The throw panel fits a desktop of 800 points height (review of step A1,
+/// finding 8): the balance's last line, "Glides at", stands whole above the
+/// tools at the panel's foot in both ways to throw.
+#[test]
+fn the_throw_panel_shows_the_glide_above_its_tools_on_a_desktop() {
+    for mode in [crate::throw_stage::settings::ThrowMode::AimAndHold, crate::throw_stage::settings::ThrowMode::Exact] {
+        let mut player = pinned(Player::desktop());
+        player.state().mode = mode;
+        player.settle();
+        let tools = player.app.control("throw-series").expect("the tools stand at the panel's foot").rect;
+        let glides = player.app.texts().iter().find(|shown| shown.text == "Glides at").map(|shown| (shown.pos, shown.size));
+        let left: Vec<(String, f32)> = player.app.texts().iter().filter(|shown| shown.pos.x < 280.0).map(|shown| (shown.text.chars().take(24).collect(), shown.pos.y)).collect();
+        let (at, size) = glides.unwrap_or_else(|| panic!("{mode:?}: the balance names its glide: {left:?}"));
+        // The panel's body ends a space above its foot (`widgets::panel_with_foot`).
+        let (bottom, end) = (at.y + 1.4 * size, tools.top() - crate::ui::theme::SPACE_3);
+        assert!(bottom <= end, "{mode:?}: \"Glides at\" ends at {bottom}, past the panel's body at {end}: {left:?}");
+    }
+}

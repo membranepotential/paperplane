@@ -200,7 +200,8 @@ fn the_charge_gauge_marks_the_speeds_the_plane_takes() {
     let gauge_of_the_plane = player.session().gauge();
     // A hold charges from the arrow's strength (D117): from the gentlest
     // toss, it passes the whole gauge.
-    player.state().charge = Charge::EMPTY;
+    let gentlest = player.session().gauge().gentlest();
+    player.state().speed = gentlest;
     let aim = player.plane_at();
     player.press(aim);
     player.app.advance(SHORT_PRESS);

@@ -18,6 +18,7 @@ use paper_flight::flex::ReleaseShape;
 use paper_flight::{AeroParams, Ending, FlightClass, FlightEvent, FlightReport, SpeedRange, Tip};
 use paper_geom::Angle;
 
+use super::arrow::{Arrow, Grip};
 use super::flight::{self, Flown, Pace, Path, Readiness, Reading};
 use super::phase::{Aiming, Card, Hand, Landed, Phase, Replay, Series, SeriesDone, SeriesThrow};
 use super::record::{self, Log, Record};
@@ -148,9 +149,30 @@ pub fn show(
         (None, view.top())
     };
     let from_timeline = timeline(ui, bottom, session, presses, touch);
-    let (hint, tone) = hint(&session.phase, state.mode, touch, narrow);
+    // The hint after a landing asks for a press on the plane only where the
+    // plane can be seen: in the view, below the tools, clear of the hint
+    // itself and of the card (the one of the last frame; review of step A1,
+    // finding 2). Elsewhere it names "Throw again".
+    let plane = session.targets(state, &frame.view.projection, widgets::metrics(ui)).and_then(|t| t.target(Grip::Plane));
+    let in_sight = |place: Rect| {
+        plane.is_some_and(|target| {
+            let centre = target.center();
+            view.contains(centre)
+                && centre.y > below_tools
+                && !target.intersects(place)
+                && !session.card.is_some_and(|card| card.contains(centre))
+        })
+    };
+    let room = view.with_min_y(below_tools);
+    let least = 1 + usize::from(narrow);
+    let (mut words, mut tone) = hint(&session.phase, state.mode, touch, narrow, true);
+    let mut hint_place = hint_place(ui, room, &words, least);
+    if matches!(session.phase, Phase::Landed(_)) && !in_sight(hint_place) {
+        (words, tone) = hint(&session.phase, state.mode, touch, narrow, false);
+        hint_place = self::hint_place(ui, room, &words, least);
+    }
+    let hint = words;
     // The cards stand below the tools on the view, too.
-    let hint_place = hint_place(ui, view.with_min_y(below_tools), &hint, 1 + usize::from(narrow));
     let cards = cards.with_min_y(cards.top().max(below_tools + theme::SPACE_2));
     let (from_card, card) = match &session.phase {
         Phase::Landed(Landed { card: Card::Hidden, .. }) => (None, None),
@@ -360,21 +382,51 @@ fn throw_panel(
         ThrowMode::AimAndHold => {
             widgets::separator(ui);
             widgets::paragraph(ui, if touch { text::AIM_HELP_TOUCH } else { text::AIM_HELP });
-            // What the arrow shows, from the same place (D118): while a
-            // throw charges, the strength it has reached.
-            let shown = match &session.phase {
-                Phase::Aiming(aiming) => pending(state, &aiming.hand, session.gauge()),
-                _ => state.arrow_throw(state.arrow(session.gauge())),
+            // The rows set what the arrow sets, read from and written to
+            // the same place (D118), so the panel stays the complete way to
+            // set the throw. While a throw charges or waits they show the
+            // throw it makes, the strength it has reached, and take nothing.
+            let gauge = session.gauge();
+            let held = match &session.phase {
+                Phase::Aiming(Aiming { hand: hand @ (Hand::Charging(_) | Hand::Waiting(_)), .. }) => {
+                    Some(pending(state, hand, gauge))
+                }
+                _ => None,
             };
-            widgets::live_readout(ui, text::ANGLE, &Unit::Degrees.format(shown.angles.elevation.degrees()));
-            widgets::live_readout(ui, text::DIRECTION, &text::direction(shown.angles.heading));
-            widgets::live_readout(ui, text::STRENGTH, &Unit::MetresPerSecond.format(shown.speed));
-            speeds_line(ui, state.paper);
-            // The gauge shows the mark only while it charges.
-            mark_line(ui, session, state);
-            note_in_place(ui, Some(release), &releases);
+            let mut shown = held.map_or(state.arrow(gauge), |thrown| Arrow {
+                elevation: thrown.angles.elevation,
+                heading: thrown.angles.heading,
+                speed: thrown.speed,
+            });
+            let limits = state.arrow_limits(gauge);
+            let folds = session.can_fold_from(state.mark_angles(), state.paper);
+            // In the order of the exact fields: the balance after the
+            // strength and the angle, so that a window 800 points high
+            // shows it whole (review of step A1, finding 8).
+            let free = held.is_none();
+            let first = ui
+                .add_enabled_ui(free, |ui| {
+                    let speeds = handling.throw_speeds();
+                    let speed = speed_slider(ui, &mut shown.speed, limits.speed, speeds.as_ref(), folds);
+                    speeds_line(ui, state.paper);
+                    // The gauge shows the mark only while it charges.
+                    mark_line(ui, session, state);
+                    let angle = angle_slider(ui, "throw-angle", text::ANGLE, &mut shown.elevation, limits.elevation);
+                    speed || angle
+                })
+                .inner;
             widgets::separator(ui);
             balance::show(ui, &handling.balance);
+            widgets::separator(ui);
+            let direction = ui
+                .add_enabled_ui(free, |ui| {
+                    angle_slider(ui, "throw-direction", text::DIRECTION, &mut shown.heading, limits.heading)
+                })
+                .inner;
+            if first || direction {
+                state.set_arrow(shown, gauge);
+            }
+            note_in_place(ui, Some(release), &releases);
             None
         }
         ThrowMode::Exact => {
@@ -382,9 +434,11 @@ fn throw_panel(
                 ui.add_space(theme::SPACE_1);
                 presses.primary(ui, "throw", text::THROW, can_throw(&session.phase))
             };
-            widgets::separator(ui);
+            // No rule under "Throw": it heads the fields it throws, and the
+            // place keeps "Glides at" whole in a window 800 points high
+            // (review of step A1, finding 8).
             let folds = session.can_fold_from(state.mark_angles(), state.paper);
-            speed_slider(ui, &mut state.speed, handling.throw_speeds().as_ref(), folds);
+            speed_slider(ui, &mut state.speed, range::SPEED, handling.throw_speeds().as_ref(), folds);
             // Right under the band and the marks they explain.
             speeds_line(ui, state.paper);
             mark_line(ui, session, state);
@@ -467,28 +521,42 @@ fn paper_note(ui: &mut Ui, session: &Session, paper: Paper) {
 /// named mark. The marks' names stand in one row that is always there.
 /// Test names: `throw-speed`, `throw-speed-number`, `throw-speed-band` and
 /// `throw-speed-mark-1`, `-2` for the marks in that order.
-fn speed_slider(ui: &mut Ui, speed: &mut f64, speeds: Option<&SpeedRange>, folds: Option<f64>) {
+/// The slider of the speed over `limits`, with the band of the speeds the
+/// plane takes and its marks. Whether the player changed it.
+fn speed_slider(
+    ui: &mut Ui,
+    speed: &mut f64,
+    limits: std::ops::RangeInclusive<f64>,
+    speeds: Option<&SpeedRange>,
+    folds: Option<f64>,
+) -> bool {
     let loops = speeds.map(|speeds| (speeds.loops_above, text::LOOPS));
-    let marks: Vec<(f64, &str)> = loops
-        .into_iter()
-        .chain(folds.map(|at| (at, text::MAY_FOLD)))
-        .filter(|(at, _)| range::SPEED.contains(at))
-        .collect();
+    let marks: Vec<(f64, &str)> =
+        loops.into_iter().chain(folds.map(|at| (at, text::MAY_FOLD))).filter(|(at, _)| limits.contains(at)).collect();
     // The row of names is there before the first mark: a mark found while
     // the player types a speed moves nothing (D80).
     let band = speeds.map(|speeds| speeds.slowest..=speeds.fastest);
     let scale = Scale { band, marks: &marks, names: Names::OneRowKept };
     let id = TestId::new("throw-speed");
-    widgets::number_slider(ui, id, text::SPEED, speed, range::SPEED, Unit::MetresPerSecond, &scale);
+    widgets::number_slider(ui, id, text::SPEED, speed, limits, Unit::MetresPerSecond, &scale).changed()
 }
 
-/// A slider and a number field for an angle in degrees.
-fn angle_slider(ui: &mut Ui, id: &'static str, label: &str, angle: &mut Angle, range: std::ops::RangeInclusive<f64>) {
+/// A slider and a number field for an angle in degrees. Whether the player
+/// changed it.
+fn angle_slider(
+    ui: &mut Ui,
+    id: &'static str,
+    label: &str,
+    angle: &mut Angle,
+    range: std::ops::RangeInclusive<f64>,
+) -> bool {
     let mut degrees = angle.degrees();
     let id = TestId::new(id);
-    if widgets::number_slider(ui, id, label, &mut degrees, range, Unit::Degrees, &Scale::default()).changed() {
+    let changed = widgets::number_slider(ui, id, label, &mut degrees, range, Unit::Degrees, &Scale::default()).changed();
+    if changed {
         *angle = Angle::from_degrees(degrees);
     }
+    changed
 }
 
 /// The flight the view shows as a finished one, and the moment of it that
@@ -1081,8 +1149,9 @@ fn replay_card(ui: &mut Ui, view: Rect, replay: &Replay, presses: Presses) -> (O
 
 /// The hint: what the player can do now, what the replay just showed, or
 /// why a throw did not start. With the `sheet` of the narrow layout the
-/// exact values are in a tab, not at the left.
-fn hint(phase: &Phase, mode: ThrowMode, touch: bool, sheet: bool) -> (Cow<'static, str>, Tone) {
+/// exact values are in a tab, not at the left. After a landing it asks for
+/// a press on the plane only if the plane is `in_sight`.
+fn hint(phase: &Phase, mode: ThrowMode, touch: bool, sheet: bool, in_sight: bool) -> (Cow<'static, str>, Tone) {
     let by_pointer = |mouse: &'static str, finger: &'static str| Cow::Borrowed(if touch { finger } else { mouse });
     let guide = match (phase, mode) {
         (Phase::Aiming(Aiming { refused: Some(error), .. }), _) => {
@@ -1098,7 +1167,8 @@ fn hint(phase: &Phase, mode: ThrowMode, touch: bool, sheet: bool) -> (Cow<'stati
         }
         (Phase::Flying(flying), _) if flying.pace == Pace::Fast => Cow::Borrowed(text::HINT_SKIPPING),
         (Phase::Flying(_), _) => by_pointer(text::HINT_FLYING, text::HINT_FLYING_TOUCH),
-        (Phase::Landed(_), _) => by_pointer(text::HINT_LANDED, text::HINT_LANDED_TOUCH),
+        (Phase::Landed(_), _) if in_sight => by_pointer(text::HINT_LANDED, text::HINT_LANDED_TOUCH),
+        (Phase::Landed(_), _) => by_pointer(text::HINT_LANDED_HIDDEN, text::HINT_LANDED_HIDDEN_TOUCH),
         (Phase::SeriesDone(_), _) => by_pointer(text::HINT_SERIES_DONE, text::HINT_SERIES_DONE_TOUCH),
         (Phase::Replay(replay), _) => {
             let events = &replay.landed.flown.report().events;
