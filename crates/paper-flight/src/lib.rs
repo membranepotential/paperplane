@@ -1,7 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod added_mass;
-mod aero;
+mod air;
 pub mod flex;
 mod handling;
 mod lattice;
@@ -20,7 +20,7 @@ pub mod lab;
 #[cfg(test)]
 mod module_test;
 
-pub use aero::SurfaceLoad;
+pub use air::SurfaceLoad;
 pub use handling::{Balance, BalanceVerdict, BankAfterError, Glide, Handling, SpeedRange, Trim, YawStability};
 pub use model::{FlightModel, ModelError};
 pub use polar::{Causes, Polar, PolarPoint};

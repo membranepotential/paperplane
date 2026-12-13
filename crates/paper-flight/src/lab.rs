@@ -7,8 +7,8 @@
 //! change the model does not belong in `paper-lab`; it lives on a branch
 //! `experiment/<name>` (D131).
 
-pub use crate::aero::guard::{EnergyGuard, power};
-pub use crate::aero::{Flow, WeightedAirLoad, strip_air_loads};
+pub use crate::air::guard::{EnergyGuard, power};
+pub use crate::air::{Flow, WeightedAirLoad, strip_air_loads};
 pub use crate::flex::air::{
     Bend, BentAir, Footprint, LatticeChanges, Load, ModeMotion, bent_load, closest_on_triangle,
 };

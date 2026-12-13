@@ -10,8 +10,8 @@ use paper_geom::{Angle, DVec3};
 use serde::Serialize;
 
 #[cfg(test)]
-use crate::aero::air_load;
-use crate::aero::{Flow, ForceParts, StripAirLoads};
+use crate::air::air_load;
+use crate::air::{Flow, ForceParts, StripAirLoads};
 use crate::lattice::Strip;
 use crate::{AeroParams, Environment, FlightModel};
 

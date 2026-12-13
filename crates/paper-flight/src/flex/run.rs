@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::air::{Bend, LatticeChanges, Load, Work, bent_load, bent_strip_loads};
 use super::{Coordinates, FlexModel, ReleaseShape, Shape};
-use crate::aero::{Flow, StripLoad};
+use crate::air::{Flow, StripLoad};
 use crate::linalg::symmetric_eigen;
 
 /// The damping ratio of the paper's own swing, `ζ` of D46 and D47: half the

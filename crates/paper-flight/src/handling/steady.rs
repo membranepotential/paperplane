@@ -5,7 +5,7 @@ use paper_geom::{Angle, DVec3};
 
 use super::phugoid::Response;
 use super::{Balance, BankAfterError, Glide, Handling, RELEASE_ERROR, ROLLED_OFF, Trim};
-use crate::aero::{Flow, air_load};
+use crate::air::{Flow, air_load};
 use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
 
 /// The speed, m/s, at which the scans start. The air force grows with the
@@ -209,7 +209,7 @@ impl Steady<'_> {
         let rate = 0.2 * gravity / speed;
         // Lift, drag and pitching moment of the strips alone (`air_load`),
         // without the force of the turning air (D103) that the flight adds
-        // (`aero::plane_air_load`). In straight air that force is zero, since
+        // (`air::plane_air_load`). In straight air that force is zero, since
         // `ω` is; at the pitch `rate` it is `−ω × p`, with `p` the momentum
         // of the air that moves with the plane, mostly along the normals of
         // the wings. It then lies mostly along the body's `x` axis, has no

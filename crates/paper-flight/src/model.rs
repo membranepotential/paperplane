@@ -8,7 +8,7 @@ use paper_fold::PlaneGeometry;
 use paper_geom::{DMat3, DVec3};
 
 use crate::added_mass::added_mass;
-use crate::aero::lattice_weights;
+use crate::air::lattice_weights;
 use crate::lattice::{DIRECTIONS, Lattice};
 use crate::linalg::Mat6;
 use crate::mass::Moments;

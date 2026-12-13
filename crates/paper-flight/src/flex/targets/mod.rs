@@ -42,7 +42,7 @@ use paper_geom::{Angle, DMat2, DVec2, DVec3};
 use super::air::{Bend, LatticeChanges, bent_load, closest_on_triangle};
 use super::model::MeshModel;
 use super::*;
-use crate::aero::Flow;
+use crate::air::Flow;
 use crate::structure::{FlightCondition, StiffnessParams, Structure};
 use crate::surface::stack_gap;
 use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};

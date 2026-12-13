@@ -32,7 +32,7 @@ use super::COORDINATE_ROOM;
 use super::mesh::Mesh;
 use super::modes::Mode;
 use super::motion::{RigidMotion, Weighted, fit};
-use crate::aero::{
+use crate::air::{
     EnergyGuard, Flow, Pose, StripLoad, StripParts, lattice_changes, lattice_weights, power, strip_parts,
 };
 use crate::lattice::{KeptVortex, Lattice, PaperMotion, PieceVortices, Strip};
@@ -463,7 +463,7 @@ mod tests {
             omega: flow.omega + DVec3::Z * rates[1] + DVec3::X * rates[2],
             ..flow
         };
-        let (force, torque) = crate::aero::air_load(model.lattices(), &moved);
+        let (force, torque) = crate::air::air_load(model.lattices(), &moved);
         let expected = [force.y, torque.z, torque.x];
         println!("bent {:?}\nexpected {expected:?}\nforce {:?} against {force:?}", &bent.work[..3], bent.force);
         for (got, want) in bent.work.iter().zip(expected) {

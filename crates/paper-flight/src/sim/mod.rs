@@ -30,7 +30,7 @@ use std::sync::Arc;
 use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
-use crate::aero::{
+use crate::air::{
     Flow, ForceTorque, Kept, PlaneAirLoad, StripAirLoads, SurfaceLoad, air_load_and_kept, plane_air_load,
 };
 use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};

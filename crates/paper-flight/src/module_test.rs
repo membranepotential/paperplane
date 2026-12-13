@@ -27,7 +27,7 @@ type Graph = BTreeMap<String, BTreeSet<String>>;
 const KNOWN_CYCLES: [&[&str]; 2] = [&["flex", "structure", "sim"], &["sim", "structure"]];
 
 /// The folders of `src` that hold modules.
-const FOLDERS: [&str; 7] = ["aero", "flex", "flex/targets", "handling", "lattice", "sim", "structure"];
+const FOLDERS: [&str; 7] = ["air", "flex", "flex/targets", "handling", "lattice", "sim", "structure"];
 
 fn src() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")

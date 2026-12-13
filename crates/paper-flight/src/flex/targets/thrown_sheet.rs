@@ -14,7 +14,7 @@ use paper_fold::fixtures::flat_sheet;
 use paper_geom::{HALL, Hall};
 
 use super::*;
-use crate::aero::{EnergyGuard, WeightedAirLoad, power, strip_air_loads};
+use crate::air::{EnergyGuard, WeightedAirLoad, power, strip_air_loads};
 use crate::{Ending, EnergyGuardActivity, PHYSICS_DT, RigidState};
 
 /// What every exact throw of the session's sheet shared: the heading and
