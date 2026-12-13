@@ -89,6 +89,10 @@ test("paper that bends flies bent, and Throw again repeats the throw stiff @soft
 
   await tapNow(page, "throw-exact", testInfo);
   await settle(page);
+  // "Paper bends" stands in the section "Simulation", which is closed at
+  // the start and stays open once opened.
+  await tapNow(page, "throw-simulation", testInfo);
+  await settle(page);
   // The bending model is there since entering; switching on scans for the
   // mark "can fold up" of bending paper in the frames that follow, then the
   // program sleeps again.
