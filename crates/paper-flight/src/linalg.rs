@@ -193,6 +193,19 @@ impl Factors {
     }
 }
 
+/// The one check of a derivative worked out by hand against the function
+/// it belongs to (request 189): `along(s)` is the function on a line through
+/// the point, `s` the distance along it, and `slope` the hand-derived
+/// derivative at `s = 0` in the line's direction. Panics, naming `what`, if
+/// the central difference `(along(step) − along(−step)) / 2 step` differs
+/// from `slope` by `allowed` or more; returns the central difference.
+#[cfg(test)]
+pub(crate) fn assert_slope(what: &str, along: impl Fn(f64) -> f64, step: f64, slope: f64, allowed: f64) -> f64 {
+    let difference = (along(step) - along(-step)) / (2.0 * step);
+    assert!((slope - difference).abs() < allowed, "{what}: {slope} by hand, {difference} by central differences");
+    difference
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

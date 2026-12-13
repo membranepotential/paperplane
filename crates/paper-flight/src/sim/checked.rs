@@ -109,7 +109,7 @@ impl CheckedFlight {
 
     /// `None` while the plane is in the air.
     pub fn ending(&self) -> Option<Ending> {
-        self.fold_up.map(Ending::FoldedUp).or(self.simulation.landing.map(Ending::Landed))
+        self.fold_up.map(Ending::FoldedUp).or(self.simulation.landing().map(Ending::Landed))
     }
 
     /// The flight of the plane as a rigid body: its state, its time, its

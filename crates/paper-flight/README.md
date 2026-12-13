@@ -47,7 +47,7 @@ simulate(...) runs the same steps until the landing and records them ──▶ T
 inside a step, four times (RK4):
   state ── Flow (with the Terms summed, all of them) ── plane_air_load (stiff)
            or bent_load + PlaneAirLoad::of_strips (bending)
-        ──▶ PlaneAirLoad ── Simulation::motion_rate adds gravity and the body's turning ──▶ rates
+        ──▶ PlaneAirLoad ── Equations::motion_rate adds gravity and the body's turning ──▶ rates
 
 FlightModel ── handling() ──▶ Handling          once per plane: balance, trim, glide, stall, yaw
 FlightModel ── Structure::new ──▶ Structure     once per plane: the members that can bend
@@ -557,7 +557,7 @@ With its keel held, the dart's wing turns less in the mesh than in step 1: 1.6°
 
 ### Tests
 
-`src/flex/checks.rs` holds the structure rows of the table "Checks" of the design: the stiffness matrix against finite differences of the energy, a flat strip (sag and first mode), a creased strip, a flap on a held crease and the same flap through the stiffness check, a fold opened by a torque, the mass and inertia of the mesh against the flight model, the momentum conditions of the modes, and six modes against the full mesh under the glide load of every preset. `tests/flex_structure.rs` checks through the public interface that every preset has modes and its plane at rest is the stiff plane, that paper 10⁴ times stiffer gives no modes, that the dart builds in time, and that every corpus plane gets a mesh. Print the numbers:
+`src/flex/checks.rs` holds the structure rows of the table "Checks" of the design: the stiffness matrix and the angle of a hinge against central differences (`linalg::assert_slope`, the one check of every derivative worked out by hand), a flat strip (sag and first mode), a creased strip, a flap on a held crease and the same flap through the stiffness check, a fold opened by a torque, the mass and inertia of the mesh against the flight model, the momentum conditions of the modes, and six modes against the full mesh under the glide load of every preset. `tests/flex_structure.rs` checks through the public interface that every preset has modes and its plane at rest is the stiff plane, that paper 10⁴ times stiffer gives no modes, that the dart builds in time, and that every corpus plane gets a mesh. Print the numbers:
 
 ```sh
 cargo test -p paper-flight --release flex -- --nocapture --test-threads 4

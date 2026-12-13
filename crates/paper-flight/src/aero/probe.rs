@@ -1,7 +1,7 @@
 //! Experiment E4 (`docs/flight/next-model.md`): the moment of the air on the
 //! plane as Andersen, Pesavento and Wang (2005) write it, in place of the
 //! model's own. Test code only: the program is built without this file, and
-//! the three places that ask it (`AirLoad::groups`, `Simulation::motion_rate`,
+//! the three places that ask it (`AirLoad::groups`, `Equations::motion_rate`,
 //! `Steady::load_turning`) do so under `#[cfg(test)]`.
 //!
 //! The model's own moment comes from where each strip's force acts: the

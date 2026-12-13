@@ -3,7 +3,8 @@
 //!
 //! `Springs::energy`, built for the tests, is the full nonlinear energy of
 //! a placed mesh, zero in the stiff shape. [`Springs::stiffness`] is its second derivative
-//! there, worked out by hand; a test compares the two by finite differences.
+//! there, worked out by hand; a test compares the two by central differences
+//! (`linalg::assert_slope`).
 
 use std::collections::BTreeMap;
 
@@ -272,7 +273,7 @@ impl Springs {
             .sum();
         let (mut bend, mut crease) = (0.0, 0.0);
         for h in &self.hinges {
-            let turn = wrap(dihedral(h.points.map(|i| x[i])) - h.rest);
+            let turn = wrap(dihedral(h.points.map(|i| x[i])).angle - h.rest);
             let e = h.stiffness * turn * turn / 2.0;
             match h.kind {
                 Kind::Crease => crease += e,
@@ -337,7 +338,7 @@ impl Springs {
             }
         }
         for h in self.hinges.iter().filter(|h| keep(h.kind)) {
-            let g = dihedral_gradient(h.points.map(|i| self.rest[i]));
+            let g = dihedral(h.points.map(|i| self.rest[i])).gradient;
             for a in 0..4 {
                 for b in 0..4 {
                     blocks.push((h.points[a], h.points[b], outer(g[a], g[b]) * h.stiffness));
@@ -374,27 +375,32 @@ fn stretch(x: [DVec3; 3], corners: [usize; 3]) -> Stretch {
     Stretch { corners, area: det.abs() / 2.0, gradients: [-g1 - g2, g1, g2], axes: [e1, e2] }
 }
 
-/// The signed angle between the triangles `a b c` and `b a d` across the
-/// edge `a b`: zero where they lie flat, radians (D47, `θ`).
-pub(crate) fn dihedral([a, b, c, d]: [DVec3; 4]) -> f64 {
-    let e = b - a;
-    let first = e.cross(c - a);
-    let second = (d - a).cross(e);
-    e.normalize().dot(second.cross(first)).atan2(first.dot(second))
+/// The angle of a hinge with its derivative, from one call ([`dihedral`]),
+/// so the two always belong to the same four points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Dihedral {
+    /// The signed angle between the triangles `a b c` and `b a d` across
+    /// the edge `a b`: zero where they lie flat, radians (D47, `θ`).
+    pub angle: f64,
+    /// The derivative of `angle` by the place of each of the four points,
+    /// worked out by hand, 1/m. `the_dihedral_gradient_is_the_derivative_of_the_angle`
+    /// (`flex/checks.rs`) holds it against central differences.
+    pub gradient: [DVec3; 4],
 }
 
-/// The derivative of [`dihedral`] by each of the four points.
-pub(crate) fn dihedral_gradient([a, b, c, d]: [DVec3; 4]) -> [DVec3; 4] {
+/// The angle of the hinge with the points `[a, b, c, d]` and its derivative.
+pub(crate) fn dihedral([a, b, c, d]: [DVec3; 4]) -> Dihedral {
     let e = b - a;
     let first = e.cross(c - a);
     let second = (d - a).cross(e);
+    let angle = e.normalize().dot(second.cross(first)).atan2(first.dot(second));
     let length = e.length();
     let gc = first * (length / first.length_squared());
     let gd = second * (length / second.length_squared());
     let l2 = length * length;
     let ga = -(gc * ((b - c).dot(e) / l2) + gd * ((b - d).dot(e) / l2));
     let gb = -(gc * ((c - a).dot(e) / l2) + gd * ((d - a).dot(e) / l2));
-    [ga, gb, gc, gd]
+    Dihedral { angle, gradient: [ga, gb, gc, gd] }
 }
 
 /// An angle moved into `(−π, π]`.
@@ -444,7 +450,7 @@ fn hinges(mesh: &Mesh, rest: &[DVec3], joints: &[Joint], paper: &PaperStiffness)
             } else {
                 (Kind::Bend, bending)
             };
-            Hinge { points, kind, stiffness, rest: dihedral(points.map(|i| rest[i])) }
+            Hinge { points, kind, stiffness, rest: dihedral(points.map(|i| rest[i])).angle }
         })
         .collect()
 }
