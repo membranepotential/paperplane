@@ -10,11 +10,15 @@
 //!   their two groups ([`AirLoad::groups`]).
 //! - [`guard`]: the guard that keeps the air from adding energy to the
 //!   motion ([`EnergyGuard`]).
+//! - [`plane`]: the whole load of the air on the plane in one state, with
+//!   the force of the turning air (D103): [`plane_air_load`] for the stiff
+//!   plane, [`PlaneAirLoad::of_strips`] for strip loads summed elsewhere.
 //! - `probe`, in tests only: experiment E4, the moment of Andersen and
 //!   others in place of the model's own, and the terms that the probe of
 //!   the thrown sheet leaves out one at a time.
 
 mod guard;
+mod plane;
 #[cfg(test)]
 pub(crate) mod probe;
 mod strip;
@@ -26,6 +30,7 @@ use crate::lattice::{DIRECTIONS, KeptVortex, Lattice, PaperMotion, PieceVortices
 
 pub(crate) use guard::{EnergyGuard, kept, power};
 use guard::{energy_guard, group_sums};
+pub(crate) use plane::{Kept, PlaneAirLoad, plane_air_load};
 use strip::strip_load;
 
 /// Air slower than this, in m/s, has no usable direction.

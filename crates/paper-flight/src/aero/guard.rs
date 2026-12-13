@@ -56,7 +56,9 @@ impl EnergyGuard {
 ///
 /// It judges the two groups of strip loads against each other
 /// ([`EnergyGuard`]), and the force of the turning air (D103, `−ω × p`)
-/// against all strip loads as the guard left them (`Simulation::motion_rate`).
+/// against all strip loads as the guard left them ([`PlaneAirLoad::of_strips`]).
+///
+/// [`PlaneAirLoad::of_strips`]: super::PlaneAirLoad::of_strips
 /// That force alone does work: in Kirchhoff's equations it comes with
 /// Munk's moment, and the pair does none, but the model leaves the moment
 /// out. Where the strip loads take out less than the force puts in, the

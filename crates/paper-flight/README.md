@@ -13,7 +13,7 @@ The crate is pure: no I/O, no clock, no randomness. The same input gives the sam
 | `model` | `FlightModel`: mass, centre of mass and inertia of the paper, its aerodynamic surfaces, the vortex lattices, the added mass, and the corners that can touch the hall |
 | `surface` | Groups panels that lie on each other into aerodynamic surfaces and cuts lines across them |
 | `lattice` | One vortex lattice for one direction of the air: `Strip`, `Lattice` and the pieces of the band of parting angles (`mod.rs`), the sheets of one piece cut into strips and their vortices laid and solved (`strips.rs`), the sheets and the weights of the parting angles (`sheet.rs`), the finite-span corrections (`span.rs`), horseshoe vortices, their solve and the loads on bent paper (`vortex.rs`), and the table that turns a motion into the attached force on a strip (`load.rs`) |
-| `aero` | The force model: `AirLoad`, the load on one strip term by term (lattice force, centre-of-pressure shift, edge vortices, separated flow, rotational lift, turning drag, friction); it blends the six lattices, sums the loads of their strips, and defines `SurfaceLoad` (`mod.rs`); the terms of one strip from attached flow, separated flow and friction, and their two groups for the guard (`strip.rs`); the guard that keeps the air from adding energy to the motion (`guard.rs`) |
+| `aero` | The force model: `AirLoad`, the load on one strip term by term (lattice force, centre-of-pressure shift, edge vortices, separated flow, rotational lift, turning drag, friction); it blends the six lattices, sums the loads of their strips, and defines `SurfaceLoad` (`mod.rs`); the terms of one strip from attached flow, separated flow and friction, and their two groups for the guard (`strip.rs`); the guard that keeps the air from adding energy to the motion (`guard.rs`); the whole load of the air on the plane in one state, `plane_air_load`: the strip loads as the guard left them and the force of the turning air (D103) under its own guard, for the stiff and the bending flight (`plane.rs`) |
 | `added_mass` | The 6×6 added mass of the plane |
 | `mass` | Mass, first and second moment of thin triangles of paper: the mass properties of the flight model and of the mesh of the flexible plane |
 | `polar` | `Polar`, `PolarPoint` and `Causes`: lift and drag over a range of angles of attack in steady, straight air, and what they are made of |
@@ -43,6 +43,10 @@ AeroParams ──────┘      │                plane starts inside the
                         │        surface_loads() ──▶ one SurfaceLoad per surface
                         ▼
 simulate(...) runs the same steps until the landing and records them ──▶ Trajectory
+
+inside a step, four times (RK4):
+  state ── Flow ── plane_air_load (stiff) or bent_load + PlaneAirLoad::of_strips (bending)
+        ──▶ PlaneAirLoad ── Simulation::motion_rate adds gravity and the body's turning ──▶ rates
 
 FlightModel ── handling() ──▶ Handling          once per plane: balance, trim, glide, stall, yaw
 FlightModel ── Structure::new ──▶ Structure     once per plane: the members that can bend

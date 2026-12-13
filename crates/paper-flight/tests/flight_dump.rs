@@ -4,11 +4,11 @@
 //! It proves that a change of the code leaves every flight as it was: the
 //! dump before the change and the dump after it must be byte-identical
 //! (step 0 of `docs/research/19-flight-code-structure.md`, "4. The path").
-//! The dump covers the four places where the air's force is summed today:
-//! the stiff flight (`aero::air_load_and_kept` and the force of the turning
-//! air in `Simulation::motion_rate`), the bending flight
-//! (`flex::air::bent_load`), the polar (`aero::force_parts`), and the loads
-//! per surface.
+//! The dump covers every place where the air's force is summed: the stiff
+//! flight (`aero::plane_air_load`, with the force of the turning air), the
+//! bending flight (`flex::air::bent_load` and the same force through
+//! `aero::PlaneAirLoad::of_strips`), the polar (`aero::force_parts`), the
+//! handling values, and the loads per surface.
 //!
 //! - [`the_dump_of_every_flight`] (ignored, run on purpose) flies every
 //!   corpus plane and every preset and writes the file under the build folder.
