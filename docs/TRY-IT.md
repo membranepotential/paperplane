@@ -12,7 +12,8 @@ Back to the [documentation hub](README.md).
 - The lists of the top row open right under their button: [the top row](#the-top-row-and-the-hint).
 - One key press per row of the step list, also in "Fold it step by step": [the step list](#the-step-list-undo-and-the-crease-pattern).
 - "Save to a file" and "Open a file" use the system's file dialog in the native program: [saving](#saving-and-opening-planes).
-- Not in this build yet, and to follow: a press on the plane that throws it, the throw arrow, Shift and drag to move through the replay, handles in the Shape view, and a visible bend of a bending sheet.
+- Dots on the shaped plane open its folds and turn its bends; "Bend a corner" has the key B; the Shape panel has no step list: [handles](#handles-on-the-plane).
+- Not in this build yet, and to follow: a press on the plane that throws it, the throw arrow, Shift and drag to move through the replay, and a visible bend of a bending sheet.
 
 ## Start
 
@@ -160,14 +161,26 @@ Known: a squash shows as two rows of the step list, and the list does not call i
 
 ## Shape
 
-Press "2 Shape". The plane stands in the hall in its shape, and the left panel (on a phone the tab "Shape") holds a slider for each fold that can open: "Wing angle", "Keel", or "Fold 4" for others. 180° is pressed flat, as folded.
+Press "2 Shape". The plane stands in the hall in its shape, and the left panel (on a phone the tab "Shape") holds a slider for each fold that can open: "Wing angle", "Keel", or "Fold 4" for others. 180° is pressed flat, as folded. The list of the fold steps is in the Fold step only.
 
 - Drag a slider, or reach it with Tab and use the arrow keys. The fold it moves shows in yellow on the plane while you point at it or move it.
 - "Both sides alike" is on: the two sides of a mirrored pair share one slider. Switch it off for a plane that is bent on purpose.
 - A line above the sliders names the folds that cannot open and why, such as "The folds of steps 2 and 3 stay shut: later folds hold them."
 - The balance drawing shows the plane from the side, its centre of mass and where the lift acts, with a verdict such as "The air holds it level: it glides".
 
-**Bend a corner.** Press "Bend a corner". The plane stays as it is. Click two points on the edges of the plane: the corner beyond the line bends. A green dashed line shows on the paper that bends, the hint says what bends, and "Bend" or Enter makes it. A slider such as "Bend 1, both sides" then sets the bend in degrees; "Remove this bend" takes it away. With Mirror off, the wing you mark the line on is the one that bends, and "Flaps" offers the other wing. A click beside the plane says so in the hint ([D114](interface/README.md#d114-a-bend-line-is-marked-on-the-shaped-plane)).
+### Handles on the plane
+
+Each fold with a slider, and each bend, has a dot on the plane: its handle ([D128](interface/README.md#d128-a-dot-by-each-fold-and-bend-of-the-shaped-plane-sets-its-angle)).
+
+- **With a mouse** point near a fold of the plane, such as the root of a wing: its line turns yellow, a dot stands on the paper beside it, an arc runs from where the paper would lie flat to the dot, and a tag says the angle ("90°"). Pointing at a slider shows its handle too.
+- **With a finger** the dots show all the time. Put a finger on one.
+- **Drag the dot** around the line: the fold opens or closes as you drag, and the slider moves with it. Both wings of a pair move together while "Both sides alike" is on. A bend's dot bends its corner up or down. Undo takes back the whole drag.
+- **A press beside the dot** turns the view, as before. While you hold a dot the view stays still.
+- What to look for: the dot stays near the pointer, the value on the tag and the slider agree, and a shape the paper refuses stops with the reason in the hint.
+
+### Bend a corner
+
+Press "Bend a corner", or B. The plane stays as it is. Click two points on the edges of the plane: the corner beyond the line bends. A green dashed line shows on the paper that bends, the hint says what bends, and "Bend" or Enter makes it. A slider such as "Bend 1, both sides" then sets the bend in degrees; "Remove this bend" takes it away. With Mirror off, the wing you mark the line on is the one that bends, and "Flaps" offers the other wing. A click beside the plane says so in the hint ([D114](interface/README.md#d114-a-bend-line-is-marked-on-the-shaped-plane)). B again, or Escape, stops marking the line.
 
 Known: a typed measure on an outer edge needs a press on the plane itself ([row 143](WEAKNESSES.md#the-list)).
 

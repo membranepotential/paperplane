@@ -129,6 +129,33 @@ fn the_shape_step_shows_the_plane_and_its_sliders() {
     }
 }
 
+/// The handles of the Shape step (D128): on a desktop the one of the wings
+/// under the mouse, on a phone every dot; then the wings dragged open by it,
+/// held at 60°.
+#[test]
+fn a_handle_opens_the_wings_of_the_dart() {
+    use crate::fold_stage::handles::Sets;
+    use crate::fold_stage::shaping::SHAPE_SPOT;
+    for (mut player, device) in players(Origin::Preset(Preset::ClassicDart)) {
+        player.push("step-shape");
+        player.app.advance(0.5);
+        if player.device == Device::Mouse {
+            player.to(player.view().center());
+        }
+        let handles = player.state().sight.handles.value().map(|handles| handles.as_ref().clone());
+        let wings = Sets::Hinge(vec![6, 7]);
+        let wing = handles.unwrap_or_default().into_iter().find(|handle| handle.sets == wings).expect("a handle");
+        let at = |player: &Player, degrees: f64| player.window(SHAPE_SPOT + wing.swing.at(degrees));
+        player.to(at(&player, 90.0));
+        check(&mut player, "shape-handle", device);
+        player.down(at(&player, 90.0));
+        for degrees in [80.0, 70.0, 60.0] {
+            player.to(at(&player, degrees));
+        }
+        check(&mut player, "shape-handle-held", device);
+    }
+}
+
 /// A bend line marked across a rear corner of the dart in its shape (D114).
 #[test]
 fn a_bend_line_waits_on_the_shaped_plane() {

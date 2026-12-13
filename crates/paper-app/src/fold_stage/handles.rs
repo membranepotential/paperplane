@@ -25,10 +25,21 @@ use crate::view::Bounds;
 /// paper's thickness, by which stacked layers stand apart.
 pub const PROBE: f64 = 10.0;
 
-/// How far from its line, on the sheet, a handle sits: the first of these
-/// that lies on paper on the side that moves, in metres. Far enough that
-/// its circle shows large, near enough to stay on the flap.
-const OFFSETS: [f64; 3] = [0.015, 0.008, 0.004];
+/// How far from its line the paper is probed for the side that moves, on
+/// the sheet, in metres: the first of these that lies on paper. Near, so
+/// that the point lies on the panel next to the line.
+const OFFSETS: [f64; 3] = [0.005, 0.0025, 0.001];
+
+/// How far the dot stands from its line, in metres, on the plane of the
+/// paper that moves: on the dart about 55 points on a desktop and 30 on a
+/// phone, so that the dots of the keel and the two wings, whose lines meet
+/// at the nose, stand apart and their circles show large enough to aim
+/// along. A dot may stand beyond the edge of a narrow flap.
+const RADIUS: f64 = 0.04;
+
+/// A point of another layer lies on the line where it is nearer to it than
+/// this, in metres: a few thicknesses of paper.
+const ON_LINE: f64 = 1e-3;
 
 /// The share of a line kept off at each end: a point at the very end of a
 /// crease may lie on no panel.
@@ -124,12 +135,13 @@ pub struct Holding {
     pub framed: Bounds,
 }
 
-/// The circle of the handle on one of `segments` of the sheet, the lines
-/// of a fold or a bend, one per layer: the longest whose paper on one side
-/// moves between `now`, the plane with the value at `value`, and `tried`,
-/// the plane with the value at `probe`. Also the ends of that line on the
-/// plane. `None` where no side moves, as for a fold whose layers turn as
-/// one body with the rest.
+/// The circle of the handle on the line of a fold or a bend, whose
+/// `segments` of the sheet are one per layer: found on the longest whose
+/// paper on one side moves between `now`, the plane with the value at
+/// `value`, and `tried`, the plane with the value at `probe`. Also the ends
+/// of the line on the plane, over every layer that lies on it: the dot
+/// stands at its middle. `None` where no side moves, as for a fold whose
+/// layers turn as one body with the rest.
 pub fn swing(
     now: &PlaneGeometry,
     tried: &PlaneGeometry,
@@ -137,38 +149,51 @@ pub fn swing(
     value: f64,
     probe: f64,
 ) -> Option<(Swing, [DVec3; 2])> {
-    let mut segments = segments.to_vec();
-    segments.sort_by(|a, b| (b.1 - b.0).length().total_cmp(&(a.1 - a.0).length()));
-    segments.into_iter().find_map(|(from, to)| swing_about(now, tried, from, to, (value, probe)))
+    if value == probe {
+        return None;
+    }
+    let inset = |(from, to): (DVec2, DVec2)| [from + (to - from) * INSET, to - (to - from) * INSET];
+    let mut longest = segments.to_vec();
+    longest.sort_by(|a, b| (b.1 - b.0).length().total_cmp(&(a.1 - a.0).length()));
+    let (start, axis, out, turned) = longest.into_iter().find_map(|segment| moving_side(now, tried, segment))?;
+    let foot = |point: DVec3| start + axis * (point - start).dot(axis);
+    // The span of the line over every layer that lies on it.
+    let ends = segments.iter().flat_map(|&segment| inset(segment)).filter_map(|end| on_plane(now.panels(), end));
+    let along = ends.filter(|&end| end.distance(foot(end)) < ON_LINE).map(|end| (end - start).dot(axis));
+    let (low, high) = along.fold((0.0, 0.0), |(low, high): (f64, f64), at| (low.min(at), high.max(at)));
+    let angle = axis.dot(out.cross(turned)).atan2(out.dot(turned));
+    let centre = start + axis * ((low + high) / 2.0);
+    let swing = Swing { centre, axis, out, radius: RADIUS, value, turn: angle / (probe - value) };
+    Some((swing, [start + axis * low, start + axis * high]))
 }
 
-fn swing_about(
+/// On one segment of the sheet, the line on the plane, as a point of it and
+/// its direction, if it stays where it is between `now` and `tried`; and of
+/// the side that moves, the direction from the line to its paper in each.
+fn moving_side(
     now: &PlaneGeometry,
     tried: &PlaneGeometry,
-    from: DVec2,
-    to: DVec2,
-    (value, probe): (f64, f64),
-) -> Option<(Swing, [DVec3; 2])> {
+    (from, to): (DVec2, DVec2),
+) -> Option<(DVec3, DVec3, DVec3, DVec3)> {
     let along = to - from;
     let length = along.length();
-    if length < SHORTEST || value == probe {
+    if length < SHORTEST {
         return None;
     }
     let ends = [from + along * INSET, to - along * INSET];
-    let [start, end] = [ends[0], ends[1]].map(|end| on_plane(now.panels(), end));
+    let [start, end] = ends.map(|end| on_plane(now.panels(), end));
     let (start, end) = (start?, end?);
     // The line must stay where it is: the handle turns about it.
     let stays = ends.iter().zip([start, end]).all(|(&end, here)| {
         on_plane(tried.panels(), end).is_some_and(|there| there.distance(here) < STAYS)
     });
     let axis = (end - start).try_normalize().filter(|_| stays)?;
-    let foot = |point: DVec3| start + axis * (point - start).dot(axis);
+    let from_line = |point: DVec3| point - (start + axis * (point - start).dot(axis));
     let (middle, across) = ((from + to) / 2.0, along.perp() / length);
     OFFSETS.iter().find_map(|&offset| {
         let side = |sign: f64| {
             let at = middle + across * (sign * offset);
-            let (here, there) = (on_plane(now.panels(), at)?, on_plane(tried.panels(), at)?);
-            Some((here, there))
+            Some((on_plane(now.panels(), at)?, on_plane(tried.panels(), at)?))
         };
         let moved = |(here, there): &(DVec3, DVec3)| here.distance(*there);
         let (here, there) = [side(1.0), side(-1.0)]
@@ -176,13 +201,7 @@ fn swing_about(
             .flatten()
             .filter(|ends| moved(ends) > offset * MOVES)
             .max_by(|a, b| moved(a).total_cmp(&moved(b)))?;
-        let out = here - foot(here);
-        let turned = (there - foot(there)).try_normalize()?;
-        let radius = out.length();
-        let out = out.try_normalize()?;
-        let angle = axis.dot(out.cross(turned)).atan2(out.dot(turned));
-        let swing = Swing { centre: foot(here), axis, out, radius, value, turn: angle / (probe - value) };
-        Some((swing, [start, end]))
+        Some((start, axis, from_line(here).try_normalize()?, from_line(there).try_normalize()?))
     })
 }
 
@@ -252,7 +271,8 @@ mod tests {
         assert!(handle.dot().x > 0.1, "on the side that moves: {}", handle.dot());
         for value in [0.0, 30.0, 90.0, 180.0] {
             let wanted = sheet_folded(value * degree);
-            let (at, wanted) = (swing.at(value), on_plane(wanted.panels(), DVec2::new(0.115, 0.1)).expect("on it"));
+            let wanted = on_plane(wanted.panels(), DVec2::new(0.1 + RADIUS, 0.1)).expect("on it");
+            let at = swing.at(value);
             assert!(at.distance(wanted) < 1e-9, "at {value}°: {at} against {wanted}");
         }
     }
