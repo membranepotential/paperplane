@@ -114,13 +114,6 @@ pub struct Avoid {
     pub arrow: Option<Rect>,
 }
 
-impl Avoid {
-    /// The plane alone.
-    pub fn plane(plane: Rect) -> Avoid {
-        Avoid { plane, arrow: None }
-    }
-}
-
 /// The part of the rail that is filled at `charge`, from the bottom.
 fn filled(rail: Rect, charge: Charge) -> Rect {
     let top = rail.bottom() - rail.height() * charge.fraction() as f32;
@@ -273,6 +266,7 @@ pub fn cancel_field(ui: &Ui, rect: Rect, armed: bool) {
 /// under the panels and cards; a handle under the `card` takes no press and
 /// is not recorded. Test names: `throw-plane`, `throw-arrow-head`,
 /// `throw-arrow-shaft`.
+#[allow(clippy::too_many_arguments)]
 pub fn handles(
     ui: &Ui,
     view: Rect,
@@ -405,7 +399,7 @@ mod tests {
         let plane = Rect::from_center_size(VIEW.center(), Vec2::new(160.0, 110.0));
         for touch in [false, true] {
             for at in [plane.left_center() - Vec2::X * 20.0, plane.center(), plane.center_top(), plane.right_bottom()] {
-                let rect = gauge_rect(at, by(touch), VIEW, Some(Avoid::plane(plane)));
+                let rect = gauge_rect(at, by(touch), VIEW, Some(Avoid { plane, arrow: None }));
                 assert!(!rect.intersects(plane), "pointer at {at:?}, touch {touch}: {rect:?}");
                 assert!(VIEW.contains_rect(rect));
             }
@@ -418,7 +412,10 @@ mod tests {
             (false, Rect::from_min_max(pos2(520.0, 300.0), pos2(720.0, 500.0))),
             (true, Rect::from_min_max(pos2(440.0, 150.0), pos2(580.0, 315.0))),
         ] {
-            assert!(gauge_rect(at, by(touch), VIEW, Some(Avoid::plane(small))).intersects(arrow), "touch {touch}");
+            assert!(
+                gauge_rect(at, by(touch), VIEW, Some(Avoid { plane: small, arrow: None })).intersects(arrow),
+                "touch {touch}"
+            );
             let rect = gauge_rect(at, by(touch), VIEW, Some(Avoid { plane: small, arrow: Some(arrow) }));
             assert!(!rect.intersects(small) && !rect.intersects(arrow), "touch {touch}: {rect:?}");
         }
@@ -426,14 +423,14 @@ mod tests {
         let wide = Rect::from_center_size(VIEW.center(), Vec2::new(520.0, 500.0));
         for touch in [false, true] {
             let at = wide.center() - Vec2::X * 40.0;
-            let rect = gauge_rect(at, by(touch), VIEW, Some(Avoid::plane(wide)));
+            let rect = gauge_rect(at, by(touch), VIEW, Some(Avoid { plane: wide, arrow: None }));
             assert!(!rect.contains(wide.center()), "touch {touch}: {rect:?}");
             assert!(touch || rect != gauge_rect(at, by(touch), VIEW, None), "it moved off the middle of the plane");
         }
         // In a view too small to stand anywhere else it stands where it would.
         let tiny = Rect::from_center_size(VIEW.center(), Vec2::new(200.0, 200.0));
         assert_eq!(
-            gauge_rect(tiny.center(), By::Mouse, tiny, Some(Avoid::plane(tiny))),
+            gauge_rect(tiny.center(), By::Mouse, tiny, Some(Avoid { plane: tiny, arrow: None })),
             gauge_rect(tiny.center(), By::Mouse, tiny, None)
         );
     }
