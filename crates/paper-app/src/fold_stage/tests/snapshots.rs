@@ -30,6 +30,14 @@ fn players(origin: Origin) -> [(Player, &'static str); 2] {
 
 fn check(player: &mut Player, state: &str, device: &str) {
     player.app.advance(0.5);
+    // The hint keeps out of the reach of the sheet's grip, so that a tap
+    // on it does not pull the sheet (D116). The overlap check of the
+    // random player sees only controls that take a press, and the hint
+    // takes none.
+    let rect = |name| player.app.control(name).map(|control| control.rect);
+    if let (Some(hint), Some(grip)) = (rect("fold-hint"), rect("sheet-grip")) {
+        assert!(!hint.intersects(grip.shrink(0.5)), "{state}-{device}: the hint {hint:?} lies on the grip {grip:?}");
+    }
     golden::check(FOLDER, &format!("{state}-{device}"), &mut player.app);
 }
 

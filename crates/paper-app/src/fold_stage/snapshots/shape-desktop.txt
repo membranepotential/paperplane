@@ -74,4 +74,4 @@ text "Glides at" at 1012.0 750.0 size 13 Proportional colour #5e6a6bff
 text "6.9 m/s, 22° down" at 1260.0 750.0 size 13 Proportional colour #1f2a2eff
 text "Bend a corner" at 572.8 84.0 size 11 Proportional colour #1f2a2eff
 text "Mirror" at 674.5 84.0 size 11 Proportional colour #edf1e7ff
-text "Point at a slider: its fold shows in yellow on the plane." at 640.0 109.0 size 13 Proportional colour #1f2a2eff
+text "Drag a slider under Shape to open a fold: the fold shows in yellow on the plane." at 640.0 109.0 size 13 Proportional colour #1f2a2eff

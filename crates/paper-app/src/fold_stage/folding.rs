@@ -400,7 +400,7 @@ fn draw(
     let note = row.note.filter(|_| !matches!(state.action, Action::Choosing(_)));
     let in_hint = tools::hint(
         ui,
-        frame.view.rect,
+        frame,
         note,
         fold_problem(state, plane).filter(|_| !mending),
         doing,

@@ -13,7 +13,7 @@
 
 use std::borrow::Cow;
 
-use egui::{Align2, Rect, Stroke, Ui, Vec2};
+use egui::{Align2, Pos2, Rect, Stroke, Ui, Vec2};
 use paper_flight::flex::ReleaseShape;
 use paper_flight::{AeroParams, Ending, FlightClass, FlightEvent, FlightReport, SpeedRange, Tip};
 use paper_geom::Angle;
@@ -113,7 +113,7 @@ pub fn show(
             let words = tool_words(ui, false, short_card(cards), room);
             let foot = tools_height(ui, words, false, short_card(cards), room);
             let throw = |ui: &mut Ui| throw_panel(ui, session, state, presses, touch, false);
-            let tools = |ui: &mut Ui| tools(ui, presses, session, words, false, cards);
+            let tools = |ui: &mut Ui| tools(ui, presses, session, words, cards);
             let (throw, tools) = widgets::panel_with_foot(ui, "throw-panel", left, foot, throw, tools);
             let throw = throw.or(tools);
             let flight = widgets::panel(ui, "flight-panel", right, |ui| flight_panel(ui, session, state, false));
@@ -131,15 +131,26 @@ pub fn show(
     // The sheet may be closed: there the tools stand over the view.
     let (from_tools, below_tools) = if narrow {
         let with_throw = state.mode == ThrowMode::Exact;
-        let words = tool_words(ui, with_throw, short_card(cards), view.width() - 2.0 * theme::SPACE_2);
-        let (command, rect) = over_the_view(ui, view, |ui| tools(ui, presses, session, words, with_throw, cards));
-        (command, rect.bottom())
+        let (room, hides) = (view.width() - 2.0 * theme::SPACE_2, short_card(cards));
+        let words = tool_words(ui, with_throw, hides, room);
+        // A line each, so that the hall beside a shorter line takes the
+        // pointer: an area takes it over the whole of its rectangle.
+        let gap = ui.spacing().item_spacing.y;
+        let (mut command, mut top) = (None, view.top() + theme::SPACE_2);
+        for (index, line) in tool_lines(ui, words, with_throw, hides, room).into_iter().enumerate() {
+            let (pressed, rect) =
+                over_the_view(ui, view, top, index, |ui| tool_line(ui, presses, session, words, line));
+            command = command.or(pressed);
+            top = rect.bottom() + gap;
+        }
+        (command, top - gap)
     } else {
         (None, view.top())
     };
     let from_timeline = timeline(ui, bottom, session, presses);
+    let (hint, tone) = hint(&session.phase, state.mode, touch, narrow);
     // The cards stand below the tools on the view, too.
-    let hint_place = hint_place(ui, view.with_min_y(below_tools), narrow);
+    let hint_place = hint_place(ui, view.with_min_y(below_tools), &hint, 1 + usize::from(narrow));
     let cards = cards.with_min_y(cards.top().max(below_tools + theme::SPACE_2));
     let (from_card, card) = match &session.phase {
         Phase::Landed(Landed { card: Card::Hidden, .. }) => (None, None),
@@ -155,7 +166,6 @@ pub fn show(
     if let Some(card) = card {
         widgets::need_view_height(ui.ctx(), view.bottom() - card.top() + theme::SPACE_4);
     }
-    let (hint, tone) = hint(&session.phase, state.mode, touch, narrow);
     // A card that reaches up to the hint, in a view too low for both,
     // takes its place: the hint gives way.
     if card.is_none_or(|card| !card.intersects(hint_place)) {
@@ -165,11 +175,16 @@ pub fn show(
 }
 
 /// The place of the hint (D116): a free note at the top of `room`, the view below the
-/// tools that stand on it. Two lines where the panels are one sheet: a
-/// line of a phone is short.
-fn hint_place(ui: &Ui, room: Rect, narrow: bool) -> Rect {
+/// tools that stand on it. It has as many lines as `hint` needs at the
+/// width of `room`, at least `least` and at most what `room` holds: the
+/// view beside two side panels is narrow too, and nothing may cut a hint.
+/// Two lines at least where the panels are one sheet, so that the
+/// place of a phone's hint does not jump between its short texts.
+fn hint_place(ui: &Ui, room: Rect, hint: &str, least: usize) -> Rect {
     let band = room.shrink(theme::SPACE_2);
-    Rect::from_min_size(band.min, Vec2::new(band.width(), widgets::free_note_height(ui, 1 + usize::from(narrow))))
+    let with = |rows| Rect::from_min_size(band.min, Vec2::new(band.width(), widgets::free_note_height(ui, rows)));
+    let most = widgets::free_note_rows(ui, band.height()).max(least);
+    (least..most).map(with).find(|place| widgets::free_note_fits(ui, *place, hint)).unwrap_or_else(|| with(most))
 }
 
 /// The hint at its place.
@@ -209,8 +224,8 @@ pub fn grounded(ui: &mut Ui, areas: &Areas<ThrowTab>, view: Rect, sentence: &str
             if let Some(body) = body {
                 widgets::panel_body(ui, "throw-sheet", body, |ui| widgets::verdict(ui, sentence, Tone::Problem));
             }
-            let (changes, rect) = over_the_view(ui, view, change);
-            hint_note(ui, hint_place(ui, view.with_min_y(rect.bottom()), true), sentence, Tone::Problem);
+            let (changes, rect) = over_the_view(ui, view, view.top() + theme::SPACE_2, 0, change);
+            hint_note(ui, hint_place(ui, view.with_min_y(rect.bottom()), sentence, 2), sentence, Tone::Problem);
             changes
         }
     };
@@ -617,36 +632,39 @@ fn tools_height(ui: &Ui, words: &ToolWords, with_throw: bool, hides: bool, room:
     lines * widgets::metrics(ui).control_height + (lines - 1.0).max(0.0) * ui.spacing().item_spacing.y
 }
 
-/// The tools of the screen (D116), at the foot of the throw panel or over
-/// the view, in the lines of [`tool_lines`]. Every tool has its place in
+/// The tools of the screen (D116) at the foot of the throw panel, in the
+/// lines of [`tool_lines`]; over the view of a phone each line stands in
+/// an area of its own ([`over_the_view`]). Every tool has its place in
 /// every phase and is off while it has nothing to do (D92). `cards` is the
 /// room of the cards over the view, which says whether the result's card
 /// can be taken away.
-fn tools(
+fn tools(ui: &mut Ui, presses: Presses, session: &Session, words: &ToolWords, cards: Rect) -> Option<Command> {
+    let lines = tool_lines(ui, words, false, short_card(cards), ui.available_width());
+    lines.into_iter().fold(None, |command, line| command.or(tool_line(ui, presses, session, words, line)))
+}
+
+/// One line of the tools, each in its place of [`tool_lines`].
+fn tool_line(
     ui: &mut Ui,
     presses: Presses,
     session: &Session,
     words: &ToolWords,
-    with_throw: bool,
-    cards: Rect,
+    line: Vec<(Place, f32)>,
 ) -> Option<Command> {
     let height = widgets::metrics(ui).control_height;
-    let hides = short_card(cards);
     let mut command = None;
-    for line in tool_lines(ui, words, with_throw, hides, ui.available_width()) {
-        ui.horizontal(|ui| {
-            for (place, width) in line {
-                let size = Vec2::new(width, height);
-                let pressed = ui
-                    .allocate_ui(size, |ui| {
-                        ui.set_min_size(size);
-                        tool(ui, presses, session, words, place)
-                    })
-                    .inner;
-                command = command.or(pressed);
-            }
-        });
-    }
+    ui.horizontal(|ui| {
+        for (place, width) in line {
+            let size = Vec2::new(width, height);
+            let pressed = ui
+                .allocate_ui(size, |ui| {
+                    ui.set_min_size(size);
+                    tool(ui, presses, session, words, place)
+                })
+                .inner;
+            command = command.or(pressed);
+        }
+    });
     command
 }
 
@@ -694,19 +712,20 @@ fn timeline(ui: &mut Ui, view: Rect, session: &Session, presses: Presses) -> Opt
     presses.within(ui, |ui| time_bar(ui, rect, (flown, time), playing))
 }
 
-/// Tools that float over the view at its upper left corner, without paper
-/// behind them, flowing into lines as wide as the view: the tools of the
-/// screen where the panels are one sheet that may be closed. They take the
-/// pointer from the view behind them. Returns where they stand, too.
-fn over_the_view<R>(ui: &mut Ui, view: Rect, contents: impl FnOnce(&mut Ui) -> R) -> (R, Rect) {
+/// One line of tools that floats over the view at its left edge from
+/// `top` down, without paper behind it: the tools of the screen where the
+/// panels are one sheet that may be closed. `line` counts the lines from
+/// the top. The line takes the pointer from the view behind it, the gaps
+/// between its tools too. Returns where it stands, too.
+fn over_the_view<R>(ui: &mut Ui, view: Rect, top: f32, line: usize, contents: impl FnOnce(&mut Ui) -> R) -> (R, Rect) {
     let anchor = Align2::LEFT_TOP;
     let room = view.shrink(theme::SPACE_2);
-    let shown = egui::Area::new(egui::Id::unique("throw-view-tools"))
+    let shown = egui::Area::new(egui::Id::unique("throw-view-tools").with(line))
         .order(egui::Order::Middle)
         .sense(egui::Sense::CLICK | egui::Sense::DRAG)
         .fade_in(false)
         .pivot(anchor)
-        .fixed_pos(anchor.pos_in_rect(&room))
+        .fixed_pos(Pos2::new(room.left(), top))
         .constrain_to(view)
         .show(ui.ctx(), |ui| {
             ui.set_max_width(room.width());
