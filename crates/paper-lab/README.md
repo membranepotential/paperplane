@@ -27,16 +27,16 @@ The tests that assert what the model must do stay in `paper-flight` (`flex/targe
 
 | File | What it prints | Page |
 |---|---|---|
-| `bending/release.rs` | The wing turn of the held dart by the crease stiffness `κ` and by the number of modes, the balance at the release of every preset throw, the first moments of a hard throw (FX3) | [flexible-plane.md](../../docs/flight/flexible-plane.md) |
+| `bending/release.rs` | The wing turn of the held dart by the crease stiffness `κ` and by the number of modes, the balance at the release of every preset throw, the first moments of a hard throw (FX3) | [the bending plane](../../docs/flight/model.md#the-bending-plane) |
 | `bending/sheet.rs` | The owner's hanging sheet: the paper's `D` from his drops, by the heavy elastica | [measurements.md](../../docs/flight/measurements.md) |
-| `bending/hanging.rs` | The hanging sheet on the mesh with exact angles by mesh and width, in both directions, and a narrow strip by the triangles across it (D105) | [flexible-plane.md](../../docs/flight/flexible-plane.md) |
-| `bending/held.rs` | A sheet held at a corner and at an edge by mesh and load, with exact and with small angles (D105) | [flexible-plane.md](../../docs/flight/flexible-plane.md) |
-| `bending/coin.rs` | The sag of a wing under a coin, and the drop of the rear corner in a hand | [measurements.md](../../docs/flight/measurements.md), [flexible-plane.md](../../docs/flight/flexible-plane.md) |
-| `bending/exact_coin.rs` | The coin on the wing with exact angles by mesh, paper, hold and stretch stiffness, put on in parts, and the predictions for place B (D105) | [measurements.md](../../docs/flight/measurements.md), [flexible-plane.md](../../docs/flight/flexible-plane.md) |
-| `bending/coupled.rs` | Bending shapes with the stretching they cause (D106); its three tests check the coupled energy, the orthogonal modes and the bending part | [next-model.md](../../docs/flight/next-model.md) |
-| `bending/release_load.rs` | Experiment E3: the owner's dart and the presets under the air's load at release, with exact angles and with the bending shapes | [next-model.md](../../docs/flight/next-model.md) |
-| `bending/coupling.rs` | Three couplings of the air to the modes, and the hinge moment of the tab (FX4) | [flexible-plane.md](../../docs/flight/flexible-plane.md) |
-| `bending/chordwise.rs` | Corrections by thin aerofoil theory for the bending inside a strip's chord (FX4) | [flexible-plane.md](../../docs/flight/flexible-plane.md) |
+| `bending/hanging.rs` | The hanging sheet on the mesh with exact angles by mesh and width, in both directions, and a narrow strip by the triangles across it (D105) | [the bending plane](../../docs/flight/model.md#the-bending-plane) |
+| `bending/held.rs` | A sheet held at a corner and at an edge by mesh and load, with exact and with small angles (D105) | [the bending plane](../../docs/flight/model.md#the-bending-plane) |
+| `bending/coin.rs` | The sag of a wing under a coin, and the drop of the rear corner in a hand | [measurements.md](../../docs/flight/measurements.md), [FX4's coin test](../../docs/archive/flexible-plane-contracts-and-coin-test-2026-12-11.md#the-owners-measurement) |
+| `bending/exact_coin.rs` | The coin on the wing with exact angles by mesh, paper, hold and stretch stiffness, put on in parts, and the predictions for place B (D105) | [measurements.md](../../docs/flight/measurements.md), [the bending plane](../../docs/flight/model.md#the-bending-plane) |
+| `bending/coupled.rs` | Bending shapes with the stretching they cause (D106); its three tests check the coupled energy, the orthogonal modes and the bending part | [D106](../../docs/flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet), [experiment E2](../../docs/archive/next-model-experiments-2026-12-12.md#e2-the-coupled-modes-with-two-exact-shapes) |
+| `bending/release_load.rs` | Experiment E3: the owner's dart and the presets under the air's load at release, with exact angles and with the bending shapes | [experiment E3](../../docs/archive/next-model-experiments-2026-12-12.md#e3-the-dart-under-the-airs-load-at-release) |
+| `bending/coupling.rs` | Three couplings of the air to the modes, and the hinge moment of the tab (FX4) | [the bending plane](../../docs/flight/model.md#the-bending-plane) |
+| `bending/chordwise.rs` | Corrections by thin aerofoil theory for the bending inside a strip's chord (FX4) | [the bending plane](../../docs/flight/model.md#the-bending-plane) |
 | `bending/thrown_sheet.rs` | The tables of the owner's throws of a blank sheet: the throws, one number changed at a time, the dive, the torque of the held sheet, the bend over the throws | [blank-sheet.md](../../docs/flight/blank-sheet.md) |
 
 The experiments that changed the model are on local branches, each at commit `6e52139`: `experiment/e4` (the moment of Andersen and others), `experiment/e2` (candidate 1 of D106 with its extra spring) and `experiment/sheet-terms` (the terms of the blank sheet taken out one at a time).

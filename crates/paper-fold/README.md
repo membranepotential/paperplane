@@ -310,7 +310,7 @@ assert_eq!(error.to_string(), "the paper: a sheet of 0 m by 0.297 m: each side m
 
 ### The fold program file
 
-A fold program is stored as [RON](https://github.com/ron-rs/ron) text, the format of the preset files in [`presets/`](presets/) and of saved planes. A complete example, a glider with three folds:
+A fold program is stored as [RON](https://github.com/ron-rs/ron) text, the format of the preset files in [`presets/`](presets) and of saved planes. A complete example, a glider with three folds:
 
 ```ron
 // The sheet folded in half, with a wing folded down on each side.
@@ -402,7 +402,7 @@ A point within 0.01 mm of a corner means the corner. A line that passes a corner
 
 ### Preset planes
 
-`Preset::ALL` lists them. Each is a file in [`presets/`](presets/) whose head comment names the source of the fold sequence and what is uncertain in it. One line in `src/preset.rs` registers a file.
+`Preset::ALL` lists them. Each is a file in [`presets/`](presets) whose head comment names the source of the fold sequence and what is uncertain in it. One line in `src/preset.rs` registers a file.
 
 | `Preset` | `id()` | Kind | Paper |
 |---|---|---|---|
