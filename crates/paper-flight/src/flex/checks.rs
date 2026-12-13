@@ -13,6 +13,7 @@ use paper_geom::{Angle, DMat2, DVec2, DVec3};
 
 use super::model::{MASS_MATCH, MeshModel, matches_model};
 use super::*;
+use crate::linalg::assert_slope;
 use crate::structure::{FlightCondition, MachineDirection, StiffnessParams, Structure};
 use crate::surface::stack_gap;
 use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
@@ -121,17 +122,19 @@ fn the_stiffness_matrix_is_the_second_derivative_of_the_energy() {
         for kind in kinds {
             let matrix = mesh.springs.stiffness(|k| k == kind);
             let exact = matrix.form(&v, &w);
-            // The mixed second difference along `v` and `w`.
+            // The slope along `v` of the energy's slope along `w`: both
+            // central differences.
             let step = 1e-6;
             let at = |a: f64, b: f64| {
-                let x: Vec<DVec3> = (0..n).map(|i| rest[i] + v[i] * (a * step) + w[i] * (b * step)).collect();
+                let x: Vec<DVec3> = (0..n).map(|i| rest[i] + v[i] * a + w[i] * b).collect();
                 part(&mesh.springs.energy(&x), kind)
             };
-            let difference = (at(1.0, 1.0) - at(1.0, -1.0) - at(-1.0, 1.0) + at(-1.0, -1.0)) / (4.0 * step * step);
+            let slope_along_w = |a: f64| (at(a, step) - at(a, -step)) / (2.0 * step);
             let scale = (matrix.form(&v, &v) * matrix.form(&w, &w)).sqrt();
-            println!("{layers:?} {kind:?}: vᵀKw {exact:.6e}, finite difference {difference:.6e}, scale {scale:.3e}");
             assert!(scale > 0.0, "{kind:?} springs exist");
-            assert!((exact - difference).abs() < 1e-5 * scale, "{kind:?}: {exact} vs {difference}");
+            let what = format!("{layers:?} {kind:?}: vᵀKw");
+            let difference = assert_slope(&what, slope_along_w, step, exact, 1e-5 * scale);
+            println!("{what} {exact:.6e}, central difference {difference:.6e}, scale {scale:.3e}");
         }
     }
 }
@@ -140,17 +143,16 @@ fn the_stiffness_matrix_is_the_second_derivative_of_the_energy() {
 fn the_dihedral_gradient_is_the_derivative_of_the_angle() {
     let points =
         [DVec3::ZERO, DVec3::new(0.01, 0.001, 0.0), DVec3::new(0.004, 0.0, 0.008), DVec3::new(0.006, 0.003, -0.007)];
-    let gradient = energy::dihedral_gradient(points);
-    let step = 1e-8;
+    let gradient = energy::dihedral(points).gradient;
     for p in 0..4 {
         for axis in 0..3 {
-            let moved = |sign: f64| {
+            let moved = |s: f64| {
                 let mut x = points;
-                x[p][axis] += sign * step;
-                energy::dihedral(x)
+                x[p][axis] += s;
+                energy::dihedral(x).angle
             };
-            let difference = (moved(1.0) - moved(-1.0)) / (2.0 * step);
-            assert!((difference - gradient[p][axis]).abs() < 1e-6 * gradient[p].length(), "{p} {axis}");
+            let allowed = 1e-6 * gradient[p].length();
+            assert_slope(&format!("point {p}, axis {axis}"), moved, 1e-8, gradient[p][axis], allowed);
         }
     }
 }
@@ -405,7 +407,7 @@ fn a_fold_opened_by_a_torque_turns_by_the_crease_stiffness_and_comes_back() {
     // Without the torque the fold is back at its rest angle.
     let released = flexibility.deflection(&vec![DVec3::ZERO; rest.len()]);
     for hinge in mesh.springs.hinges().iter().filter(|h| h.kind == Kind::Crease) {
-        let angle = energy::dihedral(hinge.points.map(|i| rest[i] + released[i]));
+        let angle = energy::dihedral(hinge.points.map(|i| rest[i] + released[i])).angle;
         assert!((angle - hinge.rest).abs() < 1e-6);
     }
 }
