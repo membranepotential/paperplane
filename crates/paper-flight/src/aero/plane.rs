@@ -5,7 +5,7 @@
 
 use paper_geom::DVec3;
 
-use super::{Flow, ForceTorque, Terms, air_load_and_kept, kept, power};
+use super::{Flow, ForceTorque, air_load_and_kept, kept, power};
 use crate::lattice::Lattice;
 use crate::linalg::{Mat6, apply};
 
@@ -72,11 +72,7 @@ impl PlaneAirLoad {
         let air_momentum = DVec3::new(of_air[0], of_air[1], of_air[2]) * flow.density;
         // The force is linear in `p`, so the share kept scales `p`; where the
         // guard keeps all of it, the sum is the one of D103 to the last bit.
-        let turning_air = match flow.terms {
-            Terms { turning_air: false, .. } => 0.0,
-            Terms { guard: false, .. } => 1.0,
-            Terms { .. } => kept(-omega.cross(air_momentum).dot(v), power((strips.force, strips.torque), flow)),
-        };
+        let turning_air = kept(-omega.cross(air_momentum).dot(v), power((strips.force, strips.torque), flow));
         PlaneAirLoad {
             strips,
             air_momentum: air_momentum * turning_air,

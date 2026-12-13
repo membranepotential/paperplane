@@ -226,7 +226,7 @@ The film gives the time of each swing and how much smaller each one is than the 
 
 ### How sharp each experiment is
 
-What separates the fold stiffness `κ` = 0.015 N (the model as built) from 0.025 N (the best value of the sources), against the reading errors. A reading is the difference of two heights, so its error is that of one height times 1.4; the mean of three readings divides it by 1.7. The rows of experiment 2 come from the mesh solved with exact angles ([D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)), the probe `the_predictions_for_the_coin_between_two_books`, on its 4 mm mesh with the program's paper (`D` 3.7 and 1.8·10⁻⁴ N·m); the rows of experiment 1 from the elastica of `the_owners_hanging_sheet` (`crates/paper-flight/src/flex/probe/`). Up to 2026-12-11 the rows of experiment 2 came from the mesh with small angles and a correction for the large turn (place B 10.1 / 8.6 / 7.6 / 7.0 mm, place A 30.9 / 29.8 / 28.8 / 28.2 mm).
+What separates the fold stiffness `κ` = 0.015 N (the model as built) from 0.025 N (the best value of the sources), against the reading errors. A reading is the difference of two heights, so its error is that of one height times 1.4; the mean of three readings divides it by 1.7. The rows of experiment 2 come from the mesh solved with exact angles ([D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)), the probe `the_predictions_for_the_coin_between_two_books`, on its 4 mm mesh with the program's paper (`D` 3.7 and 1.8·10⁻⁴ N·m); the rows of experiment 1 from the elastica of `the_owners_hanging_sheet` (`crates/paper-lab/src/bending/`). Up to 2026-12-11 the rows of experiment 2 came from the mesh with small angles and a correction for the large turn (place B 10.1 / 8.6 / 7.6 / 7.0 mm, place A 30.9 / 29.8 / 28.8 / 28.2 mm).
 
 | Experiment | Reading | `κ` 0.015 / 0.025 / 0.045 / 0.075 N | Difference 0.015 to 0.025 N | Error of the mean of 3, by eye / photo | Moved by the paper's `D` | Moved by the setup | Moved by the mesh |
 |---|---|---|---|---|---|---|---|
@@ -328,7 +328,7 @@ A sheet that is held level at a table's edge and hangs under its own weight is t
 
 $$D\,\theta''(s) = -w\,(L - s)\cos\theta, \qquad \theta(0) = 0, \quad \theta'(L) = 0,$$
 
-where `w` = 0.785 N/m² is the weight per area of 80 g/m² paper and `L` the overhang. The drop of the free edge is the integral of `sin θ`. For a small drop this is the beam formula `δ = w L⁴ / (8 D)`; half a sheet hangs too far for it. The solver is `HangingSheet` in `crates/paper-flight/src/flex/probe/sheet.rs`. Its tests check it against the beam formula for a short overhang, and check that the moments balance at every point for half a sheet of soft paper. The table comes from its probe `the_owners_hanging_sheet`, and agrees with the main session's first numbers within 0.1 mm and 2 % in `D`:
+where `w` = 0.785 N/m² is the weight per area of 80 g/m² paper and `L` the overhang. The drop of the free edge is the integral of `sin θ`. For a small drop this is the beam formula `δ = w L⁴ / (8 D)`; half a sheet hangs too far for it. The solver is `HangingSheet` in `crates/paper-flight/src/flex/targets/sheet.rs`. Its tests check it against the beam formula for a short overhang, and check that the moments balance at every point for half a sheet of soft paper. The table comes from its probe `the_owners_hanging_sheet`, and agrees with the main session's first numbers within 0.1 mm and 2 % in `D`:
 
 | Overhang along the long side | Model, `D` 3.7·10⁻⁴ N·m | Model, `D` 1.8·10⁻⁴ N·m | Measured | `D` that fits | Overhang 3 mm shorter / longer |
 |---|---|---|---|---|---|
@@ -359,7 +359,7 @@ What it says: along the long side, his sheet's `D` is about 1.9·10⁻⁴ N·m, 
 
 "The linear drop it stands for" undoes the large turn (see the correction below), so it compares with the model's linear numbers.
 
-**The model's value for his case.** The classic dart right side up, the coin in K, the drop of K against the keel's lower edge, on the probe's 4 mm mesh. Between meshes of 8 mm and 3 mm it changes by 2 % for the firmest hold and by up to 7 % for the books, whose edge falls between mesh points. The preset bends a corner of each wing up by 6° along a line through K's neighbourhood, a crease in the mesh; the photos show no such bend, so the tables use the dart without it (with it, K drops 3 % more). The probe is `the_drop_of_the_rear_corner_in_a_hand` in `crates/paper-flight/src/flex/probe/coin.rs`.
+**The model's value for his case.** The classic dart right side up, the coin in K, the drop of K against the keel's lower edge, on the probe's 4 mm mesh. Between meshes of 8 mm and 3 mm it changes by 2 % for the firmest hold and by up to 7 % for the books, whose edge falls between mesh points. The preset bends a corner of each wing up by 6° along a line through K's neighbourhood, a crease in the mesh; the photos show no such bend, so the tables use the dart without it (with it, K drops 3 % more). The probe is `the_drop_of_the_rear_corner_in_a_hand` in `crates/paper-lab/src/bending/coin.rs`.
 
 How a hand holds the keel is not known. Photo 307564 shows the thumb and fingers pinching the keel walls just below the wings, somewhere ahead of the tail, the keel's lower part free. The probe computes these holds (program's paper, `κ` 0.015 N):
 
@@ -400,7 +400,7 @@ His first wing dropped 22 to 27 mm from 1° below level (the model's numbers fro
 
 ### The coin with exact angles
 
-Added 2026-12-11 with [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending). The tables above come from the mesh with small angles and a correction for the large turn. The same mesh solved with exact angles and lengths needs no correction: the dart first settles under its own weight, then under the coin, and the drop of K is the difference. `κ` is 0.015 N. The probe is `the_coin_on_the_wing_by_mesh_paper_hold_and_stretch` in `crates/paper-flight/src/flex/probe/exact_coin.rs`.
+Added 2026-12-11 with [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending). The tables above come from the mesh with small angles and a correction for the large turn. The same mesh solved with exact angles and lengths needs no correction: the dart first settles under its own weight, then under the coin, and the drop of K is the difference. `κ` is 0.015 N. The probe is `the_coin_on_the_wing_by_mesh_paper_hold_and_stretch` in `crates/paper-lab/src/bending/exact_coin.rs`.
 
 Drop of K in mm on meshes of 12 / 8 / 6 / 4 mm:
 

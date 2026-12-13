@@ -5,7 +5,7 @@ use paper_geom::{Angle, DVec3};
 
 use super::phugoid::Response;
 use super::{Balance, BankAfterError, Glide, Handling, RELEASE_ERROR, ROLLED_OFF, Trim};
-use crate::aero::{Flow, Terms, air_load};
+use crate::aero::{Flow, air_load};
 use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
 
 /// The speed, m/s, at which the scans start. The air force grows with the
@@ -81,15 +81,7 @@ impl Steady<'_> {
             density: self.environment.air_density,
             viscosity: self.environment.kinematic_viscosity,
             params: self.params,
-            terms: Terms::ALL,
         };
-        // Experiment E4, in tests only (`aero/probe.rs`): the balance must
-        // see the same moment as the flight.
-        #[cfg(test)]
-        if let Some(added) = crate::aero::probe::moment().plane_torque(self.model, &flow, self.environment.gravity) {
-            let (force, torque) = air_load(self.model.lattices(), &flow);
-            return (force, torque + added);
-        }
         air_load(self.model.lattices(), &flow)
     }
 

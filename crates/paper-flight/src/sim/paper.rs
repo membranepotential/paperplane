@@ -80,7 +80,7 @@ impl PaperFlight {
 mod tests {
     use super::*;
     use crate::flex::Layers;
-    use crate::flex::checks::{flex_of, preset};
+    use crate::flex::targets::{flex_of, preset};
     use crate::structure::StiffnessParams;
     use crate::{Ending, PHYSICS_DT, RigidState};
     use paper_geom::Angle;

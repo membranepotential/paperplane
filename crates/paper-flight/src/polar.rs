@@ -11,7 +11,7 @@ use serde::Serialize;
 
 #[cfg(test)]
 use crate::aero::air_load;
-use crate::aero::{Flow, ForceParts, StripAirLoads, Terms};
+use crate::aero::{Flow, ForceParts, StripAirLoads};
 use crate::lattice::Strip;
 use crate::{AeroParams, Environment, FlightModel};
 
@@ -126,7 +126,6 @@ impl FlightModel {
                 density: environment.air_density,
                 viscosity: environment.kinematic_viscosity,
                 params,
-                terms: Terms::ALL,
             };
             let upright = |normal: DVec3| normal.z.abs() > normal.y.abs();
             let loads = StripAirLoads::new(self.lattices(), &flow);
@@ -172,7 +171,6 @@ mod tests {
                     density: environment.air_density,
                     viscosity: environment.kinematic_viscosity,
                     params: &params,
-                    terms: Terms::ALL,
                 };
                 let (force, _) = air_load(model.lattices(), &flow);
                 let (lift, drag) = (force.dot(DVec3::new(sin, cos, 0.0)), force.dot(DVec3::new(-cos, sin, 0.0)));

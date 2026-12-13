@@ -178,12 +178,6 @@ impl AirLoad {
             attached = StripLoad { surface: self.surface, force, torque, normal_force, lever };
         }
         let (lever, turning_drag) = (self.separated_lever, self.turning_drag);
-        // Experiment E4, in tests only: the moment of Andersen and others in
-        // place of the model's own (`aero/probe.rs`). Without the switch the
-        // three values stay as they are.
-        #[cfg(test)]
-        let (attached, lever, turning_drag) =
-            super::probe::moment().at_mid_chord(centre, attached, self.separated, lever, turning_drag);
         // Friction and rotational lift both act at the middle of the strip.
         let at_centre = self.friction + self.rotational_lift;
         let rest = StripLoad {

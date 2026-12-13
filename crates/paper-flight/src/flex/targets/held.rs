@@ -8,16 +8,15 @@
 use paper_fold::fixtures::flat_sheet;
 
 use super::*;
-use crate::flex::checks::{holding, weight};
 use crate::flex::energy::balance::{Balance, HeldMesh, NoBalance};
 use crate::flex::energy::exact::ExactSprings;
 
 /// The side of the square patch of the sheet that the hold grips, metres.
-const GRIP: f64 = 0.030;
+pub const GRIP: f64 = 0.030;
 
 /// Where the sheet is held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Hold {
+pub enum Hold {
     /// A square of [`GRIP`] in one corner.
     Corner,
     /// A strip of [`GRIP`] by twice that at the middle of a short edge.
@@ -29,7 +28,7 @@ impl Hold {
 
     /// Whether the hold grips the point `p` of the flat sheet (long side
     /// along `x`, centre at the origin).
-    fn grips(self, p: DVec3) -> bool {
+    pub fn grips(self, p: DVec3) -> bool {
         let near_the_edge = p.x < -0.1485 + GRIP + 1e-4;
         match self {
             Hold::Corner => near_the_edge && p.z < -0.105 + GRIP + 1e-4,
@@ -39,7 +38,7 @@ impl Hold {
 }
 
 /// The held sheet on a mesh.
-pub(super) struct HeldSheet {
+pub struct HeldSheet {
     pub mesh: MeshModel,
     pub held: Vec<HeldAxes>,
 }
@@ -91,7 +90,7 @@ impl HeldSheet {
 
 /// How a shape of a flat sheet is bent.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Bend {
+pub struct Bend {
     /// The furthest any point has moved, metres.
     pub moved: f64,
     /// The largest turn of a triangle from the flat sheet, degrees.
@@ -105,7 +104,7 @@ pub(super) struct Bend {
     pub two_way: f64,
 }
 
-pub(super) fn bend_of(mesh: &MeshModel, x: &[DVec3]) -> Bend {
+pub fn bend_of(mesh: &MeshModel, x: &[DVec3]) -> Bend {
     let rest = mesh.rest();
     let mut around = vec![0.0; x.len()];
     let mut sides: std::collections::BTreeMap<(usize, usize), usize> = std::collections::BTreeMap::new();
@@ -130,7 +129,7 @@ pub(super) fn bend_of(mesh: &MeshModel, x: &[DVec3]) -> Bend {
 
 /// The shares of the weight of the tables and tests: the reference's largest
 /// slope passes 30° inside them for both holds.
-pub(super) const SHARES: [f64; 8] = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5];
+pub const SHARES: [f64; 8] = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5];
 
 /// A sheet held at a corner or at an edge bends as paper that cannot
 /// stretch: in one direction at every point, and by the same amount
@@ -179,44 +178,4 @@ fn a_held_sheet_bends_one_way_and_as_paper_that_cannot_stretch() {
             paper.moved
         );
     }
-}
-
-/// The held sheet by hold, mesh edge, stretch stiffness and load: the mesh
-/// with exact angles beside the mesh with small angles.
-#[test]
-#[ignore = "prints an investigation, asserts nothing"]
-fn the_held_sheet_by_mesh_and_load() {
-    let mut cases = Vec::new();
-    for hold in Hold::BOTH {
-        for (edge, stretch) in [(0.012, 1.0), (0.012, 4.0), (0.012, 0.25), (0.008, 1.0), (0.006, 1.0), (0.004, 1.0)] {
-            cases.push((hold, edge, stretch));
-        }
-    }
-    println!(
-        "hold | edge mm | E·t × | points | share of the weight | moved mm | slope ° | two-way sr | linear: moved mm | slope ° | two-way sr | factors"
-    );
-    // A row is printed as soon as it is known: the finest meshes take minutes.
-    on_many_cores(cases, |(hold, edge, stretch)| {
-        let sheet = HeldSheet::new(hold, edge);
-        let head = format!("{hold:?} | {:.0} | {stretch} | {}", edge * 1e3, sheet.mesh.rest().len());
-        for (share, balance) in SHARES.iter().zip(sheet.reference(&SHARES, stretch)) {
-            let linear = bend_of(&sheet.mesh, &sheet.linear(*share));
-            match balance {
-                Ok(balance) => {
-                    let bend = bend_of(&sheet.mesh, balance.shape());
-                    println!(
-                        "{head} | {share} | {:.1} | {:.1} | {:.4} | {:.1} | {:.1} | {:.4} | {}",
-                        bend.moved * 1e3,
-                        bend.slope,
-                        bend.two_way,
-                        linear.moved * 1e3,
-                        linear.slope,
-                        linear.two_way,
-                        balance.factors
-                    );
-                }
-                Err(why) => println!("{head} | {share} | {why:?}"),
-            }
-        }
-    });
 }

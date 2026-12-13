@@ -6,50 +6,49 @@ use std::time::Instant;
 
 use super::sheet::{HangingSheet, WEIGHT_80};
 use super::*;
-use crate::flex::checks::{beam_sag, flat_sheet, holding, weight};
 use crate::flex::energy::balance::HeldMesh;
 use crate::flex::energy::exact::ExactSprings;
 
 /// The length of sheet that lies held on the table behind its edge, metres.
-const ON_THE_TABLE: f64 = 0.030;
+pub const ON_THE_TABLE: f64 = 0.030;
 
 /// A sheet `width` wide of bending stiffness `d` with `overhang` beyond the
 /// table's edge, on a mesh of `edge`, all in metres and N·m.
 #[derive(Debug, Clone, Copy)]
-struct Hanging {
-    width: f64,
-    overhang: f64,
-    d: f64,
-    edge: f64,
+pub struct Hanging {
+    pub width: f64,
+    pub overhang: f64,
+    pub d: f64,
+    pub edge: f64,
     /// The stretch stiffness of the paper is multiplied by this.
-    stretch: f64,
+    pub stretch: f64,
 }
 
 /// What the mesh of a [`Hanging`] sheet did in balance.
-struct Hung {
-    points: usize,
+pub struct Hung {
+    pub points: usize,
     /// The mean drop of the points of the free edge, metres.
-    drop: f64,
+    pub drop: f64,
     /// The drop of the middle of the free edge, where the owner reads it.
-    middle: f64,
+    pub middle: f64,
     /// The same by the stiffness matrix of the build, with small angles.
-    linear: f64,
-    factors: usize,
-    seconds: f64,
+    pub linear: f64,
+    pub factors: usize,
+    pub seconds: f64,
 }
 
 impl Hung {
     /// The bending stiffness that the mesh shows with small angles, as a
     /// share of the `d` it was built with: the beam formula's drop over the
     /// drop of the stiffness matrix.
-    fn stiffness_shown(&self, hanging: &Hanging) -> f64 {
+    pub fn stiffness_shown(&self, hanging: &Hanging) -> f64 {
         beam_sag(WEIGHT_80, hanging.overhang, hanging.d) / self.linear
     }
 }
 
 impl Hanging {
     /// `None` if the mesh finds no balance.
-    fn hang(self) -> Option<Hung> {
+    pub fn hang(self) -> Option<Hung> {
         let mesh = flat_sheet(ON_THE_TABLE, self.overhang, self.width, self.d, self.edge);
         let held = holding(&mesh, |x| x.x <= 1e-9);
         let (rest, load) = (mesh.rest(), weight(&mesh));
@@ -73,142 +72,6 @@ impl Hanging {
             factors: balance.factors,
             seconds: clock.elapsed().as_secs_f64(),
         })
-    }
-}
-
-/// The hanging sheet by width (strips and the whole sheet), overhang, paper,
-/// mesh edge and stretch stiffness, against the elastica with the strip's
-/// stiffness `D` and with the plate's, `D / (1 − ν²)` at the mesh's
-/// Poisson's ratio of 1/3.
-#[test]
-#[ignore = "prints an investigation, asserts nothing"]
-fn the_hanging_sheet_by_mesh_and_width() {
-    let mm = |x: f64| x * 1e3;
-    let mut cases = Vec::new();
-    let coarse = [0.012, 0.008, 0.006, 0.004, 0.003];
-    let widths: [(f64, &[f64]); 6] = [
-        (0.001, &[0.0005, 0.00033, 0.00025]),
-        (0.002, &[0.001, 0.00067, 0.0005]),
-        (0.004, &[0.002, 0.00133, 0.001]),
-        (0.006, &[0.003, 0.002, 0.0015, 0.001]),
-        (0.024, &[0.012, 0.008, 0.006, 0.004, 0.003, 0.002, 0.0015]),
-        (0.210, &coarse),
-    ];
-    for (width, edges) in widths {
-        for (overhang, d) in [(0.074, 1.9e-4), (0.100, 1.9e-4), (0.1485, 1.9e-4), (0.1485, 3.0e-4)] {
-            for &edge in edges {
-                for stretch in [1.0, 4.0, 0.25] {
-                    if stretch == 1.0 || (width > 0.2 && edge > 0.0035) {
-                        cases.push(Hanging { width, overhang, d, edge, stretch });
-                    }
-                }
-            }
-        }
-    }
-    let hung = on_many_cores(cases.clone(), Hanging::hang);
-    println!(
-        "width mm | overhang mm | D N·m | edge mm | E·t × | points | drop mm | middle mm | elastica D mm | drop / elastica | elastica 1.125 D mm | drop / that | linear mesh mm | factors | s"
-    );
-    for (case, hung) in cases.iter().zip(hung) {
-        let strip = HangingSheet::new(WEIGHT_80, case.overhang, case.d).drop();
-        let plate = HangingSheet::new(WEIGHT_80, case.overhang, case.d * 1.125).drop();
-        let head = format!(
-            "{:.0} | {:.1} | {:.1e} | {:.0} | {}",
-            mm(case.width),
-            mm(case.overhang),
-            case.d,
-            mm(case.edge),
-            case.stretch
-        );
-        match hung {
-            Some(h) => println!(
-                "{head} | {} | {:.2} | {:.2} | {:.2} | {:.3} | {:.2} | {:.3} | {:.1} | {} | {:.2}",
-                h.points,
-                mm(h.drop),
-                mm(h.middle),
-                mm(strip),
-                h.drop / strip,
-                mm(plate),
-                h.drop / plate,
-                mm(h.linear),
-                h.factors,
-                h.seconds
-            ),
-            None => println!("{head} | no balance"),
-        }
-    }
-}
-
-/// Experiment 1 of `docs/flight/measurements.md` with the program's paper:
-/// the whole sheet with 74 or 100 mm over the table's edge, bent along its
-/// long side (direction A, 210 mm wide, 3.7·10⁻⁴ N·m) or along its short
-/// side (direction B, 297 mm wide, 1.8·10⁻⁴ N·m), by mesh edge. The sheet
-/// of this probe has the stiffness of the bent direction in both
-/// directions; the other one acts only near the sheet's two free sides.
-#[test]
-#[ignore = "prints an investigation, asserts nothing"]
-fn the_programs_sheet_hanging_in_both_directions() {
-    let mut cases = Vec::new();
-    for (width, d) in [(0.210, 3.7e-4), (0.297, 1.8e-4)] {
-        for overhang in [0.074, 0.100] {
-            for edge in [0.008, 0.006, 0.004, 0.003] {
-                cases.push(Hanging { width, overhang, d, edge, stretch: 1.0 });
-            }
-        }
-    }
-    let hung = on_many_cores(cases.clone(), Hanging::hang);
-    println!("width mm | D N·m | overhang mm | edge mm | drop mm | strip's elastica mm | plate's elastica mm");
-    for (case, hung) in cases.iter().zip(hung) {
-        let elastica = |d: f64| HangingSheet::new(WEIGHT_80, case.overhang, d).drop() * 1e3;
-        println!(
-            "{:.0} | {:.1e} | {:.0} | {:.0} | {} | {:.2} | {:.2}",
-            case.width * 1e3,
-            case.d,
-            case.overhang * 1e3,
-            case.edge * 1e3,
-            hung.map_or("no balance".to_owned(), |h| format!("{:.2}", h.drop * 1e3)),
-            elastica(case.d),
-            elastica(case.d / (1.0 - MESH_POISSON * MESH_POISSON))
-        );
-    }
-}
-
-/// A narrow strip by the number of triangles across it (review R23,
-/// finding 3): the exact drop against the elastica with `D`, the stiffness
-/// that the mesh shows with small angles as a share of `D`, the first over
-/// the second (the review's ratio), and the exact drop against the elastica
-/// with the stiffness that the mesh shows.
-#[test]
-#[ignore = "prints an investigation, asserts nothing"]
-fn a_narrow_hanging_strip_by_the_triangles_across_it() {
-    let mut cases = Vec::new();
-    for (width, overhang, d) in [(0.002, 0.074, 1.9e-4), (0.002, 0.1485, 3.0e-4), (0.001, 0.074, 1.9e-4)] {
-        for across in [2, 3, 4, 5, 6, 8, 10] {
-            cases.push((across, Hanging { width, overhang, d, edge: width / f64::from(across), stretch: 1.0 }));
-        }
-    }
-    let hung = on_many_cores(cases.clone(), |(_, case)| case.hang());
-    println!(
-        "width mm | overhang mm | D N·m | across | points | drop mm | drop / elastica(D) | stiffness shown / D | their product | drop / elastica(stiffness shown)"
-    );
-    for ((across, case), hung) in cases.iter().zip(hung) {
-        let head = format!("{:.0} | {:.1} | {:.1e} | {across}", case.width * 1e3, case.overhang * 1e3, case.d);
-        match hung {
-            Some(h) => {
-                let shown = h.stiffness_shown(case);
-                let elastica = |d: f64| HangingSheet::new(WEIGHT_80, case.overhang, d).drop();
-                println!(
-                    "{head} | {} | {:.2} | {:.4} | {:.4} | {:.4} | {:.4}",
-                    h.points,
-                    h.drop * 1e3,
-                    h.drop / elastica(case.d),
-                    shown,
-                    h.drop / elastica(case.d) * shown,
-                    h.drop / elastica(case.d * shown)
-                );
-            }
-            None => println!("{head} | no balance"),
-        }
     }
 }
 
@@ -237,10 +100,10 @@ fn a_narrow_hanging_strip_by_the_triangles_across_it() {
 // is 3 mm: a strip of 2 mm is narrow, the owner's sheet of 210 mm is wide.
 
 /// Poisson's ratio of the mesh of hinges (D47).
-const MESH_POISSON: f64 = 1.0 / 3.0;
+pub const MESH_POISSON: f64 = 1.0 / 3.0;
 
 /// The drop of the free edge over the elastica's, less one.
-fn off_the_elastica(hanging: Hanging, d_of_the_elastica: f64) -> f64 {
+pub fn off_the_elastica(hanging: Hanging, d_of_the_elastica: f64) -> f64 {
     let hung = hanging.hang().expect("a balance");
     hung.drop / HangingSheet::new(WEIGHT_80, hanging.overhang, d_of_the_elastica).drop() - 1.0
 }

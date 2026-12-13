@@ -61,6 +61,7 @@ paper-app ─────▶ paper-render ──┐
     │                           ├──▶ paper-fold ──▶ paper-geom
     └──────────▶ paper-flight ──┘
 paper-cli ─────▶ paper-flight, paper-fold
+paper-lab ─────▶ paper-flight (feature lab), paper-fold, paper-geom
 ```
 
 | Crate | Content | Doc |
@@ -71,6 +72,7 @@ paper-cli ─────▶ paper-flight, paper-fold
 | [paper-render](crates/paper-render/CLAUDE.md) | wgpu renderer | [rendering](docs/rendering/README.md) |
 | [paper-app](crates/paper-app/CLAUDE.md) | Window, input, the two stages | [architecture](docs/architecture/README.md) |
 | [paper-cli](crates/paper-cli/CLAUDE.md) | Command-line tool without graphics | [architecture](docs/architecture/README.md) |
+| [paper-lab](crates/paper-lab/CLAUDE.md) | Experiments that use the flight model without changing it (D131); no public interface | [architecture](docs/architecture/README.md#d131-experiments-live-in-paper-lab-or-on-a-branch) |
 
 - `paper-geom`, `paper-fold` and `paper-flight` are the core. They must not depend on windows, GPUs, the browser, clocks or the file system.
 - A crate depends only on the crates the arrows above point to. A new arrow is a design decision and needs a decision record.

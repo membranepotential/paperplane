@@ -12,8 +12,6 @@
 //! D106).
 
 use super::*;
-use crate::flex::energy::exact::ExactSprings;
-use crate::flex::modes::mass_dot;
 
 /// Bending shapes with the energy that couples them.
 pub(super) struct Coupled {
@@ -261,7 +259,6 @@ pub(super) fn with_shapes(stiffness: &BlockMatrix, masses: &[f64], modes: &[Mode
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::flex::checks::{flat_sheet, holding};
 
     /// The force and the second derivative of the coupled energy are its
     /// derivatives, by central differences.

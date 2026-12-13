@@ -14,21 +14,21 @@
 //! the shape coordinates with the rigid body (`run`, D46); folding up
 //! (D49) is part of the flight in `sim`.
 
-mod air;
-mod energy;
-mod mesh;
-mod model;
-mod modes;
-mod motion;
+pub(crate) mod air;
+pub(crate) mod energy;
+pub(crate) mod mesh;
+pub(crate) mod model;
+pub(crate) mod modes;
+pub(crate) mod motion;
 pub(crate) mod run;
-mod shape;
-mod sparse;
+pub(crate) mod shape;
+pub(crate) mod sparse;
 mod triangulate;
 
 #[cfg(test)]
 pub(crate) mod checks;
-#[cfg(test)]
-mod probe;
+#[cfg(any(test, feature = "lab"))]
+pub mod targets;
 
 use paper_geom::Angle;
 use serde::Serialize;
@@ -44,7 +44,7 @@ pub(crate) use run::Flexing;
 pub(crate) use shape::Coordinates;
 pub use shape::{ReleaseShape, Shape};
 pub(crate) use sparse::BlockMatrix;
-#[cfg(test)]
+#[cfg(any(test, feature = "lab"))]
 pub(crate) use sparse::HeldAxes;
 
 /// The most shape coordinates a plane gets (D46).

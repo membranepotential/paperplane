@@ -18,7 +18,7 @@ use crate::structure::joints::{Joint, shared_edges};
 use crate::structure::panel::PanelFrame;
 
 /// The edge of the triangles, metres (D47). 578 points on the classic dart.
-pub(crate) const MESH_EDGE: f64 = 0.012;
+pub const MESH_EDGE: f64 = 0.012;
 
 /// Paper points closer than this, metres, are one point. The shortest joint
 /// the stiffness check knows (`SHORTEST_JOINT` in `joints.rs`).
@@ -31,7 +31,7 @@ const CLEARANCE: f64 = 0.45;
 
 /// One point of the mesh.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct MeshPoint {
+pub struct MeshPoint {
     /// Where the point lies in the stiff shape, body frame, metres. A point
     /// on a joint lies between the places its panels give it: the layers of
     /// a stack lie a little apart.
@@ -44,7 +44,7 @@ pub(crate) struct MeshPoint {
 
 /// One triangle of one panel.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Triangle {
+pub struct Triangle {
     /// Indices of [`Mesh::points`], counter-clockwise seen from where the
     /// panel's normal points.
     pub corners: [usize; 3],
@@ -65,7 +65,7 @@ impl Triangle {
 
 /// The mesh of a plane.
 #[derive(Debug, Clone)]
-pub(crate) struct Mesh {
+pub struct Mesh {
     pub points: Vec<MeshPoint>,
     pub triangles: Vec<Triangle>,
     /// Per panel: the points of its triangles, ascending.
@@ -74,7 +74,7 @@ pub(crate) struct Mesh {
 
 /// A panel that could not be cut into triangles: index into the panels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct MeshError {
+pub struct MeshError {
     pub panel: usize,
 }
 

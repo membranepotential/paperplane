@@ -53,7 +53,7 @@ const SEARCH_SLACK: f64 = 0.024;
 /// body point `x` moves by `at_origin + turn × x`, metres per metre of mode
 /// size, and it turns by `turn`, radians per metre.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) struct ModeMotion {
+pub struct ModeMotion {
     pub at_origin: DVec3,
     pub turn: DVec3,
 }
@@ -84,7 +84,7 @@ impl ModeMotion {
 
 /// How the paper under the strips of one lattice moves in each mode: per
 /// strip, per mode.
-pub(crate) type Footprint = Vec<Vec<ModeMotion>>;
+pub type Footprint = Vec<Vec<ModeMotion>>;
 
 /// The footprint of each of `lattices` on the paper of `mesh` in the stiff
 /// shape, for the `modes`: the rigid motion that fits the mesh under each
@@ -179,7 +179,7 @@ impl<'a> MeshPaper<'a> {
 
 /// The barycentric weights of the point of the triangle `corners` that lies
 /// closest to `p` (Ericson, "Real-Time Collision Detection", 2005, 5.1.5).
-pub(super) fn closest_on_triangle(p: DVec3, [a, b, c]: [DVec3; 3]) -> [f64; 3] {
+pub fn closest_on_triangle(p: DVec3, [a, b, c]: [DVec3; 3]) -> [f64; 3] {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
     if d1 <= 0.0 && d2 <= 0.0 {
@@ -263,7 +263,7 @@ pub(crate) type Work = [f64; COORDINATE_ROOM];
 /// part then counts with no change until the next renewal. The buffers stay
 /// from one renewal to the next, so a renewal allocates nothing.
 #[derive(Debug, Clone)]
-pub(crate) struct LatticeChanges {
+pub struct LatticeChanges {
     changes: [Vec<(DVec3, DVec3)>; 6],
     taking_part: [bool; 6],
     /// Room for the renewal: the motion of the paper under each strip, and
@@ -316,7 +316,7 @@ impl LatticeChanges {
 
 /// The lattices of a flight model with the footprints of the modes on them.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct BentAir<'a> {
+pub struct BentAir<'a> {
     pub lattices: &'a [Lattice; 6],
     pub footprints: &'a [Footprint],
 }
@@ -324,7 +324,7 @@ pub(crate) struct BentAir<'a> {
 /// The bending at one moment: sizes, metres, and rates, m/s, of the shape
 /// coordinates.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Bend<'a> {
+pub struct Bend<'a> {
     pub sizes: &'a [f64],
     pub rates: &'a [f64],
 }
@@ -332,7 +332,7 @@ pub(crate) struct Bend<'a> {
 /// The air load on a group of strips: force and torque about the centre of
 /// mass, body frame, and the work on each shape coordinate.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Load {
+pub struct Load {
     pub force: DVec3,
     pub torque: DVec3,
     pub work: Work,
@@ -379,7 +379,7 @@ fn poses<'a>(
 /// blend"), with the work on the shape coordinates counted in the power of
 /// each group of loads: the guard counts the energy of the shape as well
 /// (D46). Also the share of the loads that the guard kept.
-pub(crate) fn bent_load(air: BentAir, flow: &Flow, bend: Bend, changes: &LatticeChanges) -> (Load, f64) {
+pub fn bent_load(air: BentAir, flow: &Flow, bend: Bend, changes: &LatticeChanges) -> (Load, f64) {
     let [attached, rest] = groups(air, strip_parts(air.lattices, flow, poses(air, bend, changes)));
     let guard = EnergyGuard::new(attached.power(flow, bend.rates), rest.power(flow, bend.rates));
     let (attached, rest) = (attached.scaled(guard.attached), rest.scaled(guard.rest));
@@ -411,7 +411,6 @@ fn groups(air: BentAir, parts: impl Iterator<Item = StripParts>) -> [Load; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::aero::Terms;
 
     #[test]
     fn the_closest_point_of_a_triangle_is_found_inside_and_on_its_edges() {
@@ -443,7 +442,7 @@ mod tests {
     /// of that motion.
     #[test]
     fn paper_that_moves_as_a_rigid_body_feels_the_air_of_the_stiff_plane() {
-        let plane = super::super::checks::preset("classic_dart");
+        let plane = super::super::targets::preset("classic_dart");
         let model = crate::FlightModel::new(&plane).unwrap();
         let footprints = rigid_footprints(model.lattices());
         let air = BentAir { lattices: model.lattices(), footprints: &footprints };
@@ -454,7 +453,6 @@ mod tests {
             density: 1.225,
             viscosity: 1.4607e-5,
             params: &params,
-            terms: Terms::ALL,
         };
         let sizes = [0.0; 3];
         let rates = [0.3, -0.7, 0.4];

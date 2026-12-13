@@ -4,7 +4,7 @@ Run: python3 docs/flight/img/measurement_figures.py
 
 The classic dart's sizes come from the flight model (the preset classic_dart.ron,
 printed by `the_drop_of_the_rear_corner_in_a_hand` in
-crates/paper-flight/src/flex/probe/coin.rs): the wing fold is 302.8 mm long, the wing's
+crates/paper-flight/src/flex/targets/coin.rs): the wing fold is 302.8 mm long, the wing's
 rear corner lies 45.0 mm from the fold and 8.9 mm behind the fold's rear end, the
 widest point 53.6 mm from the fold and 33.7 mm in front of it, the keel is 57.9 mm
 deep at the tail. Every figure has a light background of its own and dark strokes,

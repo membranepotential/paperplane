@@ -34,18 +34,12 @@ use super::{Flow, StripParts};
 /// where both powers vanish the loads vanish as well. No load is switched by
 /// its sign. See the doc, "The blend".
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct EnergyGuard {
+pub struct EnergyGuard {
     pub attached: f64,
     pub rest: f64,
 }
 
 impl EnergyGuard {
-    /// A guard that keeps every load: for a flow whose [`Terms`] leave the
-    /// guard out.
-    ///
-    /// [`Terms`]: super::Terms
-    pub(crate) const OFF: EnergyGuard = EnergyGuard { attached: 1.0, rest: 1.0 };
-
     /// `attached` and `rest` are the powers that the two groups of loads put
     /// into the motion, in watts; negative while they take energy out.
     pub(crate) fn new(attached: f64, rest: f64) -> EnergyGuard {
@@ -100,7 +94,7 @@ pub(super) fn group_sums(parts: impl Iterator<Item = StripParts>) -> GroupSums {
 
 /// The power that a load puts into the motion of the plane through the air,
 /// in watts.
-pub(crate) fn power((force, torque): (DVec3, DVec3), flow: &Flow) -> f64 {
+pub fn power((force, torque): (DVec3, DVec3), flow: &Flow) -> f64 {
     torque.dot(flow.omega) - force.dot(flow.air)
 }
 

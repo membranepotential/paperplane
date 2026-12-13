@@ -57,7 +57,7 @@ impl Shape {
 /// that the step of a flexible flight allocates nothing; it reads as a
 /// slice of the plane's coordinates only.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Coordinates {
+pub struct Coordinates {
     len: usize,
     values: [f64; COORDINATE_ROOM],
 }

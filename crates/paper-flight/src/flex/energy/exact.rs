@@ -15,6 +15,7 @@
 //!   [`Springs::energy`] measures along the normal of the stiff shape, which
 //!   is the same to first order.
 
+#[cfg(feature = "lab")]
 mod strains;
 
 use paper_geom::{DMat3, DVec3};
@@ -28,10 +29,11 @@ use crate::linalg::outer;
 /// The mesh has glued layers. The exact tie is built for loose layers only:
 /// every case of D105 has them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct GluedLayers;
+pub struct GluedLayers;
 
 /// The springs of a mesh with their exact energy.
-pub(crate) struct ExactSprings<'a> {
+#[derive(Debug)]
+pub struct ExactSprings<'a> {
     springs: &'a Springs,
     /// The stretch stiffness `E·t` of the paper is multiplied by this.
     stretch_factor: f64,
@@ -260,8 +262,9 @@ impl<'a> Blocks<'a> {
 mod tests {
     use super::*;
     use crate::FlightModel;
-    use crate::flex::checks::{preset, wobble};
+    use crate::flex::checks::wobble;
     use crate::flex::model::MeshModel;
+    use crate::flex::targets::preset;
     use crate::flex::{Kind, MESH_EDGE};
     use crate::linalg::assert_slope;
     use crate::structure::StiffnessParams;
@@ -291,7 +294,7 @@ mod tests {
         let (built, mine) = (mesh.stiffness.form(&v, &w), exact.tangent(&rest).form(&v, &w));
         assert!((built - mine).abs() < 1e-4 * built.abs(), "{built} against {mine}");
         // The stretch and the hinges alone: a sheet without layers on each other.
-        let sheet = crate::flex::checks::flat_sheet(0.0, 0.08, 0.04, 2.6e-4, 0.01);
+        let sheet = crate::flex::targets::flat_sheet(0.0, 0.08, 0.04, 2.6e-4, 0.01);
         assert_eq!(sheet.springs.tie_count(), 0);
         let exact = ExactSprings::new(&sheet.springs).unwrap();
         let (v, w) = (wobble(sheet.rest().len(), 1, 1.0), wobble(sheet.rest().len(), 2, 1.0));

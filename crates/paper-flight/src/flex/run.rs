@@ -132,52 +132,12 @@ impl Flexing {
     fn accelerations_with(&self, damping: f64, sizes: &[f64], rates: &[f64], work: &Work) -> Coordinates {
         let n = sizes.len();
         let modes = self.model.modes();
-        #[cfg(test)]
-        let extra = extra_spring().map(|spring| (spring.force)(sizes));
         let forces = Coordinates::from_fn(n, |k| {
             let (mass, squared) = (modes[k].mass, modes[k].stiffness);
-            let force = work[k] - 2.0 * damping * mass * squared.sqrt() * rates[k] - mass * squared * sizes[k];
-            #[cfg(test)]
-            let force = force - extra.as_ref().map_or(0.0, |extra| extra[k]);
-            force
+            work[k] - 2.0 * damping * mass * squared.sqrt() * rates[k] - mass * squared * sizes[k]
         });
         Coordinates::from_fn(n, |k| (0..n).map(|l| self.inverse_mass[k * n + l] * forces[l]).sum())
     }
-}
-
-/// Experiments only (D106, `docs/flight/next-model.md`): a spring between
-/// the bending shapes beside their own springs, for flights on the thread
-/// that sets it. No build of the program has it.
-#[cfg(test)]
-pub(crate) struct ExtraSpring {
-    /// The force of the spring on each shape at the sizes given, newtons.
-    pub force: PerShape,
-    /// The sizes at which the shapes' own springs and this one balance the
-    /// work of a load on each shape.
-    pub balance: PerShape,
-}
-
-/// A number per bending shape from a number per bending shape.
-#[cfg(test)]
-pub(crate) type PerShape = Box<dyn Fn(&[f64]) -> Vec<f64>>;
-
-#[cfg(test)]
-thread_local! {
-    static EXTRA_SPRING: std::cell::RefCell<Option<std::rc::Rc<ExtraSpring>>> = const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(test)]
-fn extra_spring() -> Option<std::rc::Rc<ExtraSpring>> {
-    EXTRA_SPRING.with(|spring| spring.borrow().clone())
-}
-
-/// `run` with every bending flight of this thread flown with `spring`.
-#[cfg(test)]
-pub(crate) fn with_extra_spring<R>(spring: ExtraSpring, run: impl FnOnce() -> R) -> R {
-    EXTRA_SPRING.with(|slot| *slot.borrow_mut() = Some(std::rc::Rc::new(spring)));
-    let result = run();
-    EXTRA_SPRING.with(|slot| *slot.borrow_mut() = None);
-    result
 }
 
 /// The sizes of the shape coordinates at which the modes of `model` balance
@@ -185,7 +145,7 @@ pub(crate) fn with_extra_spring<R>(spring: ExtraSpring, run: impl FnOnce() -> R)
 /// Q_k(q)` (D61). `Q_k(q)` is the air load of the bent plane, with the
 /// change by the bending solved anew for each shape, so a wing that turns up
 /// carries less. `None` if the rounds do not settle.
-pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
+pub fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
     let n = model.coordinates();
     let rates = vec![0.0; n];
     let mut sizes = vec![0.0; n];
@@ -193,12 +153,6 @@ pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
         let bend = Bend { sizes: &sizes, rates: &rates };
         let (load, _) = bent_load(model.air(), flow, bend, &LatticeChanges::new(model.air(), flow, bend));
         let answer = model.modes().iter().zip(load.work).map(|(mode, work)| work / (mode.mass * mode.stiffness));
-        #[cfg(test)]
-        let answer = match extra_spring() {
-            Some(spring) => (spring.balance)(&load.work[..n]),
-            None => answer.collect::<Vec<f64>>(),
-        }
-        .into_iter();
         let steps: Vec<f64> = answer.zip(&sizes).map(|(target, size)| target - size).collect();
         if !steps.iter().all(|step| step.is_finite()) {
             return None;
@@ -215,8 +169,7 @@ pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
 mod tests {
     use super::*;
     use crate::PHYSICS_DT;
-    use crate::aero::Terms;
-    use crate::flex::checks::{flex_of, preset};
+    use crate::flex::targets::{flex_of, preset};
     use crate::flex::{COORDINATE_ROOM, Layers, MAX_SHAPE_COORDINATES};
     use crate::structure::StiffnessParams;
 
@@ -351,7 +304,6 @@ mod tests {
             density: 1.225,
             viscosity: 1.4607e-5,
             params: &params,
-            terms: Terms::ALL,
         };
         let mut flexing = Flexing::new(flex.clone(), &flow);
         let mut push = |rates: Vec<f64>| -> Work {
@@ -391,7 +343,6 @@ mod tests {
             density: 1.225,
             viscosity: 1.4607e-5,
             params: &params,
-            terms: Terms::ALL,
         };
         let at_rest = bent_load(
             all.air(),
@@ -435,7 +386,6 @@ mod tests {
             density: 0.0,
             viscosity: 1.4607e-5,
             params: &params,
-            terms: Terms::ALL,
         };
         let flexing = Flexing::new(model.clone(), &no_air);
         let n = model.coordinates();

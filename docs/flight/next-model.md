@@ -112,7 +112,7 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
 
 ### E3: the dart under the air's load at release
 
-Run 2026-12-11 with the reference of [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending). It is an experiment: the probe `the_owners_dart_under_the_air_at_release` in `crates/paper-flight/src/flex/probe/release_load.rs` prints the table and asserts nothing, and nothing in the program changed.
+Run 2026-12-11 with the reference of [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending). It is an experiment: the probe `the_owners_dart_under_the_air_at_release` in `crates/paper-lab/src/bending/release_load.rs` prints the table and asserts nothing, and nothing in the program changed.
 
 **The case.** The owner's dart (`tests/fixtures/owners_dart.ron`) at the moment of release, thrown as he threw it (16.8° up, the nose 2° above the path) at 10, 15, 20 and 25 m/s, on the flight's 12 mm mesh (580 points). The number is the largest turn of a part against the paper across its fold line, the program's measure ([D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches)).
 
@@ -214,7 +214,9 @@ So the answer to the review's question is: on five presets yes, on two no, on on
 
 ### E2: the coupled modes with two exact shapes
 
-Run on 2026-12-11, and run again the same day after review R23 found two faults in the first run. It is an experiment: the code is test code (`crates/paper-flight/src/flex/probe/candidate.rs` and `coupled.rs`), it is not wired into the throw screen, and no default changed. The test is `candidate_1_of_d106_passes_the_test_set_for_a_method`; it is ignored with its result.
+Run on 2026-12-11, and run again the same day after review R23 found two faults in the first run. It is an experiment: the code was test code (`crates/paper-flight/src/flex/probe/candidate.rs` and `coupled.rs`), it is not wired into the throw screen, and no default changed.
+
+**Where the code is.** The candidate flies with a spring between its shapes that the flight model does not have, so it changes the model and lives on the local branch `experiment/e2`, at commit `6e52139` ([D131](../architecture/README.md#d131-experiments-live-in-paper-lab-or-on-a-branch)). The coupled shapes it is built from use the model without changing it: `crates/paper-lab/src/bending/coupled.rs`. The test is `candidate_1_of_d106_passes_the_test_set_for_a_method`; it is ignored with its result.
 
 **The candidate.** The program's 8 bending shapes with the stretching they cause (the fourth-order coupling of [D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)'s table), and two more shapes in the set: balanced shapes of the mesh with exact angles. For the dart in the air these are its shapes under the air's load at release at 25 m/s and in the glide. A held sheet and a held dart have no release and no glide. There the two shapes are the exact shapes of the same case under the largest load of the test and under a light one: for the sheet the load at which it slopes by 30° and a tenth of it, for the coin the dart with the coin at place A and under its own weight.
 
@@ -272,7 +274,9 @@ Cost, the owner's throw at 10 m/s, three times in one job on the rented machine:
 
 ### E4: the moment of Andersen and others in place of the lift's arm
 
-Run 2026-12-12 on the branch `e4-lift-arm`. It is an experiment: the probes in `crates/paper-flight/src/sim/probe.rs` print and assert nothing, the switch in `crates/paper-flight/src/aero/probe.rs` exists only in builds for tests, and nothing in the program changed. **Outcome: the test fails. With the paper's moment no plate tumbles.**
+Run 2026-12-12 on the branch `e4-lift-arm`. It is an experiment: the probes in `crates/paper-flight/src/sim/probe.rs` print and assert nothing, the switch in `crates/paper-flight/src/aero/probe.rs` existed only in builds for tests, and nothing in the program changed.
+
+**Where the code is.** On the local branch `experiment/e4`, at commit `6e52139` ([D131](../architecture/README.md#d131-experiments-live-in-paper-lab-or-on-a-branch)): the experiment changes the model, so `main` carries no switch for it. The commands under "To repeat" run there. **Outcome: the test fails. With the paper's moment no plate tumbles.**
 
 **The question.** Andersen, Pesavento and Wang (2005) filmed aluminium plates that fall in water and worked out the torque of the water on them. They found that the water's force acts within about 1 % of the chord from the plate's centre, and that a lift placed a quarter chord ahead of the centre gives 2 to 4 times the measured torque. The fast model places its attached lift there; this page calls that distance the **lift's arm**. Their second paper writes the water's torque with two terms and none for the lift:
 
@@ -391,7 +395,7 @@ Three presets keep their class and their distance within 15 %; five do not. With
 - Buoyancy is a scaled gravity. That is exact for the weight of a body of one material.
 - The run of the existing tests cannot be repeated from the committed code without removing the four marks again.
 
-**To repeat.** From the repository's root:
+**To repeat.** On the branch `experiment/e4`, from the repository's root:
 
 ```text
 cargo test -p paper-flight --lib sim::probe -- --ignored --nocapture --test-threads 1

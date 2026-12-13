@@ -15,7 +15,7 @@ use paper_geom::{DMat3, DVec3};
 /// every point `j` that shares a spring with point `i`, sorted by `j`. Both
 /// halves are stored.
 #[derive(Debug, Clone)]
-pub(crate) struct BlockMatrix {
+pub struct BlockMatrix {
     rows: Vec<Vec<(usize, DMat3)>>,
 }
 
@@ -40,7 +40,7 @@ impl BlockMatrix {
     /// The matrix with these rows: per point the blocks `(column, block)`,
     /// sorted by column. The exact tangent of D105 is filled into a fixed
     /// pattern and handed over whole.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "lab"))]
     pub fn from_sorted_rows(rows: Vec<Vec<(usize, DMat3)>>) -> BlockMatrix {
         debug_assert!(rows.iter().all(|row| row.windows(2).all(|pair| pair[0].0 < pair[1].0)));
         BlockMatrix { rows }
@@ -60,7 +60,7 @@ impl BlockMatrix {
     }
 
     /// `xᵀ K y`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "lab"))]
     pub fn form(&self, x: &[DVec3], y: &[DVec3]) -> f64 {
         x.iter().zip(self.times(y)).map(|(a, b)| a.dot(b)).sum()
     }
@@ -69,7 +69,7 @@ impl BlockMatrix {
 /// Which of the three unknowns of a point, its motion along `x`, `y` and
 /// `z`, are held at zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct HeldAxes(pub [bool; 3]);
+pub struct HeldAxes(pub [bool; 3]);
 
 impl HeldAxes {
     pub const ALL: HeldAxes = HeldAxes([true; 3]);
@@ -77,7 +77,7 @@ impl HeldAxes {
 
 /// Why a matrix has no Cholesky factor.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct NotPositive {
+pub struct NotPositive {
     /// The point whose unknown had no positive pivot.
     pub point: usize,
 }
@@ -190,7 +190,7 @@ impl Skyline {
 
     /// The solution of `K x = b` on the unknowns that are not held; held
     /// unknowns of `x` are zero, and their entries of `b` are ignored.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "lab"))]
     pub fn solve(&self, b: &[DVec3]) -> Vec<DVec3> {
         self.solve_each(std::slice::from_ref(&b.to_vec())).swap_remove(0)
     }

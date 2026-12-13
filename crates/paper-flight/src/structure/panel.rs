@@ -6,7 +6,7 @@ use paper_geom::{DMat2, DVec2, DVec3};
 
 /// One panel in the body frame, and how its paper coordinates map to space.
 #[derive(Debug, Clone)]
-pub(crate) struct PanelFrame {
+pub struct PanelFrame {
     /// The corners in the body frame, in the order of the panel.
     pub corners: Vec<DVec3>,
     /// The same corners on the unfolded sheet.

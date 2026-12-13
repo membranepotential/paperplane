@@ -34,7 +34,7 @@ mod load;
 mod sheet;
 mod span;
 mod strips;
-mod vortex;
+pub(crate) mod vortex;
 
 use load::AttachedLoad;
 pub(crate) use load::{Products, motion, products};
@@ -69,7 +69,7 @@ const MIN_CHORD: f64 = 1e-6;
 /// the values below then describe the flat plate that stands for it in
 /// separated flow.
 #[derive(Debug, Clone)]
-pub(crate) struct Strip {
+pub struct Strip {
     /// Index of the surface in the model that carries the longest part of
     /// the strip. The whole load of the strip is counted for that surface.
     pub surface: usize,
@@ -97,7 +97,7 @@ pub(crate) struct Strip {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct Lattice {
+pub struct Lattice {
     pub strips: Vec<Strip>,
     /// The vortices of each piece of the band, for the loads of a bent plane
     /// (D48). Shared between the clones of a flight model: the factors of a

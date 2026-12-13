@@ -25,7 +25,7 @@ pub(crate) fn products(m: &Motion) -> Products {
 /// about the centre of mass. Each is the sum of
 /// `coefficients[k][which] · products[k]`.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct AttachedLoad(pub(super) [[f64; 6]; 21]);
+pub struct AttachedLoad(pub(super) [[f64; 6]; 21]);
 
 impl AttachedLoad {
     /// The force and its torque about the centre of mass, in the body frame.

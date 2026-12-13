@@ -28,11 +28,6 @@
 
 use super::coupled::{Coupled, displacement_of, linear_sizes, work_on};
 use super::*;
-use crate::flex::checks::{PRESETS, glide, preset};
-use crate::flex::energy::balance::{HeldMesh, NoBalance};
-use crate::flex::energy::exact::ExactSprings;
-use crate::flex::model::PartRegions;
-use crate::flex::modes::supports;
 
 /// The owner's throws of 2026-12-11 with his dart, but for the speed: how
 /// far up, the nose above the path, heading and bank, degrees.
@@ -90,18 +85,9 @@ impl Released {
         FlexModel::on_mesh(&self.plane, self.structure.clone(), Layers::Loose, MESH_EDGE, modes).expect("a model")
     }
 
-    /// As [`Released::flex`], with `shapes` as its bending shapes.
-    pub fn flex_of_shapes(&self, shapes: Vec<Mode>) -> FlexModel {
-        FlexModel::with_shapes(&self.plane, self.structure.clone(), Layers::Loose, MESH_EDGE, shapes).expect("a model")
-    }
-
-    pub fn model(&self) -> &FlightModel {
-        &self.model
-    }
-
     /// The surface loads of the stiff model spread over the mesh, less what
     /// accelerates the plane as a whole: newtons per point, body frame.
-    fn on_the_mesh(&self, loads: &[crate::SurfaceLoad]) -> Vec<DVec3> {
+    fn on_the_mesh(&self, loads: &[SurfaceLoad]) -> Vec<DVec3> {
         self.flexibility.relieved(&spread(&self.plane, &self.model, &self.mesh, loads))
     }
 
@@ -114,7 +100,7 @@ impl Released {
                 .expect("a flight");
             loop {
                 match flight.advance() {
-                    Some(ending) => break matches!(ending, crate::Ending::FoldedUp(_)),
+                    Some(ending) => break matches!(ending, Ending::FoldedUp(_)),
                     None if flight.time() > 30.0 => break false,
                     None => {}
                 }
@@ -144,11 +130,6 @@ impl Released {
             each.for_each(|((f, p), m)| *f += *p * (m * work / mode.mass));
         }
         load
-    }
-
-    /// The frozen load of the glide at an angle of attack of 5°.
-    pub fn load_in_the_glide(&self) -> Vec<DVec3> {
-        self.on_the_mesh(&glide(&self.model))
     }
 
     /// The balances of the mesh with exact angles under each of `loads`,
@@ -217,7 +198,7 @@ impl Released {
             Simulation::flexible(flex.clone(), self.throw(speed), Environment::default(), AeroParams::default());
         let flight = flight.expect("a flight");
         let turns = flex.part_turns(flight.shape().expect("a flexible flight"));
-        (flight.release_shape() == Some(crate::flex::ReleaseShape::Balanced))
+        (flight.release_shape() == Some(ReleaseShape::Balanced))
             .then(|| turns.iter().map(|t| t.length()).fold(0.0, f64::max).to_degrees())
     }
 }

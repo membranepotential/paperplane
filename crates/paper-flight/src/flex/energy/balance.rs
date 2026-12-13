@@ -44,7 +44,8 @@ const SMALLEST_PART: f64 = 1e-4;
 const AT_ONCE: usize = 8;
 
 /// A mesh with some of its unknowns held where the stiff shape has them.
-pub(crate) struct HeldMesh<'a> {
+#[derive(Debug)]
+pub struct HeldMesh<'a> {
     springs: &'a ExactSprings<'a>,
     held: Vec<HeldAxes>,
 }
@@ -53,7 +54,7 @@ pub(crate) struct HeldMesh<'a> {
 /// stiffness there has a Cholesky factor. Only a `HeldMesh` makes one, so
 /// the shape and the load belong together.
 #[derive(Debug, Clone)]
-pub(crate) struct Balance {
+pub struct Balance {
     shape: Vec<DVec3>,
     /// The load it balances, newtons per point.
     load: Vec<DVec3>,
@@ -71,7 +72,7 @@ impl Balance {
 
 /// Why a load has no [`Balance`].
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum NoBalance {
+pub enum NoBalance {
     /// Newton's method failed with ever smaller parts of the load.
     Stuck {
         /// The share of the way to the load that balanced.
@@ -236,7 +237,7 @@ fn largest(v: &[DVec3]) -> f64 {
 mod tests {
     use super::*;
     use crate::flex::Flexibility;
-    use crate::flex::checks::{flat_sheet, holding, weight};
+    use crate::flex::targets::{flat_sheet, holding, weight};
 
     /// Under a load so small that the sheet moves by far less than its
     /// thickness, the exact balance is the answer of the stiffness matrix

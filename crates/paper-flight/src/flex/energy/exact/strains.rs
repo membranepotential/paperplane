@@ -1,13 +1,13 @@
 //! Green's strain of the mesh's triangles split by its order in the
 //! displacement from the stiff shape: what the coupled modes of the
-//! experiments E2 and E3 are built from (`flex::probe::coupled`).
+//! experiments E2 and E3 are built from (`paper-lab`, `bending/coupled.rs`).
 
 use paper_geom::DVec3;
 
 use super::{ExactSprings, TIE_STIFFNESS, dihedral, tie_height, tie_points, turn};
 
 /// A strain per triangle: Voigt order, twice the shear.
-pub(crate) type Strains = Vec<[f64; 3]>;
+pub type Strains = Vec<[f64; 3]>;
 
 impl ExactSprings<'_> {
     /// The part of Green's strain that is linear in the displacement `u`.

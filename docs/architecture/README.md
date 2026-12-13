@@ -8,6 +8,7 @@ Decisions on this page:
 - [D2: Own renderer on wgpu](#d2-own-renderer-on-wgpu)
 - [D3: No physics engine](#d3-no-physics-engine)
 - [D4: Pure core and thin shell](#d4-pure-core-and-thin-shell)
+- [D131: Experiments live in paper-lab or on a branch](#d131-experiments-live-in-paper-lab-or-on-a-branch)
 
 Related: [folding](../folding/README.md), [flight](../flight/README.md), [rendering](../rendering/README.md), [roadmap](../ROADMAP.md).
 Research: [technology](../research/05-technology.md).
@@ -53,13 +54,14 @@ A general engine such as Rapier solves contacts and joints between many bodies. 
 
 ## D4: Pure core and thin shell
 
-The workspace has six crates. The rule: `paper-geom`, `paper-fold` and `paper-flight` know nothing about windows, GPUs or the browser. They hold all the logic and can be tested without graphics. The crates above them only draw and handle input.
+The workspace has six crates of the program and one for experiments, `paper-lab` ([D131](#d131-experiments-live-in-paper-lab-or-on-a-branch)). The rule: `paper-geom`, `paper-fold` and `paper-flight` know nothing about windows, GPUs or the browser. They hold all the logic and can be tested without graphics. The crates above them only draw and handle input.
 
 ```text
 paper-app ─────▶ paper-render ──┐
     │                           ├──▶ paper-fold ──▶ paper-geom
     └──────────▶ paper-flight ──┘
 paper-cli ─────▶ paper-flight, paper-fold
+paper-lab ─────▶ paper-flight (feature lab), paper-fold, paper-geom
 ```
 
 | Crate | Content | Depends on |
@@ -72,6 +74,33 @@ paper-cli ─────▶ paper-flight, paper-fold
 | `paper-cli` | Command-line tool without graphics: fly a fixture plane or a plane folded from a fold program file, print the result, write a trajectory (CSV) and a report (JSON); or fold a plane without flying it and write its crease pattern as a FOLD file (`--export-fold`). | paper-geom, paper-fold, paper-flight |
 
 `paper-cli` exists so that tests, continuous integration and coding agents can check results without a window.
+
+## D131: Experiments live in paper-lab or on a branch
+
+Decided 2026-12-13 on [request 191](../REQUESTS.md#r191). The owner: "ideally the main crates should only have code that is actually used and not some code corpses", and "keep experiments separate from it. Either by using Git or Git branches or separate modules for experiments that you reuse the code from the main crate."
+
+**The rule.**
+
+- (a) An experiment that only uses the flight model lives in its own crate, `crates/paper-lab`, which depends on `paper-flight`. Where it needs internals, the feature `lab` of `paper-flight` opens them. The feature changes visibility only, never a computed number.
+- (b) An experiment that changes the model lives on a git branch `experiment/<name>`. `main` carries no switch for it.
+- (c) Every experiment keeps its text in `docs/flight/`: what was asked, what was found, and a line that says where its code is.
+- (d) `paper-flight` holds only code that the program or its own tests use.
+
+**Why.** Until this decision the experiments sat inside `paper-flight` as test code: 6 083 lines in `aero/probe.rs`, `sim/probe.rs` and `flex/probe/`, most of it ignored tests that print. Three of them changed the model through switches read in the flight's own code: the moment of E4 (`E4_MOMENT`, read in `AirLoad::groups`, `Equations::motion_rate` and `Steady::load_turning`), the spring between bending shapes of E2 (a thread-local `ExtraSpring` in `flex/run.rs`) and the terms that the blank sheet left out one at a time (`SHEET_TERMS`, a `Terms` value carried in every `Flow`). A reader of the model had to tell the model from the hooks, and every flight carried a value that only a probe ever changed. A crate of its own keeps the experiments compiled and runnable against the current model without putting them in its way. A branch keeps an experiment that changes the model exactly as it ran, which a switch on `main` does only as long as the code around it does not move.
+
+**What was built.**
+
+- `crates/paper-lab`, a library without public interface: its experiments are ignored tests in `src/bending/`. It depends on `paper-flight` with the feature `lab`, on `paper-fold` and on `paper-geom`. The new arrow:
+
+```text
+paper-lab ─────▶ paper-flight (feature lab), paper-fold, paper-geom
+```
+
+- The feature `lab` of `paper-flight` adds the module `paper_flight::lab`, which re-exports the internal items the experiments use, and three traits there (`FlexModelLab`, `FlightModelLab`, `ShapeLab`) give them internal methods of public types without widening those types' interface. It also compiles `flex::targets`, the reference for bending ([D105](../flight/flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)) and the blank sheet's flights, which the experiments build on. Items on the way became `pub` inside modules that stay private to the crate. `paper-app` and `paper-cli` build without the feature; the flight dump stayed byte-identical.
+- The tests of the model that sat in probe files stay in `paper-flight`, in `flex/targets/`: the targets of [D105](../flight/flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending), the elastica of the hanging sheet, the places of the owner's coin and the seven tests of the thrown sheet.
+- The experiments that change the model are on local branches at commit `6e52139`: `experiment/e4`, `experiment/e2` and `experiment/sheet-terms`. Their pages say so ([E4](../flight/next-model.md#e4-the-moment-of-andersen-and-others-in-place-of-the-lifts-arm), [E2](../flight/next-model.md#e2-the-coupled-modes-with-two-exact-shapes), [one term at a time](../flight/blank-sheet.md#one-term-at-a-time)).
+
+**Rejected.** Experiments as modules of `paper-flight` behind a feature: the code would still sit in the crate of the model, against (d). Deleting closed experiments: their pages cite numbers that a reader may want to reproduce.
 
 ## Data flow
 

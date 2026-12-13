@@ -1,0 +1,17 @@
+[package]
+name = "paper-lab"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The experiments that use the flight model without changing it (D131). They
+# reach its internals through the feature `lab`, which opens them and
+# changes no number.
+[dependencies]
+paper-geom.workspace = true
+paper-fold.workspace = true
+paper-flight = { workspace = true, features = ["lab"] }

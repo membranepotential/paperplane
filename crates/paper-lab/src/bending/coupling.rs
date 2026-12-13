@@ -15,7 +15,7 @@ pub(super) struct VortexMotions {
 /// Each vortex moves with its strip, as built (D60: without pitch).
 pub(super) fn with_strips(flex: &FlexModel) -> VortexMotions {
     let lattice = &flex.structure().model().lattices()[0];
-    let strip = |v: &crate::lattice::KeptVortex| flex.air().footprints[0][v.strip].clone();
+    let strip = |v: &KeptVortex| flex.air().footprints[0][v.strip].clone();
     VortexMotions {
         control: lattice.vortices.iter().map(|piece| piece.vortices.iter().map(strip).collect()).collect(),
         arms: lattice
@@ -38,7 +38,7 @@ pub(super) fn panels_under(plane: &PlaneGeometry, flex: &FlexModel, at: DVec3, n
             let sides: Vec<f64> = (0..count)
                 .map(|i| n.cross((outline[(i + 1) % count] - outline[i]).normalize()).dot(at - outline[i]))
                 .collect();
-            !flex.panel_motions[p].is_empty()
+            !flex.panel_motions()[p].is_empty()
                 && n.dot(normal).abs() >= 0.8
                 && (at - outline[0]).dot(n).abs() <= 1e-3
                 && (sides.iter().all(|s| *s > -5e-4) || sides.iter().all(|s| *s < 5e-4))
@@ -50,7 +50,7 @@ pub(super) fn panels_under(plane: &PlaneGeometry, flex: &FlexModel, at: DVec3, n
 /// as a flat piece (one of W3's couplings).
 fn with_panels(plane: &PlaneGeometry, flex: &FlexModel) -> VortexMotions {
     let lattice = &flex.structure().model().lattices()[0];
-    let motion = |v: &crate::lattice::KeptVortex| -> Vec<ModeMotion> {
+    let motion = |v: &KeptVortex| -> Vec<ModeMotion> {
         let panels = panels_under(plane, flex, v.control, v.normal);
         if panels.is_empty() {
             return flex.air().footprints[0][v.strip].clone();
@@ -58,7 +58,7 @@ fn with_panels(plane: &PlaneGeometry, flex: &FlexModel) -> VortexMotions {
         (0..flex.coordinates())
             .map(|k| {
                 let (a, t) = panels.iter().fold((DVec3::ZERO, DVec3::ZERO), |(a, t), &p| {
-                    let m = flex.panel_motions[p][k];
+                    let m = flex.panel_motions()[p][k];
                     (a + m.shift - m.turn.cross(m.centre), t + m.turn)
                 });
                 let n = panels.len() as f64;
@@ -315,9 +315,8 @@ fn the_hinge_moment_of_the_tab() {
     let axis = (b - a).normalize();
     let axis = if axis.cross(part.tip() - com - a).y > 0.0 { axis } else { -axis };
     let hinge = ModeMotion { at_origin: -axis.cross(a), turn: axis };
-    let on_tab =
-        |v: &crate::lattice::KeptVortex| panels_under(&plane, &flex, v.control, v.normal).contains(&part.panels()[0]);
-    let moving = |v: &crate::lattice::KeptVortex| vec![if on_tab(v) { hinge } else { ModeMotion::default() }];
+    let on_tab = |v: &KeptVortex| panels_under(&plane, &flex, v.control, v.normal).contains(&part.panels()[0]);
+    let moving = |v: &KeptVortex| vec![if on_tab(v) { hinge } else { ModeMotion::default() }];
     let motions = VortexMotions {
         control: lattice.vortices.iter().map(|piece| piece.vortices.iter().map(moving).collect()).collect(),
         arms: lattice
