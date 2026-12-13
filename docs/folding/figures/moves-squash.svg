@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" role="img">
+  <title>A squash stores its hinge; the engine works out its two steps</title>
+  <text x="40" y="28" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">stored: the hinge of the squash</text>
+  <text x="330" y="28" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">derived step 1: inside reverse fold</text>
+  <text x="620" y="28" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">derived step 2: fold over the hinge</text>
+  <polygon points="40,250 220.0,250 40,70.0" fill="#5d9bd3" fill-opacity="0.18" stroke="#8a96a8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="130.0,160.0 40,250 220.0,250" fill="#52b17e" fill-opacity="0.22" stroke="#8a96a8" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="130.0" y1="160.0" x2="220.0" y2="250" stroke="#8a96a8" stroke-width="3" stroke-linecap="round"/>
+  <line x1="130.0" y1="160.0" x2="40" y2="250" stroke="#52b17e" stroke-width="3" stroke-linecap="round"/>
+  <text x="182.0" y="198.0" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">spine</text>
+  <text x="78.0" y="198.0" font-size="12" fill="#52b17e" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">hinge</text>
+  <text x="130.0" y="243" font-size="12" fill="#52b17e" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the flap</text>
+  <text x="138.0" y="154.0" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">V</text>
+  <polygon points="330,250 510.0,250 330,70.0" fill="#5d9bd3" fill-opacity="0.18" stroke="#8a96a8" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="420.0" y1="160.0" x2="510.0" y2="250" stroke="#8a96a8" stroke-width="3" stroke-linecap="round"/>
+  <line x1="420.0" y1="160.0" x2="330" y2="250" stroke="#52b17e" stroke-width="3" stroke-linecap="round"/>
+  <line x1="420.0" y1="160.0" x2="420.0" y2="250" stroke="#c96bb0" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 3"/>
+  <text x="426.0" y="210.0" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">its line, halfway</text>
+  <text x="426.0" y="226.0" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">between spine and hinge</text>
+  <polygon points="620,250 620,70.0 710.0,160.0" fill="#5d9bd3" fill-opacity="0.18" stroke="#8a96a8" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="620,250 710.0,250 710.0,160.0 620,160.0" fill="#52b17e" fill-opacity="0.22" stroke="#8a96a8" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="710.0" y1="160.0" x2="620" y2="250" stroke="#52b17e" stroke-width="3" stroke-linecap="round"/>
+  <text x="722.0" y="200.0" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the flap, pressed flat:</text>
+  <text x="722.0" y="216.0" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">its spine lies on the hinge</text>
+  <text x="40" y="284" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">A sheet folded along its diagonal. The program stores the hinge, the flaps, the direction and, where the flap</text>
+  <text x="40" y="300" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">can open at several folds, a point of the spine. The two steps are worked out from these whenever the</text>
+  <text x="40" y="316" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">program is folded, so they always lie on the spine and the hinge as the paper then has them.</text>
+</svg>
