@@ -390,8 +390,9 @@ fn sheet_of(gsm: f64) -> PlaneGeometry {
 /// floor, leaning by a small angle. Where the model lands it, for boards
 /// of several weights. The flight ends when the lower edge touches the
 /// floor, 1.85 m below where it starts; a stone falls that far in 0.61 s.
-/// Run it with `SHEET_TERMS=no-lattice-turning` as well: the two tables
-/// differ by more than a film from the side can miss.
+/// With `SHEET_TERMS=no-lattice-turning`, on the branch
+/// `experiment/sheet-terms` (D131), the two tables differ by more than a
+/// film from the side can miss.
 #[test]
 #[ignore = "prints an investigation, asserts nothing"]
 fn a_board_let_go_on_edge() {
